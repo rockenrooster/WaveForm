@@ -1,0 +1,666 @@
+# Handoff (2026-12-08, night: the app is built)
+
+## The app (newest; read this first)
+
+The owner asked: "implement the UI plan ... a self contained windows application ... public repo, releases, builtin
+update handling", and mid-way "make sure we add options like manual drop (hard and soft) placement on a nice timeline".
+
+- `ui\` is the app (Rust, eframe/egui 0.38), built as in `docs/UI_PLAN.md` sections 4 and 5, plus the Drops timeline
+  (section 5, "Drops"). The engine gained `timeline`, `drops`, `audio`, batched `still` and song lengths in `info`
+  (`stviz/api.py`, `tests/api_test.py`). Drops placed in the app go to `user.json` `drops` and win over config.toml.
+- `config.toml` `songs_dir` is now `~/Videos/StaticTrapeze Youtube` (`config.load()` expands `~`), so the repository
+  carries no personal path; the tools read settings through `config.load()`.
+- Self-contained: `build.ps1` bundles the Windows embeddable Python 3.14.10, numpy, Pillow, moderngl and gyan.dev's
+  ffmpeg 8.0.1 (pinned by SHA-256) into `runtime\`; `installer\WaveForm.iss` installs per user. Updates are FastTaskMgr
+  Rust's pattern: a signed manifest per release (`keys\update-signing-private.pem`, git-ignored; the repository secret
+  holds the same key), checked with WinHTTP and Windows' own crypto.
+- Checks: `cd ui; cargo test` (unit tests), `cargo test -- --ignored` (renders, Stop, a failing song, through the app's
+  engine link), `tests\api_test.py`, and screenshots taken with `WAVEFORM_SCREENSHOT=file.png` (see `ui\src\main.rs`).
+- Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.
+
+
+Read this section first, then `CLAUDE.md` (the rules), `docs/WORKING_WITH_THE_OWNER.md` (how the owner works and
+what they like, in their words) and, for any work on the visuals, `docs/ART_DIRECTION.md` (the brief: it wins over
+`PLAN.md`, `docs/SCENES.md` and the history below). The app is planned in `docs/UI_PLAN.md`.
+
+The agent that built all of this was closed down after this session. The owner's words: "once you are done and
+everything is fixed I'm going to close you down and start using the Opus as my main agent in the
+D:\Stuff\DevFolder\WaveForm folder as the new project folder." You are that agent, and this folder is the project.
+
+## What this is
+
+A renderer for the owner's YouTube music channel, StaticTrapeze: 38 songs, each becomes a 1440p60 video of a
+"world" built round its album cover and driven by the music (GLSL fragment shaders rendered with moderngl, encoded
+with ffmpeg, everything decided offline from an analysis of the song). `Make Videos.bat` / `python -m stviz` is the
+runner; `python -m stviz.api` is the same engine for a program to drive.
+
+## Where things stand
+
+**The owner has stopped all rendering** ("stop all generation", 2026-12-08 evening) and has not seen any of the
+round 4 changes below. Nothing was rendered after them except test stills. **Do not start a render until they ask.**
+When they do, they give the command in words ("regen the default for Velvet", "go ahead"); the commands are under
+"Rendering for the owner".
+
+Round 4 is the owner's list after watching one song (Velvet Eclipse) in full in every visual. It is in
+`docs/ART_DIRECTION.md` section 1 word for word; what was done about each line is in section 7 there. In short:
+
+| The owner asked | Done |
+|---|---|
+| Camera zoom on normal kicks 35 % less | `gl.HOUSE["punch"]` 0.019 -> 0.0124 |
+| Kick brightness 25 % less in every look but the default | `gl.KICK_LIGHT = 0.75` scales `u_kick`, bloom pump and fringe; scene meta `"kick_light"` overrides (the default looks say 1.0). Measured 75 to 77 % of before in all 14 worlds |
+| "Detection for normal kicks seems off in places" | It was: a new reading of the drum hits for the picture (`analyze._hits`). Drop finding still uses the old one (`_drums`), so no confirmed drop moved (score unchanged: 75 of 78) |
+| ridgeline -> "default_v2", ridgeline kept as legacy | `default_v2.glsl` (the default with the spikes ring); ridgeline has role `legacy`; its three songs now have default_v2 |
+| A "very very nice" round visualizer in the classic style, "candidate for a default_v3" | `default_v3.glsl` |
+| eclipse, skyline: drop ring softer and slower, like clouds | scene meta `"ring_soft": 0.75` (new), lower `shock` |
+| skyline: water a quarter of the frame, the ring's spikes in the reflection | done; worlds can now mirror the ring layer (`u_ring`, `ring_light()`) |
+| ocean: circle_spikes with its reflection; the ring over the water like a shockwave | done |
+| mandala: flower effects, not streaks and a ring | petals flutter on kicks; a drop opens a corolla of petal outlines |
+| aurora: slower, more light detail, no hard edges, far more landscape, cover 15 % fainter | done |
+| spiky blob: accurate detailed reflections, livelier in quiet parts, art in the surface, muted spikes through it | done (reflections are traced a second time) |
+| A UI plan, Rust, with options like turning off drop detection | `docs/UI_PLAN.md`; the engine side is built and tested: `stviz/api.py`, `stviz/config.py`, `[timing] drops`, `[react]` |
+
+Checks at the end of round 4: `python -m stviz.analyze --selftest`, `tests\acceptance.py` (ALL PASSED),
+`tests\api_test.py` (API OK), `tools\drop_score.py` (75 of 78 main drops, as before), and a whole-song flash
+measurement of every changed look on Velvet Eclipse (`preview qa`: none over 2.0 flashes a second, the limit is
+3; the table is in `docs/ART_DIRECTION.md` section 7.4).
+
+**Videos.** The folder this project was built in, `%USERPROFILE%\Videos\StaticTrapeze Visualizer`, still holds
+25 finished videos in `output\` (13 GB). They were made before round 4 and are out of date; they were left there
+and are not in this folder. `output\` here holds only the 38 sidecars (`*.look.json`), so every song keeps its
+world, ring and seed when it is rendered. The owner's review copies are in `D:\PhoneBackups\Shared`
+(`Velvet Eclipse - NN name.mp4`, all 15, and `Unseen (Halloween Edition) - 01..09`), also from before round 4.
+
+## What comes next, in the owner's order of interest
+
+1. **The app** (`docs/UI_PLAN.md`): what they started you for.
+2. **When they ask**: the review renders of round 4, then the full batch (below).
+3. Open questions they have not answered (ask once, when it fits, not as a list):
+   - (Settled by measurement, no answer needed: `cubes` flashed 3.5 times a second on Velvet Eclipse before round
+     4, over the limit of 3. After round 4 it measures 2.0, and every other changed look 1.0.)
+   - The default look's backdrop is the cover itself, so lettering painted on a cover shows. Does that bother them?
+   - Who or what emptied `output\` during a render on 2026-12-08 (videos and sidecars gone, recycle bin empty)?
+     The renderer deletes nothing. Every look is also kept in `looks.json` since then.
+   - The covers are 560 to 1024 px video frames. Original cover files would sharpen every world that shows them large.
+   - default_v2 and default_v3 are candidates: which becomes "default" is theirs to say (`[look] default`).
+
+## Rendering for the owner
+
+They review whole videos on their phone from `D:\PhoneBackups\Shared`. Their words: "no just do full renders from
+now on", "no more sends", "Move finished velvet ones to d phone backups shared as they finish". So: full songs at
+full quality, moved there as each finishes, and a line of text saying what is there. No clips, no reels, no files
+sent to them.
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+# one song in every visual (the review set they use): output\all visuals\<song>\NN name.mp4, about 5 min each
+.\.venv\Scripts\python.exe tools\all_visuals.py "Velvet Eclipse"
+.\.venv\Scripts\python.exe tools\all_visuals.py "Velvet Eclipse" emblem,ocean      # only these; numbers and seeds stay
+# all 38 with their saved looks, about 3 hours
+.\.venv\Scripts\python.exe -m stviz --all --keep-look
+.\.venv\Scripts\python.exe tools\verify_batch.py output "$env:USERPROFILE\Videos\StaticTrapeze Youtube" previews\output_contact_sheet.jpg
+```
+
+A visual keeps its number in `all_visuals.py` (01 default ... 15 skyline, 16 default_v2, 17 default_v3; 13 was
+ridgeline), so a new file replaces the old one in the shared folder. Copy as `<song> - NN name.mp4`.
+
+While a render runs: edit no existing shader and add no scene whose name does not start with `_` (the renderer
+reads the shaders and every scene's meta again for each song). A render that is stopped leaves a `.part.mp4`.
+
+## How it fits together
+
+- **One world per song, built round the album cover.** A scene is one file, `shaders/scenes/<id>.glsl`, with its
+  settings as JSON in a leading `/* meta {...} */`. Roles: `main` (picked for songs by mood), `drop`, `circle` (the
+  ring styles, `circle_*.glsl`), `optin` (the channel looks: `emblem` = "default", `default_v2`, `default_v3`;
+  only when asked for), `legacy` (retired, kept, only by name: `ridgeline`). A name starting with `_` is hidden.
+- **Analysis** (`stviz/analyze.py`): per-frame levels, the spectrum history, the drum hits for the picture
+  (`_hits`), the drops (`_drops_from`, on the beat grid; main ones get the ring, soft ones the flash only). All 38
+  songs' drops are pinned in `config.toml [drops]` from the owner's ear; that list is also the answer key for the
+  finder (`tools\drop_score.py`). Bump `preview._CACHE_V` whenever the analysis changes what it computes.
+- **Engine** (`stviz/gl.py`): draws the ring layer, then the world (which may mirror the ring: `u_ring`), blooms,
+  grades, lays the cover in at `u_disc`, adds the title. `HOUSE` holds the house reactions; `[react]` in the
+  settings multiplies them. One number says how big a moment is (`u_big`); every kick reaction is times it.
+- **Looks** (`stviz/looks.py`): which world, ring, colours and seed a song gets; saved beside each video
+  (`.look.json`) and in `looks.json`. `--keep-look` renders a song again exactly as it was.
+- **Settings**: `config.toml` (by hand, commented) <- `user.json` (written by the app through `stviz.api`) <- a
+  job's own overrides. `stviz/config.py` is the only reader.
+- **Preview tool** (`python -m stviz.preview`): stills, strips, review sheets, clips, whole-song flash numbers.
+  It is how every picture in this project was judged before a render.
+
+## Looks (the sidecars, 2026-12-08)
+
+| song | energy | bright | world + ring | video in the old folder |
+|---|---|---|---|---|
+| A Little While | 0.09 | 0.76 | bokeh + none | yes |
+| A World Awakening | 0.52 | 0.19 | eclipse + none | yes |
+| Above the Clouds | 0.43 | 0.99 | clouds + bars | yes |
+| Aetheria | 0.94 | 0.45 | gridrun + none | yes |
+| Aetheric Horizon | 0.99 | 0.46 | blob + none | yes |
+| Aurora Pulse | 0.41 | 0.27 | cubes + none | yes |
+| Before We Fall | 0.09 | 0.95 | ocean + none | yes |
+| Beyond Gravity | 0.83 | 0.37 | default_v2 + spikes | yes |
+| Break The Sky | 0.64 | 0.84 | skyline + dots | yes |
+| Cosmic | 0.87 | 0.44 | gridrun + bars | yes |
+| Deep Territory | 0.43 | 0.28 | saturn + none | yes |
+| Feather Light | 0.80 | 0.04 | blob + none | yes |
+| First Light | 0.53 | 0.34 | orbit + none | yes |
+| Fragments of Forever | 0.08 | 0.09 | bokeh + none | yes |
+| Gold to Silver | 0.23 | 0.38 | aurora + none | yes |
+| Gravity Breaks | 0.36 | 0.21 | nebula + none | yes |
+| High Altitude | 0.47 | 0.32 | saturn + none | yes |
+| Horizon Bloom | 0.65 | 0.44 | default_v2 + spikes | yes |
+| Low Orbit | 0.01 | 0.07 | ocean + none | yes |
+| Nova Horizon | 0.49 | 0.21 | eclipse + none | yes |
+| Sea of Glass | 0.08 | 0.71 | bokeh + none | yes |
+| Shadow & Light | 0.36 | 0.15 | orbit + none | yes |
+| Skyward | 0.85 | 0.48 | gridrun + dots | yes |
+| Subharmonic Horizon | 0.22 | 0.99 | clouds + bars | yes |
+| The Infinite Inside | 0.22 | 0.50 | aurora + none | yes |
+| Tidal Ascent | 0.10 | 0.41 | ocean + none | no |
+| Unanswered | 0.59 | 0.98 | mandala + none | no |
+| Unbroken | 0.80 | 0.29 | cubes + none | no |
+| Undertow | 0.24 | 0.29 | nebula + none | no |
+| Unseen (Halloween Edition) | 0.41 | 0.64 | mandala + none | no |
+| Unseen | 0.43 | 0.68 | clouds + spikes | no |
+| Unspoken | 0.40 | 0.23 | saturn + none | no |
+| Unstoppable | 0.96 | 0.97 | gridrun + dots | no |
+| Unwavering | 0.51 | 0.64 | mandala + none | no |
+| Valkyrie Ascent | 0.15 | 0.39 | aurora + none | no |
+| Velvet Eclipse | 0.92 | 0.20 | blob + none | no |
+| Weightless | 0.68 | 0.91 | skyline + dots | no |
+| Where the Sky Breaks | 0.60 | 0.42 | default_v2 + spikes | no |
+
+A saved ring that a world no longer lists is picked again at render time (ocean now has `spikes`, skyline `dots`
+or `spikes`). `tools\replan_looks.py` would re-plan all 38 from the mood map and undo the hand placements.
+
+## Commands
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe -m stviz.analyze --selftest
+.\.venv\Scripts\python.exe tests\acceptance.py
+.\.venv\Scripts\python.exe tests\api_test.py
+.\.venv\Scripts\python.exe tools\drop_score.py                      # after any change to drops, beat grid or _drums
+.\.venv\Scripts\python.exe -m stviz.api info
+.\.venv\Scripts\python.exe -m stviz.preview still ocean --song "Velvet Eclipse" --at drop --out x.png
+.\.venv\Scripts\python.exe -m stviz.preview strip mandala --song "Velvet Eclipse" --at 52.6 --step 0.12 --n 8 --out x.png
+.\.venv\Scripts\python.exe -m stviz.preview qa --scenes cubes,eclipse --song "Velvet Eclipse" --where 3
+.\.venv\Scripts\python.exe -m stviz --songs "Sea of Glass" --quality draft --keep-look
+```
+
+Run them from PowerShell: python started from Git Bash does not find ffmpeg, and bare `python` in Git Bash is the
+Windows Store stub and hangs. The interpreter is always `.\.venv\Scripts\python.exe`.
+
+---
+
+# History
+
+Everything below is older and partly superseded. The first block is the handoff of round 3 (2026-12-08, afternoon).
+
+## Round 3 handoff (superseded by the section above)
+
+### State then
+
+- **14 world scenes** (`shaders/scenes/*.glsl`): aurora, blob, bokeh, clouds, cubes, eclipse,
+  gridrun, mandala, nebula, ocean, orbit, ridgeline, saturn, skyline. Retired scenes are
+  `_*.glsl` (never picked): round 3 retired vinyl, stage, ferris and abyss on the owner's word.
+- **Round 3 changes** (2026-12-08, all on the owner's notes; `docs/ART_DIRECTION.md` section 1):
+  - The cover is no longer a disc with a ring in every world. Disc worlds keep it where it is the
+    world's round body. Six worlds carry it in their own picture and have no disc at all (meta
+    `"cover": "world"`, alpha 0 everywhere): cubes (the sky), aurora (behind the curtains), bokeh
+    (a readable backdrop), nebula (through an opening in the gas), orbit (the surface of the
+    world), blob (painted on the front of the ball). Ocean has a plain moon with a glow, no ring.
+  - bokeh is free bubbles again (the music is in the bubbles), mandala is a flower of filled
+    petals whose lengths are the spectrum, nebula shows the music as light echoes running out
+    from the cover (plus shafts, flaring stars, star dust and a shockwave on the drop), clouds
+    has a wavy blanket shaped by the spectrum and lit by the sun (the horizon towers are scenery
+    now, the swell slow and smooth; the bank on the horizon is a marched volume of cumulus, not
+    rows of puffs), ocean looks from above its swell, which shrinks away from the bottom of the
+    frame into a calm far sea and a misty horizon, and its water has wind ripples and glints;
+    skyline stands on a strip of floor along the bottom of the frame; saturn's near rings pass
+    in front of the globe;
+    orbit has a thin atmosphere with two hair lines riding on the spectrum, blob has the cover
+    painted on the front of the liquid in the old sticker's place (not behind a window, and not
+    wrapped over the whole ball: the owner rejected both), eclipse has a black border round the
+    artwork.
+  - `cover.enlarge` brings every cover to 2560 px with firm edges for `Engine.set_art` (the
+    covers are 560 to 1024 px video frames; original files would be better still).
+  - **The song's clock**: every world has its own small progress marker, each drawn differently
+    (`progress()` in `common.glsl`; `docs/ART_DIRECTION.md` section 4b). No shared marker.
+  - **How hard a kick hits** is one number, `u_big` = `gl.hit_gain(energy, drop)` times
+    `gl.song_gain(mood)` (`Engine.song`, set by the pipeline and by `preview.dress`). It scales
+    the camera punch, bloom pump, lens fringe and disc pulse in the engine and every kick ring or
+    flare in the shaders (`docs/ART_DIRECTION.md` section 4c).
+  - **Drum hits**: the analysis finds every drum hit, kick or snare (`analyze._drums`,
+    `Features.hits`: frame, strength against the song's own hard hits, punch). The engine builds
+    `u_kick` from them (`Engine.scalars`, `gl.hit_table`, `gl.hits_at`) and hands the shaders the
+    live rings as `u_hits[8]`. There is one big ring per drop, on the kick the drop starts on
+    (`hit_rings(x)` in `common.glsl`; the ring layer, mandala, orbit, ridgeline, skyline and
+    saturn draw it); every other hit is brightness (a glow round the disc, bloom, each world's
+    flares). The analysis' own `kick` (low band only) still feeds the mood measure and the look
+    picker, nothing else.
+  - **Drops start on their hit** (`analyze._drops_from`, see `docs/ART_DIRECTION.md` 4c): every song has a fixed
+    tempo and a drop is the first hard hit ON THE BEAT (`_beat_grid`) where the sub-bass comes in after a breath.
+    The energy curve's section edge only says where to look. Drops are main (one big ring: `Features.rings`,
+    `gl.ring_drops`) or soft (a pre-drop, a return after a short break, a step up: flash only).
+    **All 38 songs are pinned** in `config.toml [drops]` from the owner's verdicts (`73.4` main, `"113.0 soft"`).
+    Check with `python tools\drop_reel.py ["Song,Song"]` -> `previews/review/drop_check_N.mp4` (running clock in
+    tenths, yellow on the drop's frame) and `previews/review/drop_check.md` (the sheet the owner fills in); correct
+    in the config and re-render that song alone (`python -m stviz --songs "Song" --keep-look`).
+    `python tools\drop_score.py` analyses every song WITHOUT its list and scores the finder against it (75 of 78
+    main drops, 74 with the ring, 2026-12-08): run it after any change to the drop finder, the beat grid or the drum hits.
+  - `tools\drop_reel.py` joins its pieces with the concat filter: eight songs are 44.1 kHz, thirty 48 kHz, and the
+    concat demuxer played the 44.1 kHz ones 9 % fast (their drops sounded early). Measured after the fix: within
+    0.04 s.
+  - New per-frame value `loud` (`u_loud`): how loud the music sounds against the song's average, 1 = average
+    (`analyze._loudness`). The eclipse's corona follows it.
+  - **Calm songs are drawn smooth**: `gl.song_soft(mood)` -> `Engine.soft` -> `u_soft`. Their
+    hits swell instead of snapping, their rings are slow and broad, and `spec()` / `specAt()`
+    read the spectrum a little averaged. The spectrum history is mipmapped for this
+    (`specSoft(band, age, lod)`; clouds and ocean use it for their swell).
+  - The preview caches each song's analysis on disk; `preview._CACHE_V` (now 8) must be bumped
+    whenever `analyze.py` changes what it computes, or previews show the old analysis.
+  - New helpers in `common.glsl`: `art_soft`, `art_level`, `art_gain`, `art_cap`, `art_mean`,
+    `progress`, `hit_rings`, `specSoft`; new uniforms `u_big`, `u_soft`, `u_hits`.
+  - `tests\acceptance.py` knows both kinds of world and prints ALL PASSED. `preview qa` on
+    "Break The Sky": every scene at most 2 flashes per second (limit 3).
+- **Looks**: the table below is what the sidecars (`output/*.look.json`) hold. Songs of retired
+  scenes were placed by hand. `config.toml [look.pin]` pins Aurora Pulse to cubes and Before We
+  Fall to ocean (its cover is two flat pale fields and cannot be a ghost).
+- **Videos**: see "Render status" at the end of this section.
+- Review material: `previews/review/round3/` (mock sheets and 16 s clips sent to the owner),
+  `previews/review/batch_*.jpg` and `all_38_drop.jpg` (from the rendered videos,
+  `tools\batch_sheet.py`), phone clips in `previews/clips/` (`tools\phone_clips.py ["Song,Song"]`).
+- To re-render songs with their saved look (a full batch takes about 2.7 hours):
+
+  ```powershell
+  .\.venv\Scripts\python.exe -m stviz --songs "Unseen,Low Orbit" --keep-look
+  .\.venv\Scripts\python.exe -m stviz --all --keep-look
+  .\.venv\Scripts\python.exe tools\verify_batch.py output "$env:USERPROFILE\Videos\StaticTrapeze Youtube" previews\output_contact_sheet.jpg
+  ```
+
+### How it fitted together
+
+- **One world per song, built around the album cover.** Each world's meta has `mood`
+  (energy, brightness), `disc` (centre and radius of the cover in the frame), `rings` (ring styles
+  it accepts, `none` = disc and rim only), `ring_fx` (shade, rays, dust, shock, rim, reach,
+  pulse), `affinity`, and optionally `"cover": "world"`. Details for authors: `docs/SCENES.md`
+  section 1b and `docs/ART_DIRECTION.md` section 3.
+- **Engine** (`stviz/gl.py`): the world renders; the ring layer (`circle_<style>.glsl`) renders
+  around `u_disc`; the world's alpha is disc visibility and masks ring and cover (bloom pass and
+  composite); the cover sprite (`cover.sprite`) is laid in after the grade at `u_disc`, following
+  the pulse (`gl.disc_radius`, the only copy of the formula) and the kick zoom, with 0.3 of the
+  bloom screened over it. `u_art` holds the cover's centre square, mipmapped: disc worlds reflect
+  it with `disc_art`, "cover": "world" scenes paint it with `art_soft`.
+  The engine still runs the (invisible) ring pass for "cover": "world" scenes; skipping it would
+  save a few percent of render time and is the one open piece of plumbing.
+- **Colours** come from the cover (`cover.palette`, `[look] palette_source = "cover"`).
+- **Picker** (`stviz/looks.py`, mood from `stviz/mood.py`): nearest scene on the mood map, scenes
+  of the last 3 songs at 0.3 weight and of the 3 before at 0.6; ring from the world's list by
+  energy, the last two stepping aside. `[look.pin]` pins songs. Title pairing is off
+  (`title_pairing = true` or `--pair-titles` turns it on). `circle = false` gives every song
+  ring `none`.
+- **Keep-look** (`looks.keep`): scene and seed stay; a retired scene, a pin elsewhere, or a ring
+  the world no longer lists is picked again.
+
+### Looks then
+
+| song | energy | bright | scene + ring |
+|---|---|---|---|
+| A Little While | 0.09 | 0.76 | bokeh + none |
+| A World Awakening | 0.53 | 0.19 | eclipse + none |
+| Above the Clouds | 0.42 | 0.99 | clouds + bars |
+| Aetheria | 0.99 | 0.45 | gridrun + none |
+| Aetheric Horizon | 0.99 | 0.46 | blob + none |
+| Aurora Pulse | 0.41 | 0.27 | cubes + none |
+| Before We Fall | 0.10 | 0.95 | ocean + none |
+| Beyond Gravity | 0.72 | 0.37 | ridgeline + spikes |
+| Break The Sky | 0.64 | 0.84 | skyline + dots |
+| Cosmic | 0.87 | 0.44 | gridrun + bars |
+| Deep Territory | 0.43 | 0.28 | saturn + none |
+| Feather Light | 0.80 | 0.04 | blob + none |
+| First Light | 0.53 | 0.34 | orbit + none |
+| Fragments of Forever | 0.08 | 0.09 | bokeh + none |
+| Gold to Silver | 0.36 | 0.38 | nebula + none |
+| Gravity Breaks | 0.36 | 0.21 | orbit + none |
+| High Altitude | 0.45 | 0.32 | ridgeline + spikes |
+| Horizon Bloom | 0.66 | 0.44 | cubes + none |
+| Low Orbit | 0.01 | 0.07 | ocean + none |
+| Nova Horizon | 0.59 | 0.21 | eclipse + none |
+| Sea of Glass | 0.13 | 0.71 | bokeh + none |
+| Shadow & Light | 0.36 | 0.15 | nebula + none |
+| Skyward | 0.85 | 0.48 | skyline + none |
+| Subharmonic Horizon | 0.23 | 0.99 | clouds + bars |
+| The Infinite Inside | 0.22 | 0.50 | aurora + none |
+| Tidal Ascent | 0.10 | 0.41 | ocean + none |
+| Unanswered | 0.59 | 0.98 | mandala + none |
+| Unbroken | 0.80 | 0.29 | cubes + none |
+| Undertow | 0.24 | 0.29 | nebula + none |
+| Unseen (Halloween Edition) | 0.41 | 0.64 | mandala + none |
+| Unseen | 0.43 | 0.68 | clouds + spikes |
+| Unspoken | 0.40 | 0.23 | saturn + none |
+| Unstoppable | 0.96 | 0.97 | gridrun + dots |
+| Unwavering | 0.51 | 0.64 | mandala + none |
+| Valkyrie Ascent | 0.15 | 0.39 | aurora + none |
+| Velvet Eclipse | 0.92 | 0.20 | blob + none |
+| Weightless | 0.68 | 0.91 | skyline + dots |
+| Where the Sky Breaks | 0.60 | 0.42 | ridgeline + spikes |
+
+Every scene two or three times, never twice in a row. `tools\replan_looks.py` would re-plan all
+38 from the mood map and undo the hand placements: pin what must stay first.
+
+### Commands then
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe tests\acceptance.py
+.\.venv\Scripts\python.exe -m stviz --songs "Sea of Glass" --quality draft --keep-look
+.\.venv\Scripts\python.exe -m stviz.preview still bokeh --song "Sea of Glass" --at drop --out x.jpg
+.\.venv\Scripts\python.exe -m stviz.preview clip mandala --song "Unanswered" --start 52 --dur 16 --res 1280x720 --crf 23 --out x.mp4
+.\.venv\Scripts\python.exe -m stviz.preview qa --song "Break The Sky" --where 3
+.\.venv\Scripts\python.exe -m stviz.preview bench
+```
+
+### Render status then
+
+**2026-12-08, evening: the full render of all 38 was RESTARTED** (`python -m stviz --all --keep-look`; log
+`%TEMP%\stviz_r5\render_all.log`), because the owner updated the cover art of some songs in the songs folder and
+asked for gridrun's sun to be smaller. The first run was stopped at song 14.
+
+- Drops: the owner's confirmed list (`config.toml [drops]`, third check's sheet). Detector: 75 of 78 main drops
+  unpinned (`python tools\drop_score.py`).
+- Looks: every sidecar in `output/` holds the planned look. `output/` lost its files once during a render
+  (cause not found); the 31 lost sidecars were rebuilt from the table above (seed made from the title, original
+  seeds lost), and A World Awakening, Aetheria, Aetheric Horizon and Beyond Gravity got their earlier looks back
+  from `previews/render_batch.log`. Every finished song is also kept in `looks.json`.
+- gridrun: the sun is 1.24x the disc (was 1.75x), a striped border round the cover.
+- The channel look is `shaders/scenes/emblem.glsl` (renamed, acceptance test 5b added; ALL PASSED before the
+  restart). Default colours: the cover's (`[look] emblem_colors = "cover"`); its backdrop is the cover itself,
+  slightly soft, at 0.95x with a wide soft border.
+- `python -m stviz` with no parameters is now the simple runner (four questions); parameters are for automation.
+
+After it: `tools\verify_batch.py`, the sheets (`tools\batch_sheet.py`), the phone clips (`tools\phone_clips.py`),
+and a report to the owner. **While a render runs: touch no existing shader and add no scene without a leading
+underscore** (it reads the shaders and every scene's meta again for each song).
+
+When everything above is done, the command for a later full render is still:
+
+```powershell
+.\.venv\Scripts\python.exe -m stviz --all --keep-look      # about 3 hours
+.\.venv\Scripts\python.exe tools\verify_batch.py output "$env:USERPROFILE\Videos\StaticTrapeze Youtube" previews\output_contact_sheet.jpg
+```
+
+Open after the render:
+- The covers are 560 to 1024 px video frames. Original cover files, if the owner has them, would sharpen orbit and
+  the spiky ball more than `cover.enlarge` can.
+
+---
+
+
+
+## Round 2 (2026-12-07/08), in short
+
+Disc system and 18 worlds; all 38 videos rendered once (21.3 GiB) and verified; clouds, ocean and
+vinyl were corrected after review and their six songs re-rendered. Round 3 replaced that batch.
+## Implementation session (earlier)
+
+- `stviz/looks.py`, `overlay.py`, `pipeline.py` moved in from `reference/` (unchanged logic;
+  `looks` now says which config list is wrong when a whitelist leaves nothing to pick, and
+  `pipeline` explains a failed overwrite of a video that is open in a player).
+  `reference/` removed.
+- `stviz/__main__.py` written: menu (two columns for 38 songs), CLI flags, pre-flight checks,
+  skip / re-render / keep-look prompt, disk estimate, progress bar, error log, keep-awake,
+  Ctrl+C cleanup, summary, flash warning per song.
+- `encode.py`: ffmpeg runs in its own process group (Ctrl+C handling, see PLAN.md section 2).
+- `tests\acceptance.py`: **ALL PASSED**.
+- Verified by running it: menu via `Make Videos.bat`; two songs at `draft` through the menu
+  (different scene and palette each, title card, drop scene, fades, BT.709 tags, sidecar);
+  skip prompt; keep-look reuses the saved look; typo in `--songs` suggests the right title;
+  unknown quality is explained; bad menu input re-prompts; an interrupt mid-render leaves no
+  `.part` file and no ffmpeg process. Test renders were deleted afterwards.
+- `output/Aurora Pulse.mp4`: one real upload-quality video rendered through the finished tool
+  (1440p60, 765 MB, 2:56 to render; details in `PLAN.md` section 7). `state.json` holds the
+  shuffle bags after that one pick.
+
+What is left is the user's: watch the showreel and samples, and upload one video unlisted to
+confirm YouTube processes it to 1440p60.
+
+## User review, circle layer, one scene per song (latest)
+
+The user watched the batch and rated the scenes (not how well they fit each song, which they
+called less important):
+
+| verdict | scenes |
+|---|---|
+| Good | cubes (buildings), mandala (flower), eclipse, gridrun, blob (spiky ball), ridgeline, skyline, and halo's circle |
+| Good idea, needs more audio | orbit (atmosphere), ocean, clouds, aurora |
+| Bad | tunnel, kifs, scope, smoke, bokeh, ink |
+| No verdict | nebula, ribbons |
+
+Other feedback:
+
+- Pairs (main scene plus drop scene) do not work: they liked both halves of some pairs, but not
+  together.
+- The album art needs a spot: the floating rectangle card looked out of place.
+- The colours should match the art.
+
+What changed:
+
+- **Retired scenes:** the 6 bad scenes were renamed to start with `_`, plus `_halo`, so none of
+  them is ever picked. This also removed every scene that tripped the flash check (kifs, tunnel).
+- **No pairs:** `drop_scene_chance = 0`. Keep-look re-renders also drop the drop scene while the
+  chance is 0.
+- **Circle layer:**
+  - `shaders/scenes/circle_{bars,wave,dots,scope,spikes}.glsl`, role `"circle"`, are drawn over
+    the main scene in HDR.
+  - Their rgb is added light, and their alpha hides the background (premultiplied). This happens
+    in `down.glsl` (first pass) and `composite.glsl`.
+  - What all styles share is in `common.glsl` `circle_*`: rays, rims, kick and impact rings,
+    dust, a shade behind the ring, and the opaque disc.
+  - `cover.disc` lays the cover's centre square into the disc after the grade.
+  - The disc grows with `gl.circle_pulse`, which must match `circle_radius()` in GLSL.
+- **Looks:** `Look.circle` comes from its own shuffle bag (`looks.pick_circle`), is recorded in the
+  sidecar, and is added on keep-look when missing.
+- **Config:** `[look] circle = true`. `cover_card` and `center_image` are gone, and so is the
+  rectangle card.
+- **orbit:** the airglow line and the glow under it follow the spectrum along the limb.
+- **circle_wave:** toned down, because the pale top palette stops washed it out.
+- **Tests:** **ALL PASSED**, including new checks for the circle layer and for "no pairs".
+- **Preview:** `previews/circle_preview.jpg` shows all 13 scenes with a circle, cover and cover
+  colours (sent to the user).
+- **Batch:** all 38 songs are being re-rendered with `--all --keep-look`.
+  - Songs whose old main scene is still in use keep it. Retired ones get a new pick from a fresh
+    bag (`state.json` was reset).
+  - Cosmic was set to blob by hand ("spiky ball good").
+- **Not done:** ocean, clouds and aurora have no extra waveform of their own. The circle now gives
+  them one in the middle of the frame. Revisit if the user still wants more.
+
+## Album cover card and cover colours (superseded by the section above)
+
+User feedback on Aurora Pulse: they did not like the liquid main scene (`ink`), liked the
+buildings (`cubes`), and missed the album cover. They also asked for more colour variety, or
+colours that match the album art.
+
+- `stviz/cover.py`:
+  - `load` gets the song file's first video frame, which is the cover baked in by the old
+    pipeline, and cuts off its letterbox bars.
+  - `card` draws the cover centred, 36 % of the width or 42 % of the height at most, with rounded
+    corners and a soft shadow.
+  - `palette` builds 5 colours from the cover. The hues come from the cover. Lightness and chroma
+    per stop are the medians of the 16 hand-made palettes, so brightness and flashing behave as
+    before.
+- `gl.Engine.set_cover` and `composite.glsl`: the card is drawn after the grade and under the
+  title, and it zooms with the kick punch.
+- `config.toml [look]`:
+  - `cover_card = true`.
+  - `palette_source = "cover"`, or `"random"` for the old palette bag. Look palette `"cover"` means
+    the colours come from the cover, and the sidecar records the hex values under `colors`.
+  - Keep-look re-renders switch to the cover colours when `palette_source = "cover"`.
+- Tests: new section 4b. **ALL PASSED**.
+- `output/Aurora Pulse.mp4` was re-rendered as `cubes` only, with cover colours and seed 0.9734:
+  1230 MB, flash 1.5/s, no warning. The other 37 videos are still the old style, with no card and
+  named palettes.
+- Not checked yet: how the card sits over scenes with a hero in the middle (halo, mandala,
+  eclipse, kifs, blob, tunnel). Halo also draws the emblem in its centre slot, under the card.
+  Review a contact sheet of all 20 scenes with the card before re-rendering everything.
+
+## Batch run (2026-12-07)
+
+- All 38 songs are rendered at `high` in `output/`: 37 in 2:03:05, plus Aurora Pulse earlier. That is
+  20.6 GiB and 111 minutes of video, with no failures.
+- Every file was checked:
+  - 2560x1440 at 60/1, H.264, yuv420p, with BT.709 tags.
+  - AAC audio, and the moov atom placed before the media data (faststart).
+  - Video and audio streams the same length.
+  - `.look.json` present.
+- `previews/output_contact_sheet.jpg` shows one frame per video, with the drop scene as an inset.
+- Open findings:
+  - **Flashing over the limit in 9 videos** (`flash_over_s` in their `.look.json`).
+    - The serious ones all use `kifs`, as main or drop scene: Nova Horizon 7.6 s, A World Awakening 4.2 s,
+      Gold to Silver 3.9 s (at 5/s), Tidal Ascent 1.9 s and Skyward 1.8 s.
+    - The marginal ones run at 3.5/s for 0.1 to 0.3 s: Beyond Gravity, Shadow & Light, Unanswered and
+      Break The Sky. Most of them use `tunnel`.
+    - Both scenes passed the scene QA on Break The Sky, so testing a scene on a single song with one
+      palette and seed is not enough.
+  - **Look-alike pairs.**
+    - The scene bag and the palette bag are drawn independently, so the same scene and palette can come
+      back together in a later cycle.
+    - Before We Fall and Valkyrie Ascent are both gridrun + mandala in vapor. Aetheric Horizon and
+      Shadow & Light are both eclipse in sunset.
+  - **Proposed fix:**
+    1. Calm `kifs` at the source, and `tunnel` a little.
+    2. Make the picker skip a scene and palette pair that has already been used.
+    3. Re-render the 9 flagged videos, keeping their looks, except Shadow & Light, which gets a new look.
+    4. Re-render Valkyrie Ascent with a new look.
+
+---
+
+Earlier session (planning), kept for the record:
+
+## Context
+
+- User runs a NCS-style music channel (StaticTrapeze). Wants beautiful 1440p60 visualizer
+  videos, ~20 visual variants, one main scene per song plus an optional drop scene, random
+  per song, launched by double-clicking a script and picking songs.
+- A separate agent (GLM) works in `%USERPROFILE%\Videos\StaticTrapeze Youtube` on its own
+  `music_pipeline.py`. **Do not read its plan/script and never write in that folder.**
+  It is only the read-only source of the 38 song `.mp4` files.
+- This project lives in `%USERPROFILE%\Videos\StaticTrapeze Visualizer`. It is not its own
+  git repository (the user's home folder is one, by accident of layout: do not commit there).
+- User preference: **no subagents**. Do the work inline.
+
+## State
+
+| area | status |
+|---|---|
+| Audio analysis, GPU engine, post chain, encoder | Done and verified. Unchanged this session. |
+| 20 scenes | Done. All reviewed on stills, in all 16 palettes, and measured over a whole song. Numbers in `PLAN.md` section 8. |
+| Look-dev and QA tool (`stviz/preview.py`) | Done. New this session: `strip`, `matrix`, `qa`, `reel`. |
+| Showreel for the user | `previews/showreel.mp4`: all 20 scenes, 9 s each, 1440p60, with audio. |
+| Whole-song samples for the user | `previews/sample - *.mp4`: complete songs rendered through the reference pipeline at upload quality, with title card, drop scene and `.look.json`. This is what the finished tool produces. |
+| Plan, scene guide, config, launcher, tests | Up to date with everything below. |
+| Code still to write | `stviz/looks.py`, `overlay.py`, `pipeline.py`, `__main__.py` (`PLAN.md` section 6). |
+| Proof the tests are passable | `reference/`: 6.1 to 6.3 and `parse_selection`, written literally from the plan. `reference\run_acceptance.py` prints `ALL PASSED`. Not wired in. |
+
+Acceptance today (`tests\acceptance.py`): 1 and 2 PASS, 3 to 7 TODO (the modules do not exist).
+
+## What this session changed, and why
+
+1. **Reviewed the 8 unreviewed scenes** (aurora, ocean, clouds, orbit, tunnel, gridrun, kifs,
+   cubes). All good on stills. All 20 are inside the frame budget.
+2. **Built whole-song QA** because stills hid two real defects:
+   - `nebula` flew through empty space for 19 % of a song and was *darker* in drops than
+     outside them. Reworked: a corridor kept clear along the flight path, gas that never thins
+     to nothing, dust lanes, faint clouds at infinity. Now 0 % empty, drops 2x brighter.
+   - `tunnel` flashed the whole frame up to 5 times a second for a quarter of the song (ribs
+     sweeping past the lens). Ribs now fade before they reach the lens, wall light is steady,
+     rib spacing wider, flight a little slower. Worst second is now 1 flash.
+   - `clouds` (lightning on every kick), `cubes` (towers popping up in one frame, roof-skimming
+     camera) and `kifs` were over or on the limit; each is fixed at the source.
+3. **Flashing is now a measured rule**: at most 3 flashes per second over a quarter of the
+   picture (broadcast photosensitivity guideline). `preview qa` reports it. All 20 pass.
+   - It is measured on "Break The Sky", the hardest-hitting of the 38 songs. "Sea of Glass",
+     the look-dev song, turned out to be the gentlest; `aurora` and `ridgeline` passed on it
+     and failed on the hard one. Both fixed, plus small margins on `clouds`, `kifs`, `ribbons`
+     and the house bloom pump (`gl.HOUSE["bloom_kick"]` 0.20 to 0.14).
+   - `clouds` could paint the whole cloud deck white for a single frame when a lightning cell
+     sat under the camera (old look: `previews/strip_clouds_flash.png`). Lightning is now far
+     away and small, and `qa` has a `jump` column that catches single-frame pops.
+   - The pipeline spec (6.3) now runs the same check on every rendered video and records the
+     result in the `.look.json`, since no test song covers every song x scene x palette x seed.
+4. **Palette check**: every scene rendered in every palette (`previews/matrix_*.png`). No
+   combination needed excluding, so the picker stays simple.
+5. **Known nits closed**: mandala crown no longer clips the frame at drops (the piece pulls
+   back). Title over bright corners (ink, ridgeline) is handled by a scrim in the title card
+   spec instead of per-scene changes. Eclipse and scope on light palettes checked: fine.
+6. **Plan fixes found by writing the reference**:
+   - Title affinity must match at word starts ("low" was matching "Hal-low-een").
+   - The affinity test was a coin flip (expected 50 hits, threshold 40); it now uses a title
+     that matches one scene, and a second test covers the word-start rule.
+   - Title card spec gained the scrim and was rendered for the first time
+     (`previews/title_card.png`): the layout numbers hold up.
+   - Menu spec gained console-encoding and pre-flight checks.
+
+## Next steps, in order
+
+1. **User watches `previews/showreel.mp4` and the `previews/sample - *.mp4` videos** and names
+   any scene to cut or change. To cut one: rename its file to start with `_`. Nothing else
+   needs touching. To keep a scene for drops only, set its `"roles"` to `["drop"]` (a
+   candidate: `scope`, whose calm mode is the plainest main scene in the catalog).
+2. Implement `PLAN.md` section 6 until `tests\acceptance.py` prints `ALL PASSED`. Fastest
+   route: move the three reference modules into `stviz/`, put `parse_selection` into
+   `stviz/__main__.py`, and write the rest of 6.4 (menu, progress, batch loop).
+3. Manual checks in `PLAN.md` section 7 (draft render, one `high` render uploaded unlisted).
+
+## Left as is, on purpose
+
+- `blob` and `bokeh` are the darkest scenes (mean brightness 15 and 19 of 255): a small hero on
+  a black stage. They read as intentional and pass every check. `blob` gained drifting dust
+  for depth; anything more would be a taste change, not a fix.
+- `ribbons` reaches exactly 3 flashes per second for one second of the hard song. Inside the
+  limit, no margin.
+- `blob` sometimes goes smooth over part of its surface in a drop (spikes follow the spectrum,
+  and a quiet band leaves its patch bare): `previews/strip_blob_drop.png`, t = 58 and 73. It
+  reads as the fluid breathing.
+- `scope` in calm passages and `smoke` in calm passages are sparse. Their drop modes are strong.
+- `cubes` at a drop turns the lower third pale when the bass towers rise. They now rise over
+  about eight frames instead of one; it is inside every limit and it is the point of the scene.
+
+## What is in `previews/`
+
+| file | what |
+|---|---|
+| `showreel.mp4` | All 20 scenes, final shaders. |
+| `sample - <song>.mp4` + `.look.json` | Whole songs through the reference pipeline. |
+| `catalog_drop.png`, `catalog_calm.png` | Every scene at one moment: the visual baseline. |
+| `sheet_0.png` to `sheet_3.png` | Every scene at calm, groove and drop. |
+| `matrix_<scene>_drop.png` | Each scene in all 16 palettes. |
+| `title_card.png` | The title card of section 6.2 over four scenes. |
+| `strip_nebula*.png`, `strip_clouds_flash.png`, `strip_ridgeline_flash.png` | "Before" pictures of the defects fixed this session. |
+| `strip_cubes_flash.png`, `strip_kifs_flash.png`, `strip_ribbons_flash.png`, `strip_blob_drop.png` | Consecutive frames at the moments `qa` pointed to. |
+| `analysis/` | Analysis pictures of 9 songs (drop detection). |
+| `old/` | Work-in-progress pictures from the first session. Stale: scenes have changed since. |
+
+## Known wrinkle
+
+Drop detection sits on thresholds, so a borderline section can differ between a 30 fps and a
+60 fps analysis of the same song ("Break The Sky": three drops at 30 fps, two at 60). Uploads
+are always analysed at 60 fps, so it only means a `draft` render may place the drop scene
+differently. `analyze.py` was left alone.
+
+## Open questions for the user
+
+- Happy with the emblem as the centre image (cover art has burned-in title text)?
+- Title card: intro only (default) or for the whole video?
+- Keep trimming the ~7 s of padded silence at the end of songs (default yes)?
+
+## Useful commands
+
+```powershell
+cd "$env:USERPROFILE\Videos\StaticTrapeze Visualizer"
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe tests\acceptance.py
+.\.venv\Scripts\python.exe -m stviz --songs "Sea of Glass" --quality draft
+.\.venv\Scripts\python.exe -m stviz.preview qa --scenes tunnel,cubes --where 3
+.\.venv\Scripts\python.exe -m stviz.preview strip nebula --step 12 --seed 0.81
+.\.venv\Scripts\python.exe -m stviz.preview reel
+```

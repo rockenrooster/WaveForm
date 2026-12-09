@@ -1,0 +1,199 @@
+//! Look: Fits each song / Default / Pick, the gallery of visuals rendered on the first selected song,
+//! and the chosen look large at three moments. Pictures come from the engine's still lane, one at
+//! a time, and are kept on disk (cache.rs), so a second visit is instant.
+
+use std::path::PathBuf;
+
+use eframe::egui::{self, Rect, Vec2};
+use serde_json::json;
+
+use crate::engine::StillItem;
+use crate::model::Visual;
+use crate::theme::{self, QUIET, R_PANEL};
+use crate::views;
+use crate::{App, LookMode, Moment};
+
+impl App {
+    pub fn looks(&mut self, ui: &mut egui::Ui) {
+        let Some(info) = self.info.clone() else { return };
+        theme::column_label(ui, "LOOK");
+        let options = [
+            (LookMode::Fits, "Fits each song", "The engine picks the world that suits each song's mood"),
+            (LookMode::Default, "Default", "The channel look, in the version set in Settings"),
+            (LookMode::Pick, "Pick", "One look for every song selected"),
+        ];
+        let rendering = self.rendering();
+        views::segmented(ui, &mut self.mode, &options, !rendering);
+        ui.add_space(4.0);
+
+        let song = self.picture_song().cloned();
+        if let Some(song) = &song {
+            self.still_song = Some(song.title.clone());
+        }
+        let no_selection = self.selected.is_empty();
+        let shown: Vec<&Visual> = match self.mode {
+            LookMode::Default => info.visuals.iter().filter(|v| v.kind == "default" || v.kind == "channel").collect(),
+            LookMode::Fits => info.visuals.iter().filter(|v| v.kind != "legacy").collect(),
+            LookMode::Pick => info.visuals.iter().collect(),
+        };
+        if self.mode == LookMode::Pick && !info.visuals.iter().any(|v| v.id == self.picked) {
+            self.picked = info.visuals.first().map(|v| v.id.clone()).unwrap_or_default();
+        }
+        let chosen: Option<String> = match self.mode {
+            LookMode::Pick => Some(self.picked.clone()),
+            LookMode::Default => Some(info.default.clone()),
+            LookMode::Fits => song.as_ref().and_then(|s| s.look.as_ref()).map(|l| l.main.clone()).filter(|m| info.visuals.iter().any(|v| &v.id == m)),
+        };
+
+        // Ask for what is missing: the large picture first, then the tiles, then the other moments.
+        if let Some(song) = &song {
+            let mut wanted: Vec<(String, Moment)> = Vec::new();
+            if let Some(id) = &chosen {
+                wanted.push((id.clone(), self.moment));
+            }
+            wanted.extend(shown.iter().map(|v| (v.id.clone(), Moment::Drop)));
+            if let Some(id) = &chosen {
+                wanted.extend([Moment::Calm, Moment::Groove, Moment::Drop].into_iter().map(|m| (id.clone(), m)));
+            }
+            self.want_stills(song, &wanted);
+        }
+
+        let hint = match (self.mode, no_selection) {
+            (_, true) => "No song selected: the pictures are of the last one shown.",
+            (LookMode::Fits, _) => "Each song gets the world that suits its mood. Songs with a saved look keep it.",
+            (LookMode::Default, _) => "The channel look. Click a version to make it the default.",
+            (LookMode::Pick, _) => "Every song selected gets the look picked here.",
+        };
+        views::quiet(ui, hint);
+        ui.add_space(4.0);
+
+        // The large picture takes what is left under the gallery, at 16:9, at most the width.
+        let width = ui.available_width();
+        let large_h = (width * 9.0 / 16.0).min(ui.available_height() * 0.46).max(120.0);
+        let gallery_h = (ui.available_height() - large_h - 52.0).max(110.0);
+        let dim = if self.mode == LookMode::Fits || no_selection { 0.55 } else { 0.0 };
+        let columns = ((width + 8.0) / 128.0).floor().max(2.0) as usize;
+        let tile_w = ((width - 8.0 * (columns as f32 - 1.0) - 14.0) / columns as f32).floor();
+        let mut picked_now: Option<String> = None;
+        egui::ScrollArea::vertical().id_salt("gallery").max_height(gallery_h).auto_shrink([false, true]).show(ui, |ui| {
+            let mut legacy_heading = false;
+            let groups: Vec<Vec<&Visual>> = {
+                let (main, legacy): (Vec<&Visual>, Vec<&Visual>) = shown.iter().partition(|v| v.kind != "legacy");
+                vec![main, legacy]
+            };
+            for group in groups.iter().filter(|g| !g.is_empty()) {
+                if group[0].kind == "legacy" && !legacy_heading {
+                    legacy_heading = true;
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        views::quiet(ui, "Legacy");
+                        let rect = ui.available_rect_before_wrap();
+                        ui.painter().hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0, theme::HAIRLINE));
+                    });
+                }
+                for row in group.chunks(columns) {
+                    ui.horizontal(|ui| {
+                        for visual in row {
+                            let path = song.as_ref().map(|s| self.still(s, &visual.id, Moment::Drop));
+                            let ready = path.as_ref().filter(|p| self.ready.contains(*p));
+                            let selected = match self.mode {
+                                LookMode::Pick => visual.id == self.picked,
+                                LookMode::Default => visual.id == info.default,
+                                LookMode::Fits => false,
+                            };
+                            let enabled = self.mode != LookMode::Fits && !rendering;
+                            let name = if visual.kind == "default" { format!("{} (default)", visual.title) } else { visual.title.clone() };
+                            let response = views::tile(ui, tile_w, ready.map(|p| p.as_path()), &name, selected, dim, enabled);
+                            let failed = path.as_ref().is_some_and(|p| self.failed.contains(p));
+                            let response =
+                                if failed { response.on_hover_text("This picture could not be made") } else { response.on_hover_text(&visual.title) };
+                            if response.clicked() {
+                                picked_now = Some(visual.id.clone());
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        if let Some(id) = picked_now {
+            match self.mode {
+                LookMode::Pick => self.picked = id,
+                LookMode::Default if id != info.default => self.set_setting(&["look", "default"], json!(id)),
+                _ => {}
+            }
+        }
+
+        // The large picture and its moment.
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let title = match (&chosen, self.mode) {
+                (Some(id), _) => info.visuals.iter().find(|v| &v.id == id).map_or(id.clone(), |v| v.title.clone()),
+                (None, _) => "Picked when the song is made".to_string(),
+            };
+            let on = song.as_ref().map_or(String::new(), |s| format!(" on {}", s.title));
+            ui.label(egui::RichText::new(format!("{title}{on}")).color(theme::TEXT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.set_max_width(210.0);
+                views::segmented(
+                    ui,
+                    &mut self.moment,
+                    &[(Moment::Calm, "calm", "A quiet part"), (Moment::Groove, "groove", "A busy part"), (Moment::Drop, "drop", "Just after the first drop")],
+                    chosen.is_some(),
+                );
+            });
+        });
+        let rect = ui.available_rect_before_wrap();
+        let h = rect.height().min(rect.width() * 9.0 / 16.0);
+        let pic = Rect::from_min_size(rect.min + Vec2::new((rect.width() - h * 16.0 / 9.0) / 2.0, 0.0), Vec2::new(h * 16.0 / 9.0, h));
+        ui.allocate_rect(pic, egui::Sense::hover());
+        match (&song, &chosen) {
+            (Some(s), Some(id)) => {
+                let path = self.still(s, id, self.moment);
+                let ready = self.ready.contains(&path).then_some(path.as_path());
+                let label = if self.failed.contains(&path) { "This picture could not be made" } else { "Making the picture" };
+                views::picture(ui, pic, ready, label, R_PANEL, if no_selection { 0.4 } else { 0.0 });
+            }
+            _ => {
+                ui.painter().rect_filled(pic, R_PANEL, theme::RAISED);
+                let text = if song.is_none() { "Pick a song to see the looks on it" } else { "The engine picks the world for each song when it is made" };
+                ui.painter().text(pic.center(), egui::Align2::CENTER_CENTER, text, theme::small(), QUIET);
+            }
+        }
+    }
+
+    pub fn still(&self, song: &crate::model::Song, visual: &str, moment: Moment) -> PathBuf {
+        let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
+        crate::cache::still_path(&root, &song.title, &song.file, visual, moment.word())
+    }
+
+    /// Queues the pictures not on disk yet. A song change drops what was queued for the last one.
+    fn want_stills(&mut self, song: &crate::model::Song, wanted: &[(String, Moment)]) {
+        let Some(engine) = &self.engine else { return };
+        let mut items = Vec::new();
+        for (visual, moment) in wanted {
+            let out = self.still(song, visual, *moment);
+            if self.ready.contains(&out) || self.pending.contains(&out) || self.failed.contains(&out) || items.iter().any(|i: &StillItem| i.out == out) {
+                continue;
+            }
+            if out.is_file() {
+                self.ready.insert(out);
+                continue;
+            }
+            items.push(StillItem { look: visual.clone(), at: moment.word().to_string(), out });
+        }
+        if self.lane_song.as_deref() != Some(song.title.as_str()) {
+            // Pictures queued for another song will not come; they may be asked for again later.
+            self.pending.clear();
+            self.failed.clear();
+            self.lane_song = Some(song.title.clone());
+            engine.stills(&song.file, Vec::new());
+        }
+        if items.is_empty() {
+            return;
+        }
+        for item in &items {
+            self.pending.insert(item.out.clone());
+        }
+        engine.stills(&song.file, items);
+    }
+}

@@ -1,0 +1,274 @@
+"""The song's album cover (config.toml [look] palette_source; docs/ART_DIRECTION.md section 3).
+
+The old square-video pipeline baked each cover into the song file as its only video frame, so the
+cover is that frame minus any black letterbox bars. It sits in the disc every world is built
+around (sprite), worlds can reflect it (square -> Engine.set_art), and the video's five palette
+colours can be taken from it (palette).
+"""
+from __future__ import annotations
+
+import io
+import subprocess
+
+import numpy as np
+from PIL import Image
+
+from .gl import ROOT
+
+
+def _art(song: str, cover: bool = False) -> Image.Image:
+    """The emblem, or (cover=True) the song file's first video frame, falling back to the emblem."""
+    if cover:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", song, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"],
+                           capture_output=True)
+        if r.stdout:
+            return Image.open(io.BytesIO(r.stdout))
+    return Image.open(ROOT / "assets" / "emblem.png")
+
+# linear sRGB <-> Oklab (Bjorn Ottosson). In Oklab "same hue, lighter" looks like the same colour,
+# which is what rebuilding a cover's colours at the palette's lightness needs.
+_M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929],
+                [0.2119034982, 0.6806995451, 0.1073969566],
+                [0.0883024619, 0.2817188376, 0.6299787005]])
+_M2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468],
+                [1.9779984951, -2.4285922050, 0.4505937099],
+                [0.0259040371, 0.7827717662, -0.8086757660]])
+_M1I, _M2I = np.linalg.inv(_M1), np.linalg.inv(_M2)
+
+# Oklab lightness and chroma of the five stops (background .. hot accent): the medians of the 16
+# hand-made palettes in palettes.json, which every scene was tuned and flash-tested with. Only the
+# hues come from the cover, so a cover palette is exactly as bright as a hand-made one.
+_LC = ((0.09, 0.033), (0.37, 0.14), (0.70, 0.21), (0.82, 0.16), (0.95, 0.08))
+
+
+def oklab(rgb) -> np.ndarray:
+    """linear rgb (..., 3) -> Oklab (..., 3)"""
+    return np.cbrt(np.asarray(rgb, np.float64) @ _M1.T) @ _M2.T
+
+
+def linear(lab) -> np.ndarray:
+    """Oklab (..., 3) -> linear rgb (..., 3), not clipped"""
+    return (np.asarray(lab, np.float64) @ _M2I.T) ** 3 @ _M1I.T
+
+
+def crop(img: Image.Image) -> Image.Image:
+    """RGB, with black letterbox bars around the picture cut off."""
+    img = img.convert("RGB")
+    lum = np.asarray(img).max(axis=2)
+    rows, cols = np.flatnonzero(lum.max(axis=1) > 24), np.flatnonzero(lum.max(axis=0) > 24)
+    return img.crop((cols[0], rows[0], cols[-1] + 1, rows[-1] + 1)) if len(rows) and len(cols) else img
+
+
+def load(song: str) -> Image.Image:
+    """The cover of a song file (its first video frame), or the emblem if it has no picture."""
+    return crop(_art(song, cover=True))
+
+
+def square(img: Image.Image) -> Image.Image:
+    """RGB: the cover's centre square, what the disc shows (Engine.set_art, so worlds can reflect it)."""
+    side = min(img.size)
+    x, y = (img.width - side) // 2, (img.height - side) // 2
+    return img.convert("RGB").crop((x, y, x + side, y + side))
+
+
+def enlarge(sq: Image.Image, side: int = 2560) -> Image.Image:
+    """The cover's square blown up to `side` pixels for worlds that show it large (orbit's ground is
+    the cover at three and a half times its size, bokeh's backdrop fills the frame's height), for
+    Engine.set_art. Plain resampling of a 560 or 1024 pixel cover is soft at that size ("really
+    blurry when blown up"), so its edges are steepened as it grows, in steps of at most 2x: after
+    each Lanczos step an unsharp mask about one source pixel wide, applied only where there is an
+    edge (the covers come out of a video frame, and sharpening their flat areas brings up the
+    codec's blocks), with every pixel held between the darkest and the brightest value in its
+    neighbourhood. That limit keeps the edges crisp without halos or ringing. Nothing is
+    invented: it is the same picture with firmer edges. A cover that is already big enough comes
+    back unchanged."""
+    from PIL import ImageFilter
+    img = sq.convert("RGB")
+    while img.width < side:
+        k = min(2.0, side / img.width)
+        n = int(round(img.width * k))
+        up = img.resize((n, n), Image.Resampling.LANCZOS)
+        r = 0.62 * k                                              # about one source pixel
+        w = 2 * int(np.ceil(r)) + 1
+        a = np.asarray(up, np.float32)
+        lo = np.asarray(up.filter(ImageFilter.MinFilter(w)), np.float32)
+        hi = np.asarray(up.filter(ImageFilter.MaxFilter(w)), np.float32)
+        t = np.clip(((hi - lo).max(axis=2, keepdims=True) - 14.0) / 40.0, 0.0, 1.0)
+        edge = t * t * (3.0 - 2.0 * t)                            # 0 in flat areas and soft gradients, 1 on real edges
+        out = a + 1.5 * edge * (a - np.asarray(up.filter(ImageFilter.GaussianBlur(r)), np.float32))
+        img = Image.fromarray(np.clip(np.clip(out, lo, hi), 0, 255).astype(np.uint8))
+    return img
+
+
+def sprite(img: Image.Image, diameter_px: int, rim: float = 0.3) -> Image.Image:
+    """RGBA, premultiplied, (diameter_px + 2) square: the cover's centre square as a round disc of
+    that diameter with one transparent pixel all round, a one-pixel soft edge and a darker rim, like
+    the art under glass in the old halo (rim: how much darker; 0 for the emblem, whose own ring is its
+    edge). Engine.set_cover draws it at u_disc."""
+    d = int(diameter_px)
+    radius, side = d / 2, d + 2
+    sq = Image.new("RGB", (side, side))
+    sq.paste(square(img).resize((d, d), Image.Resampling.LANCZOS), (1, 1))     # the disc spans the whole square
+    yy, xx = np.mgrid[0:side, 0:side] + 0.5 - side / 2
+    rr = np.hypot(xx, yy) / radius
+    a = np.clip((1.0 - rr) * radius + 0.5, 0.0, 1.0)[..., None]           # one-pixel soft edge
+    t = np.clip((rr - 0.8) / 0.2, 0.0, 1.0)[..., None]
+    rgb = np.asarray(sq, np.float32) / 255 * (1.0 - rim * t * t * (3 - 2 * t))
+    out = np.concatenate([rgb * a, a], axis=2)
+    return Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
+
+
+def _turn(x):
+    """Angle wrapped to -pi..pi: the short way round the hue circle."""
+    return np.angle(np.exp(1j * np.asarray(x)))
+
+
+def _peak(H: np.ndarray, w: np.ndarray, away_from: float | None = None) -> tuple[float, float]:
+    """(hue, height) of the highest pile of weight w on the hue circle, optionally at least 60 degrees
+    from another hue. 5-degree bins, lightly smoothed; the hue is the weighted mean around the peak."""
+    hist = np.bincount((H % (2 * np.pi) / (2 * np.pi) * 72).astype(int) % 72, weights=w, minlength=72)
+    hist = sum(np.roll(hist, k) * v for k, v in ((-2, 1), (-1, 2), (0, 3), (1, 2), (2, 1)))
+    centres = (np.arange(72) + 0.5) / 72 * 2 * np.pi
+    if away_from is not None:
+        hist = np.where(np.abs(_turn(centres - away_from)) > np.radians(60), hist, 0)
+    k = int(np.argmax(hist))
+    near = np.abs(_turn(H - centres[k])) < np.radians(15)
+    return float(np.angle(np.sum(w[near] * np.exp(1j * H[near])))), float(hist[k])
+
+
+def hues(img: Image.Image) -> tuple[float, float, float, float]:
+    """(primary hue, second hue, shadow hue, vividness 0.05..1) of a picture, hues in radians on the
+    Oklab circle. The two strongest hues by weight of chroma cubed, so a small vivid area beats a big
+    dull one; the second is at least 60 degrees from the first, or the same when the picture has one
+    colour. The shadow hue is that of its dark parts."""
+    px = np.asarray(img.convert("RGB").resize((128, 128)), np.float64).reshape(-1, 3) / 255
+    lab = oklab(px ** 2.2)
+    L, C, H = lab[:, 0], np.hypot(lab[:, 1], lab[:, 2]), np.arctan2(lab[:, 2], lab[:, 1])
+    lit = L > 0.25                                                 # near-black never decides a bright colour
+    if not (C[lit] > 0.01).any():
+        lit = np.ones_like(lit)
+    hp, top = _peak(H, C ** 3 * lit)
+    hs, second = _peak(H, C ** 3 * lit, away_from=hp)
+    if second < 0.25 * top:
+        hs = hp
+    hb = _peak(H, C * (L < 0.4))[0] if (C * (L < 0.4)).sum() > 0 else hp
+    return hp, hs, hb, float(np.clip(np.percentile(C[lit], 90) / 0.10, 0.05, 1.0))
+
+
+def palette(img: Image.Image) -> list[str]:
+    """Five colours in palettes.json format that match the cover. The bright stops take the cover's
+    two strongest hues (hues(): a one-colour cover gives a one-colour palette, like "gold"), the
+    background the hue of its shadows, the low stop the way between. A grey cover gives a grey palette."""
+    hp, hs, hb, vivid = hues(img)
+    return _stops((hb, hb + 0.5 * _turn(hp - hb), hp, hs, hs), vivid)   # the low stop: halfway, the short way round
+
+
+def _stops(stop_hues, vivid: float = 1.0) -> list[str]:
+    """Five hues (background .. hot accent) -> the five colours, at the house lightness and chroma (_LC)."""
+    out = []
+    for (light, c), hue in zip(_LC, stop_hues):
+        c *= vivid
+        for _ in range(40):                                         # less chroma until the colour fits on screen
+            lin = linear([light, c * np.cos(hue), c * np.sin(hue)])
+            if lin.min() >= 0 and lin.max() <= 1:
+                break
+            c *= 0.93
+        out.append("#" + "".join(f"{round(255 * v ** (1 / 2.2)):02x}" for v in np.clip(lin, 0, 1)))
+    return out
+
+
+# ------------------------------------------------------------------- the channel's own look
+# (scene meta "disc_art": "emblem": the emblem sits in the disc, the cover is the faint backdrop)
+
+# The emblem's own two-tone gradient, hues in degrees on the Oklab circle: cyan on its left to
+# violet on its right, through blue. Measured on assets/emblem.png (its nebula is 243..259).
+_EM_CYAN, _EM_VIOLET, _EM_SHADOW = 196.0, 318.0, 263.0
+
+
+def emblem() -> Image.Image:
+    """The channel emblem, RGB: a round logo whose own ring is the edge of the picture."""
+    return Image.open(ROOT / "assets" / "emblem.png").convert("RGB")
+
+
+def emblem_palette() -> list[str]:
+    """The channel's own five colours, at the house lightness and chroma like every palette: the
+    emblem's violet as the primary, its cyan as the bright second and the hot accent, over its
+    deep blue shadows."""
+    r = np.radians
+    return _stops((r(_EM_SHADOW), r(290.0), r(_EM_VIOLET), r(_EM_CYAN), r(_EM_CYAN)))
+
+
+def _in_gamut(L, C, H):
+    """Oklab L, C, H arrays -> linear rgb, each colour's chroma taken down until it fits on screen."""
+    C = C.copy()
+    for _ in range(24):
+        lin = linear(np.stack([L, C * np.cos(H), C * np.sin(H)], -1))
+        bad = (lin.min(-1) < -1e-4) | (lin.max(-1) > 1.0 + 1e-4)
+        if not bad.any():
+            break
+        C[bad] *= 0.9
+    return np.clip(lin, 0.0, 1.0)
+
+
+def recolor(img: Image.Image, like: Image.Image) -> Image.Image:
+    """The emblem in a cover's colours, so the two agree in one frame whatever the cover is. Every
+    pixel keeps its lightness and its place in the emblem's own gradient (cyan on the left to violet
+    on the right); the gradient is laid from the cover's second hue (where the cyan was) to its
+    primary hue (where the violet was) instead, never more than 100 degrees apart, or, for a cover of
+    one colour, 20 degrees either side of it. So the emblem's right half is the palette's primary
+    and its left half the second colour, with any palette, and the bars round it are the same
+    (shaders/scenes/emblem.glsl). A grey cover greys it. White stays white: a hue only shows where
+    there is chroma."""
+    hp, hs, _, vivid = hues(like)
+    d = float(_turn(hs - hp))
+    lab = oklab((np.asarray(img.convert("RGB"), np.float64) / 255) ** 2.2)
+    L, C, H = lab[..., 0], np.hypot(lab[..., 1], lab[..., 2]), np.arctan2(lab[..., 2], lab[..., 1])
+    t = np.clip(_turn(H - np.radians(_EM_CYAN)) / np.radians(_EM_VIOLET - _EM_CYAN), -0.3, 1.3)   # 0 at the cyan end, 1 at the violet
+    if abs(d) > 1e-6:
+        H2 = hp + (1.0 - t) * float(np.clip(d, -np.radians(100.0), np.radians(100.0)))
+    else:
+        H2 = hp + (t - 0.5) * np.radians(40.0)
+    lin = _in_gamut(L, C * (0.25 + 0.75 * vivid), H2)
+    return Image.fromarray((lin ** (1 / 2.2) * 255 + 0.5).astype(np.uint8), "RGB")
+
+
+def backdrop(img: Image.Image, colors: list[str], strength: float, size=(1920, 1080)) -> Image.Image:
+    """The cover as the backdrop of the channel look, 16:9: the whole of a wide cover, the middle
+    band of a square one (it fills the frame's width), with its colours pulled toward the look's
+    palette (strength 0..1: how far each colour's hue and chroma go to those of the palette stop of
+    the same lightness). With the cover's own palette that only calms it; with the emblem's it brings
+    every cover into the emblem's colours, so the two never clash.
+    It is the picture itself, at full sharpness: how soft it is shown is the world's business. (A
+    first version took the lettering out with a median and showed the rest far out of focus; the
+    owner: "the background cover art is super blurry, make it less blurry".)"""
+    img = img.convert("RGB")
+    k = max(size[0] / img.width, size[1] / img.height)
+    img = img.resize((max(size[0], round(img.width * k)), max(size[1], round(img.height * k))), Image.Resampling.LANCZOS)
+    x, y = (img.width - size[0]) // 2, (img.height - size[1]) // 2
+    lab = oklab((np.asarray(img.crop((x, y, x + size[0], y + size[1])), np.float64) / 255) ** 2.2)
+    stops = oklab((np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in colors], np.float64) / 255) ** 2.2)
+    L = lab[..., 0]
+    lab[..., 1] += strength * (np.interp(L, stops[:, 0], stops[:, 1]) - lab[..., 1])   # toward the palette's colour at this lightness
+    lab[..., 2] += strength * (np.interp(L, stops[:, 0], stops[:, 2]) - lab[..., 2])
+    C, H = np.hypot(lab[..., 1], lab[..., 2]), np.arctan2(lab[..., 2], lab[..., 1])
+    C *= 1.0 - 0.4 * strength                                       # a palette stop is more vivid than a backdrop should be
+    return Image.fromarray((_in_gamut(L, C, H) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8), "RGB")
+
+
+def colors(art: Image.Image, palette_name: str) -> list[str] | None:
+    """A look's five colours when they are taken from a picture: "cover" from the song's cover,
+    "emblem" the channel's own. None for a palettes.json name."""
+    return palette(art) if palette_name == "cover" else emblem_palette() if palette_name == "emblem" else None
+
+
+def dress(art: Image.Image, meta: dict, palette_name: str, px: int, pal_colors: list[str] | None = None):
+    """What a world gets of a song's cover: (the picture behind u_art, the disc's sprite `px` across).
+    Every world but one: the cover's square, enlarged, and the cover in the disc. The channel look
+    (meta "disc_art": "emblem"): the cover as backdrop() and the emblem in the disc, in the cover's
+    colours when the look's palette is "cover" (recolor), in its own otherwise.
+    pal_colors: the look's five colours as hex (colors(), or the named palette's)."""
+    if meta.get("disc_art") != "emblem":
+        return enlarge(square(art)), sprite(art, px)
+    own = palette_name != "cover"
+    back = backdrop(art, pal_colors or (emblem_palette() if own else palette(art)), 0.75 if own else 0.25)
+    return back, sprite(emblem() if own else recolor(emblem(), art), px, rim=0.0)

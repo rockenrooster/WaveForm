@@ -1,0 +1,18 @@
+{
+  "static":    ["#05061a", "#1b2f8f", "#19c8ff", "#8a4dff", "#ff4de1"],
+  "ember":     ["#0d0503", "#7a1a0c", "#ff5a1f", "#ffb02e", "#fff1c9"],
+  "aurora":    ["#020d14", "#0b5a5e", "#21e6a0", "#3fb8ff", "#c77dff"],
+  "sunset":    ["#0e0620", "#5b1a8c", "#ff3d8b", "#ff8a3d", "#ffd9a0"],
+  "ice":       ["#030a14", "#12406e", "#38b6ff", "#9fe4ff", "#ffffff"],
+  "vapor":     ["#0c0420", "#6a1fd0", "#ff3fb4", "#3ff2ff", "#b8ffe0"],
+  "gold":      ["#090603", "#5c3a0a", "#d89a1e", "#ffd76a", "#fff6dc"],
+  "toxic":     ["#030a05", "#0c5c2e", "#3dff6e", "#c8ff3d", "#f4ffd0"],
+  "royal":     ["#05041a", "#2a1b8f", "#7a3dff", "#ffb347", "#fff0c4"],
+  "rose":      ["#12050f", "#7a1f52", "#ff5c8a", "#ffa38c", "#ffe9d6"],
+  "mono":      ["#050608", "#3a4250", "#aeb9c8", "#f2f6ff", "#3fe0ff"],
+  "deepsea":   ["#01060f", "#073b6b", "#0fb5c9", "#52ffc4", "#fff3a8"],
+  "inferno":   ["#06030f", "#4a0f6b", "#d4264f", "#ff7a1a", "#ffe45c"],
+  "bloodmoon": ["#0a0303", "#5c0a14", "#e0202a", "#ff6a3d", "#ffd2a8"],
+  "candy":     ["#0a0618", "#3d4dff", "#ff4da6", "#ffb84d", "#fff27a"],
+  "nebula":    ["#04030f", "#3a1a7a", "#c93dff", "#ff6aa3", "#5ce1ff"]
+}

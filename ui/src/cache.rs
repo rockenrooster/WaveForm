@@ -1,0 +1,65 @@
+//! Pictures on disk: song covers and look stills, in %LOCALAPPDATA%\WaveForm. A still's file name
+//! is a hash of everything that changes the picture (song, its file's age, visual, moment, the
+//! shader's age), so a changed shader or cover gets a new picture and nothing else is redone.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+pub fn data_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    base.join("WaveForm")
+}
+
+pub fn covers_dir() -> PathBuf {
+    data_dir().join("covers")
+}
+
+pub fn cover_path(title: &str) -> PathBuf {
+    covers_dir().join(format!("{title}.jpg"))
+}
+
+fn stills_dir() -> PathBuf {
+    data_dir().join("stills")
+}
+
+fn modified(path: &Path) -> u64 {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
+}
+
+/// FNV-1a: a stable 64-bit name for a key (std's hasher is not stable across builds).
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// The file a still of `visual` on `song` at `moment` is (or will be) kept in.
+pub fn still_path(engine_root: &Path, song_title: &str, song_file: &str, visual: &str, moment: &str) -> PathBuf {
+    let shader = engine_root.join("shaders").join("scenes").join(format!("{visual}.glsl"));
+    let key = format!("{song_title}|{}|{visual}|{}|{moment}", modified(Path::new(song_file)), modified(&shader));
+    stills_dir().join(format!("{:016x}.jpg", fnv(&key)))
+}
+
+/// Deletes stills nobody looked at for 60 days (a still's file is touched when it is made).
+pub fn prune() {
+    let Ok(entries) = std::fs::read_dir(stills_dir()) else { return };
+    let old = SystemTime::now() - Duration::from_secs(60 * 24 * 3600);
+    for entry in entries.flatten() {
+        if entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn still_names_are_stable_and_differ_by_key() {
+        assert_eq!(fnv("a"), 0xaf63_dc4c_8601_ec8c);
+        let root = Path::new("C:\\no\\such\\folder");
+        let a = still_path(root, "Song", "x.mp4", "ocean", "drop");
+        assert_eq!(a, still_path(root, "Song", "x.mp4", "ocean", "drop"));
+        assert_ne!(a, still_path(root, "Song", "x.mp4", "ocean", "calm"));
+        assert_ne!(a, still_path(root, "Song", "x.mp4", "blob", "drop"));
+    }
+}

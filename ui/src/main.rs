@@ -1,0 +1,587 @@
+//! WaveForm: one window that drives the StaticTrapeze visualizer engine (`python -m stviz.api`).
+//! Pick songs, pick a look, press Render, watch it happen. docs/UI_PLAN.md is the plan.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod cache;
+mod engine;
+mod model;
+mod theme;
+mod update;
+mod views;
+mod win;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Key, Modifiers};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use engine::{Engine, Location, Msg};
+use model::{Info, Run};
+
+/// The app's name where people see it: window title, installer, Start menu. The owner may rename it.
+pub const PRODUCT_NAME: &str = "WaveForm";
+/// The same without spaces: the executable, folders, the single-instance mutex.
+pub const PRODUCT_ID: &str = "WaveForm";
+pub const VERSION: &str = env!("WAVEFORM_VERSION");
+
+/// A failure carrying the text shown to the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    pub code: u32,
+    pub message: String,
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    pub fn msg(message: impl Into<String>) -> Self {
+        Self { code: 0, message: message.into() }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self { code: error.raw_os_error().unwrap_or(0) as u32, message: error.to_string() }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+pub enum LookMode {
+    #[default]
+    Fits,
+    Default,
+    Pick,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+pub enum Moment {
+    Calm,
+    Groove,
+    #[default]
+    Drop,
+}
+
+impl Moment {
+    pub fn word(self) -> &'static str {
+        match self {
+            Moment::Calm => "calm",
+            Moment::Groove => "groove",
+            Moment::Drop => "drop",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+pub enum Redo {
+    #[default]
+    Skip,
+    New,
+    Keep,
+}
+
+/// What the app keeps between starts (eframe's storage; the engine's settings live in user.json).
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Saved {
+    engine_folder: Option<PathBuf>,
+    mode: LookMode,
+    picked: String,
+    moment: Moment,
+    redo: Redo,
+}
+
+pub struct App {
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    pub engine: Option<Engine>,
+    pub engine_folder: Option<PathBuf>,
+    pub info: Option<Info>,
+    pub info_error: Option<String>,
+    pub loading: bool,
+    pub selected: BTreeSet<String>,
+    pub anchor: Option<String>,
+    pub search: String,
+    pub selected_on_start: bool,
+    pub mode: LookMode,
+    pub picked: String,
+    pub moment: Moment,
+    pub redo: Redo,
+    pub run: Option<Run>,
+    pub stop_asked: bool,
+    pub close_asked: bool,
+    pub closing: bool,
+    pub settings_open: bool,
+    pub settings: Value,
+    pub settings_error: Option<String>,
+    pub settings_dirty: Option<Instant>,
+    pub covers: HashMap<String, PathBuf>,
+    pub ready: HashSet<PathBuf>,
+    pub pending: HashSet<PathBuf>,
+    pub failed: HashSet<PathBuf>,
+    pub still_song: Option<String>,
+    pub lane_song: Option<String>,
+    pub expanded: Option<usize>,
+    pub updater: Arc<update::UpdateService>,
+    pub update_error: Option<String>,
+    pub installing: bool,
+    pub drops: views::drops::Editor,
+    screenshot: Option<(PathBuf, Instant)>,
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>) -> App {
+        theme::install(&cc.egui_ctx);
+        egui_extras::install_image_loaders(&cc.egui_ctx);
+        if let Some(zoom) = std::env::var("WAVEFORM_ZOOM").ok().and_then(|z| z.parse::<f32>().ok()) {
+            // A development aid: lay out as at 125 % or 150 % (the window grows to match).
+            cc.egui_ctx.set_zoom_factor(zoom);
+            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(1180.0, 760.0)));
+        }
+        let mut saved: Saved = cc.storage.and_then(|s| eframe::get_value(s, eframe::APP_KEY)).unwrap_or_default();
+        // A development aid for screenshots: start in another look mode.
+        match std::env::var("WAVEFORM_LOOK").as_deref() {
+            Ok("pick") => saved.mode = LookMode::Pick,
+            Ok("default") => saved.mode = LookMode::Default,
+            _ => {}
+        }
+        let (tx, rx) = channel();
+        let updater = Arc::new(update::UpdateService::new(update::Version::parse(VERSION).unwrap_or_default()));
+        let ctx = cc.egui_ctx.clone();
+        updater.set_status_callback(move || ctx.request_repaint());
+        let mut app = App {
+            tx,
+            rx,
+            engine: None,
+            engine_folder: saved.engine_folder,
+            info: None,
+            info_error: None,
+            loading: false,
+            selected: BTreeSet::new(),
+            anchor: None,
+            search: String::new(),
+            selected_on_start: false,
+            mode: saved.mode,
+            picked: saved.picked,
+            moment: saved.moment,
+            redo: saved.redo,
+            run: None,
+            stop_asked: false,
+            close_asked: false,
+            closing: false,
+            settings_open: std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "settings"),
+            settings: Value::Null,
+            settings_error: None,
+            settings_dirty: None,
+            covers: HashMap::new(),
+            ready: HashSet::new(),
+            pending: HashSet::new(),
+            failed: HashSet::new(),
+            still_song: None,
+            lane_song: None,
+            expanded: None,
+            updater,
+            update_error: None,
+            installing: false,
+            drops: views::drops::Editor::default(),
+            screenshot: std::env::var_os("WAVEFORM_SCREENSHOT").map(|p| (PathBuf::from(p), Instant::now())),
+        };
+        app.connect(&cc.egui_ctx);
+        std::thread::spawn(cache::prune);
+        app
+    }
+
+    /// Finds the engine and asks it what there is.
+    pub fn connect(&mut self, ctx: &egui::Context) {
+        self.engine = Location::find(self.engine_folder.as_deref()).map(|location| Engine::new(location, self.tx.clone(), ctx.clone()));
+        self.info_error = None;
+        if let Some(engine) = &self.engine {
+            self.loading = true;
+            engine.info();
+            engine.covers(&cache::covers_dir());
+            // Only an installed copy updates itself; a development folder is updated with git.
+            if engine.location.is_bundled() && std::env::var_os("WAVEFORM_DEV").is_none() && self.updater.last_result().is_none() {
+                let updater = self.updater.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(3));
+                    updater.check();
+                });
+            }
+        }
+    }
+
+    pub fn refresh(&mut self) {
+        if let Some(engine) = &self.engine {
+            self.loading = true;
+            engine.info();
+        }
+    }
+
+    pub fn rendering(&self) -> bool {
+        self.run.as_ref().is_some_and(|run| !run.ended)
+    }
+
+    /// The song the pictures show: the first selected one, else the one shown last.
+    pub fn picture_song(&self) -> Option<&model::Song> {
+        let info = self.info.as_ref()?;
+        info.songs
+            .iter()
+            .find(|s| self.selected.contains(&s.title))
+            .or_else(|| self.still_song.as_ref().and_then(|t| info.songs.iter().find(|s| &s.title == t)))
+    }
+
+    fn handle(&mut self, msg: Msg) {
+        match msg {
+            Msg::Info(Ok(info)) => {
+                self.loading = false;
+                self.info_error = None;
+                let info = *info;
+                if !self.selected_on_start {
+                    self.selected = info.songs.iter().filter(|s| !s.done).map(|s| s.title.clone()).collect();
+                    self.selected_on_start = true;
+                    if std::env::var_os("WAVEFORM_AUTORENDER").is_some() {
+                        // A development aid: render what is selected at once (used with a test folder).
+                        let songs = self.selected.iter().cloned().collect();
+                        self.start_render(&info, songs);
+                    }
+                    if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "drops") {
+                        self.info = Some(info.clone());
+                        self.open_drops(); // a development aid for screenshots
+                    }
+                } else {
+                    self.selected.retain(|t| info.songs.iter().any(|s| &s.title == t));
+                }
+                if self.settings_dirty.is_none() {
+                    self.settings = info.settings.clone();
+                }
+                for song in &info.songs {
+                    let path = cache::cover_path(&song.title);
+                    if path.is_file() {
+                        self.covers.insert(song.title.clone(), path);
+                    }
+                }
+                self.info = Some(info);
+            }
+            Msg::Info(Err(message)) => {
+                self.loading = false;
+                self.info_error = Some(message);
+            }
+            Msg::Settings(Ok(settings)) => {
+                self.settings_error = None;
+                if self.settings_dirty.is_none() {
+                    self.settings = settings;
+                }
+                self.refresh();
+            }
+            Msg::Settings(Err(message)) => {
+                self.settings_error = Some(message);
+                self.refresh();
+            }
+            Msg::Cover { title, path } => {
+                if let Some(path) = path {
+                    self.covers.insert(title, path);
+                }
+            }
+            Msg::Still { out, ok } => {
+                self.pending.remove(&out);
+                if ok {
+                    self.failed.remove(&out);
+                    self.ready.insert(out);
+                } else {
+                    self.failed.insert(out);
+                }
+            }
+            Msg::Render(event) => {
+                if let Some(run) = self.run.as_mut() {
+                    run.apply(event);
+                }
+            }
+            Msg::RenderExited { code, log } => {
+                if let Some(run) = self.run.as_mut() {
+                    if !run.ended && !run.stopped && code != Some(0) && run.error.is_none() {
+                        let last = log.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+                        run.error = Some(if last.is_empty() { "The engine stopped unexpectedly.".into() } else { format!("The engine stopped: {last}") });
+                    }
+                    run.ended = true;
+                    run.current = None;
+                }
+                self.stop_asked = false;
+                self.refresh();
+            }
+            Msg::Timeline { song, result } => self.timeline_arrived(song, result),
+            Msg::Drops { song, result } => self.drops_saved(song, result),
+            Msg::Audio { result } => self.audio_arrived(result),
+        }
+    }
+
+    /// Saves the settings a moment after the last change, once no slider is held and no text is
+    /// being typed.
+    fn save_settings_when_settled(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.settings_dirty else { return };
+        let busy = ctx.input(|i| i.pointer.any_down()) || ctx.text_edit_focused();
+        if busy || since.elapsed() < Duration::from_millis(250) {
+            ctx.request_repaint_after(Duration::from_millis(250));
+            return;
+        }
+        self.settings_dirty = None;
+        if let Some(engine) = &self.engine {
+            engine.save_settings(self.settings.clone());
+        }
+    }
+
+    fn keys(&mut self, ctx: &egui::Context) {
+        let typing = ctx.text_edit_focused();
+        ctx.input_mut(|i| {
+            if i.consume_key(Modifiers::COMMAND, Key::F) {
+                ctx.memory_mut(|m| m.request_focus(egui::Id::unique("song-search")));
+            }
+            if i.consume_key(Modifiers::NONE, Key::Escape) {
+                if self.drops.open {
+                    self.close_drops();
+                } else if self.settings_open {
+                    self.settings_open = false;
+                } else if typing {
+                    ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique("song-search")));
+                }
+            }
+            if !typing
+                && !self.settings_open
+                && !self.drops.open
+                && i.consume_key(Modifiers::COMMAND, Key::A)
+                && let Some(info) = &self.info
+            {
+                let needle = self.search.to_lowercase();
+                self.selected.extend(info.songs.iter().filter(|s| s.title.to_lowercase().contains(&needle)).map(|s| s.title.clone()));
+            }
+        });
+    }
+
+    fn take_screenshot(&mut self, ctx: &egui::Context) {
+        // A development aid (WAVEFORM_SCREENSHOT=file.png): the window once it has settled.
+        let Some((path, since)) = self.screenshot.clone() else { return };
+        ctx.request_repaint_after(Duration::from_millis(200));
+        let at = std::env::var("WAVEFORM_SCREENSHOT_AT").ok().and_then(|s| s.parse::<u64>().ok());
+        let settled = match at {
+            Some(seconds) => since.elapsed() > Duration::from_secs(seconds),
+            None => self.info.is_some() && self.pending.is_empty() && !self.drops.loading && since.elapsed() > Duration::from_secs(4),
+        };
+        if settled || since.elapsed() > Duration::from_secs(90) {
+            self.screenshot = None;
+            let ctx2 = ctx.clone();
+            ctx.request_screenshot(move |image| {
+                let size = image.resolution();
+                let pixels: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_array()).collect();
+                if let Some(buffer) = image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, pixels) {
+                    let _ = buffer.save(&path);
+                }
+                ctx2.send_viewport_cmd(egui::ViewportCommand::Close);
+            });
+        }
+    }
+
+    fn close_guard(&mut self, ctx: &egui::Context) {
+        let screenshot_run = std::env::var_os("WAVEFORM_SCREENSHOT").is_some();
+        if ctx.input(|i| i.viewport().close_requested()) && self.rendering() && !self.closing && !screenshot_run {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_asked = true;
+        }
+        if !self.close_asked {
+            return;
+        }
+        let modal = egui::Modal::new(egui::Id::unique("close-while-rendering")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.label(egui::RichText::new("A render is running").font(theme::semibold(17.0)));
+            ui.add_space(4.0);
+            ui.label("Closing stops it. The song in progress is not saved; finished videos stay.");
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui.button("Keep rendering").clicked() {
+                    self.close_asked = false;
+                }
+                if ui.add(egui::Button::new(egui::RichText::new("Stop and close").color(theme::ERROR))).clicked() {
+                    if let Some(engine) = &self.engine {
+                        engine.stop_all();
+                    }
+                    self.closing = true;
+                    self.close_asked = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+        });
+        if modal.should_close() {
+            self.close_asked = false;
+        }
+    }
+
+    fn header(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("header").exact_size(56.0).frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(16, 0))).show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.add(egui::Image::new(egui::include_image!("../assets/icon.png")).fit_to_exact_size(egui::Vec2::splat(28.0)).corner_radius(6));
+                ui.label(egui::RichText::new(PRODUCT_NAME).font(theme::semibold(theme::HEADING)).color(theme::TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if self.settings_open { "Close settings" } else { "Settings" };
+                    let response = ui.add(egui::Button::new(label).min_size(egui::Vec2::new(0.0, 32.0))).on_hover_text("Options for every render (Esc closes)");
+                    if response.clicked() {
+                        self.settings_open = !self.settings_open;
+                        if self.settings_open {
+                            self.close_drops();
+                        }
+                    }
+                    let drops_label = if self.drops.open { "Close drops" } else { "Drops" };
+                    if ui
+                        .add(egui::Button::new(drops_label).min_size(egui::Vec2::new(0.0, 32.0)))
+                        .on_hover_text("Place a song's main and soft drops on its timeline")
+                        .clicked()
+                    {
+                        if self.drops.open { self.close_drops() } else { self.open_drops() }
+                    }
+                    if self.updater.is_update_available() && !self.settings_open {
+                        let dot = response.rect.right_top() + egui::Vec2::new(-4.0, 4.0);
+                        ui.painter().circle_filled(dot, 4.0, theme::CYAN);
+                    }
+                });
+            });
+        });
+    }
+
+    fn status_line(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::bottom("status").exact_size(36.0).frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(16, 0))).show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                let state = match (&self.engine, &self.info, &self.run) {
+                    (None, _, _) => "Engine not found".to_string(),
+                    (_, _, Some(run)) if !run.ended => match &run.current {
+                        Some(c) => format!("Rendering {} of {}", c.index, c.of),
+                        None => "Rendering".to_string(),
+                    },
+                    (_, None, _) => "Starting the engine".to_string(),
+                    (_, Some(info), _) if !info.problems.is_empty() => "Engine not ready".to_string(),
+                    _ => "Engine ready".to_string(),
+                };
+                let mut line = state;
+                if let Some(info) = &self.info {
+                    let made = info.songs.iter().filter(|s| s.done).count();
+                    line += &format!("  ·  {made} of {} made  ·  Output: {}", info.songs.len(), info.output_dir);
+                }
+                views::quiet(ui, line);
+                if let Some(info) = &self.info {
+                    let folder = info.output_dir.clone();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if views::button(ui, "Open folder").on_hover_text("Open the videos folder").clicked() {
+                            let _ = std::fs::create_dir_all(&folder);
+                            win::open(&folder);
+                        }
+                    });
+                }
+            });
+        });
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        while let Ok(msg) = self.rx.try_recv() {
+            self.handle(msg);
+        }
+        self.keys(&ctx);
+        self.save_settings_when_settled(&ctx);
+        self.save_drops_when_settled(&ctx);
+        self.close_guard(&ctx);
+        self.take_screenshot(&ctx);
+        self.finish_update(&ctx);
+        if self.rendering() {
+            ctx.request_repaint_after(Duration::from_millis(100)); // the bar eases between events
+        }
+
+        egui::CentralPanel::no_frame().frame(egui::Frame::new().fill(theme::BG)).show(ui, |ui| {
+            self.header(ui);
+            self.status_line(ui);
+            let ready = self.engine.is_some() && self.info.as_ref().is_some_and(|i| i.problems.is_empty()) && self.info_error.is_none();
+            if !ready {
+                self.problems(ui);
+                return;
+            }
+            egui::Panel::left("songs")
+                .exact_size(320.0)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 8, top: 8, bottom: 16 }))
+                .show(ui, |ui| {
+                    theme::card().show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        self.songs(ui);
+                    });
+                });
+            let sheet_rect = ui.available_rect_before_wrap();
+            egui::Panel::right("render")
+                .exact_size(320.0)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 16, top: 8, bottom: 16 }))
+                .show(ui, |ui| {
+                    theme::card().show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        self.render_panel(ui);
+                    });
+                });
+            egui::CentralPanel::no_frame().frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 16 })).show(ui, |ui| {
+                theme::card().show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    self.looks(ui);
+                });
+            });
+            self.settings_sheet(ui, sheet_rect);
+            self.drops_sheet(ui, sheet_rect);
+        });
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let saved = Saved { engine_folder: self.engine_folder.clone(), mode: self.mode, picked: self.picked.clone(), moment: self.moment, redo: self.redo };
+        eframe::set_value(storage, eframe::APP_KEY, &saved);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(engine) = &self.engine {
+            engine.stop_all();
+        }
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        theme::BG.to_normalized_gamma_f32()
+    }
+}
+
+fn main() -> eframe::Result {
+    // The build checks that the update signature code works on this machine (build.ps1).
+    if std::env::args().any(|a| a == "--self-check") {
+        std::process::exit(if update::crypto::self_test() && update::Version::parse(VERSION).is_some() { 0 } else { 1 });
+    }
+    if !win::single_instance(PRODUCT_NAME) {
+        return Ok(());
+    }
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(PRODUCT_NAME)
+            .with_app_id(PRODUCT_ID)
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([1180.0, 760.0])
+            .with_icon(Arc::new(icon)),
+        persist_window: std::env::var_os("WAVEFORM_ZOOM").is_none(),
+        centered: true,
+        ..Default::default()
+    };
+    eframe::run_native(PRODUCT_ID, options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+}

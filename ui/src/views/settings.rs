@@ -1,0 +1,358 @@
+//! Settings: a sheet that slides over the two right columns. Every change is saved at once through
+//! the engine (`stviz.api settings`, user.json); there is no OK button. Also the app's version and
+//! its updates.
+
+use std::sync::Arc;
+
+use eframe::egui::{self, Rect, RichText, Vec2};
+use serde_json::{Value, json};
+
+use crate::theme::{self, HAIRLINE, QUIET, TEXT};
+use crate::views;
+use crate::{App, VERSION, win};
+
+/// Sets `path` in the settings object, creating tables on the way, and marks it to be saved.
+pub fn set_in(settings: &mut Value, path: &[&str], value: Value) {
+    if !settings.is_object() {
+        *settings = json!({});
+    }
+    let mut node = settings;
+    for key in &path[..path.len() - 1] {
+        let map = node.as_object_mut().expect("an object");
+        node = map.entry(key.to_string()).or_insert_with(|| json!({}));
+        if !node.is_object() {
+            *node = json!({});
+        }
+    }
+    if let Some(map) = node.as_object_mut() {
+        map.insert(path[path.len() - 1].to_string(), value);
+    }
+}
+
+fn get<'a>(settings: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    path.iter().try_fold(settings, |node, key| node.get(key))
+}
+
+impl App {
+    pub fn set_setting(&mut self, path: &[&str], value: Value) {
+        set_in(&mut self.settings, path, value);
+        self.settings_dirty = Some(std::time::Instant::now());
+    }
+
+    fn get_bool(&self, path: &[&str], default: bool) -> bool {
+        get(&self.settings, path).and_then(Value::as_bool).unwrap_or(default)
+    }
+
+    fn get_f64(&self, path: &[&str], default: f64) -> f64 {
+        get(&self.settings, path).and_then(Value::as_f64).unwrap_or(default)
+    }
+
+    fn get_str(&self, path: &[&str], default: &str) -> String {
+        get(&self.settings, path).and_then(Value::as_str).unwrap_or(default).to_string()
+    }
+
+    pub fn settings_sheet(&mut self, ui: &mut egui::Ui, area: Rect) {
+        let t = ui.ctx().animate_bool_with_time(egui::Id::unique("settings-sheet"), self.settings_open, 0.18);
+        if t <= 0.0 {
+            return;
+        }
+        // Over the look and render columns, sliding in from the right.
+        let left = area.left();
+        let rect = Rect::from_min_max(egui::pos2(left + (area.right() - left) * (1.0 - t), area.top()), area.max);
+        egui::Area::new(egui::Id::unique("settings-area")).order(egui::Order::Foreground).fixed_pos(rect.min).show(ui.ctx(), |ui| {
+            let frame = egui::Frame::new()
+                .fill(theme::PANEL)
+                .stroke(egui::Stroke::new(1.0, HAIRLINE))
+                .corner_radius(theme::R_PANEL)
+                .inner_margin(egui::Margin::same(20))
+                .outer_margin(egui::Margin { left: 8, right: 16, top: 8, bottom: 16 })
+                .shadow(egui::Shadow { offset: [-6, 0], blur: 24, spread: 0, color: egui::Color32::from_black_alpha(140) });
+            frame.show(ui, |ui| {
+                ui.set_min_size(rect.size() - Vec2::new(64.0, 64.0));
+                ui.set_max_size(rect.size() - Vec2::new(64.0, 64.0));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Settings").font(theme::semibold(theme::HEADING)).color(TEXT));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if views::button(ui, "Close").on_hover_text("Esc").clicked() {
+                            self.settings_open = false;
+                        }
+                        views::quiet(ui, "Saved as you change them");
+                    });
+                });
+                if let Some(error) = &self.settings_error {
+                    ui.label(RichText::new(error).font(theme::small()).color(theme::ERROR));
+                }
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.columns(2, |cols| {
+                        self.settings_left(&mut cols[0]);
+                        self.settings_right(&mut cols[1]);
+                    });
+                });
+            });
+        });
+    }
+
+    fn group(ui: &mut egui::Ui, title: &str) {
+        ui.add_space(10.0);
+        ui.label(RichText::new(title).font(theme::semibold(15.0)).color(TEXT));
+        ui.add_space(2.0);
+    }
+
+    fn switch_row(&mut self, ui: &mut egui::Ui, label: &str, help: &str, path: &[&str], default: bool) {
+        let mut on = self.get_bool(path, default);
+        ui.horizontal(|ui| {
+            if views::toggle(ui, &mut on, label).on_hover_text(help).changed() {
+                self.set_setting(path, json!(on));
+            }
+            ui.label(RichText::new(label).color(TEXT));
+        });
+        if !help.is_empty() {
+            views::quiet(ui, help);
+        }
+    }
+
+    fn percent_slider(&mut self, ui: &mut egui::Ui, label: &str, help: &str, path: &[&str]) {
+        let mut value = self.get_f64(path, 1.0);
+        ui.label(RichText::new(label).color(TEXT)).on_hover_text(help);
+        ui.spacing_mut().slider_width = (ui.available_width() - 96.0).clamp(120.0, 260.0);
+        let response = ui
+            .add(
+                egui::Slider::new(&mut value, 0.0..=2.0)
+                    .step_by(0.05)
+                    .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
+                    .custom_parser(|s| s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)),
+            )
+            .on_hover_text(format!("{help} Double-click: back to 100 %."));
+        // The mark at 100 %.
+        let rail = ui.spacing().slider_width;
+        let x = response.rect.left() + rail / 2.0;
+        ui.painter().vline(x, (response.rect.bottom() - 2.0)..=(response.rect.bottom() + 2.0), egui::Stroke::new(1.5, QUIET));
+        if response.double_clicked() {
+            value = 1.0;
+        }
+        if response.changed() || response.double_clicked() {
+            self.set_setting(path, json!((value * 100.0).round() / 100.0));
+        }
+    }
+
+    fn settings_left(&mut self, ui: &mut egui::Ui) {
+        Self::group(ui, "The music");
+        self.switch_row(ui, "Find drops", "Off: no drop ring, flash or build-up. Kicks still show.", &["timing", "drops"], true);
+
+        Self::group(ui, "Reactions");
+        self.percent_slider(ui, "Camera movement", "The zoom on kicks and on a drop.", &["react", "camera"]);
+        self.percent_slider(ui, "Kick brightness", "How much brighter a kick makes the picture.", &["react", "kick_light"]);
+        self.percent_slider(ui, "Drop flash", "The flash, bloom and colour fringe when a drop lands.", &["react", "flash"]);
+
+        Self::group(ui, "The default look");
+        let current = self.get_str(&["look", "default"], "emblem");
+        let channel: Vec<(String, String)> = self
+            .info
+            .as_ref()
+            .map_or(Vec::new(), |i| i.visuals.iter().filter(|v| v.kind == "default" || v.kind == "channel").map(|v| (v.id.clone(), v.title.clone())).collect());
+        ui.horizontal_wrapped(|ui| {
+            for (id, title) in &channel {
+                let selected = *id == current;
+                if ui.selectable_label(selected, title).on_hover_text("What \"Default\" means").clicked() && !selected {
+                    self.set_setting(&["look", "default"], json!(id));
+                }
+            }
+        });
+        let mut colors = self.get_str(&["look", "emblem_colors"], "cover");
+        views::quiet(ui, "Its colours:");
+        ui.horizontal_wrapped(|ui| {
+            let a = ui.radio_value(&mut colors, "cover".to_string(), "From each cover");
+            let b = ui.radio_value(&mut colors, "emblem".to_string(), "The channel's own");
+            if a.changed() || b.changed() {
+                self.set_setting(&["look", "emblem_colors"], json!(colors));
+            }
+        });
+
+        Self::group(ui, "The picture");
+        self.switch_row(ui, "Ring round the cover", "", &["look", "circle"], true);
+        let mut show = self.get_str(&["title", "show"], "intro");
+        ui.horizontal_wrapped(|ui| {
+            views::quiet(ui, "Title card:");
+            let mut changed = false;
+            changed |= ui.radio_value(&mut show, "intro".to_string(), "at the start").changed();
+            changed |= ui.radio_value(&mut show, "always".to_string(), "always").changed();
+            changed |= ui.radio_value(&mut show, "off".to_string(), "never").changed();
+            if changed {
+                self.set_setting(&["title", "show"], json!(show));
+            }
+        });
+        let mut artist = self.get_str(&["title", "artist"], "");
+        ui.horizontal(|ui| {
+            views::quiet(ui, "Artist name:");
+            if ui.add(egui::TextEdit::singleline(&mut artist).desired_width(180.0)).changed() {
+                self.set_setting(&["title", "artist"], json!(artist));
+            }
+        });
+    }
+
+    fn settings_right(&mut self, ui: &mut egui::Ui) {
+        Self::group(ui, "Quality");
+        let current = self.get_str(&["video", "quality"], "high");
+        let qualities: Vec<(String, crate::model::Quality)> = self.info.as_ref().map_or(Vec::new(), |i| {
+            let mut q: Vec<_> = i.qualities.iter().map(|(k, v)| (k.clone(), *v)).collect();
+            q.sort_by_key(|(_, v)| (v.width as u64 * v.height as u64 * v.fps as u64, v.samples));
+            q
+        });
+        for (name, q) in &qualities {
+            let mut pick = current.clone();
+            let label = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+            ui.horizontal(|ui| {
+                if ui.radio_value(&mut pick, name.clone(), label).changed() {
+                    self.set_setting(&["video", "quality"], json!(name));
+                }
+                let smooth = if q.samples > 1 { format!(", {}× smoothing", q.samples) } else { String::new() };
+                views::quiet(ui, format!("{} × {}, {} fps{smooth}", q.width, q.height, q.fps));
+            });
+        }
+
+        Self::group(ui, "Start and end");
+        for (label, path) in [("Fade in", ["timing", "fade_in"]), ("Fade out", ["timing", "fade_out"])] {
+            let mut v = self.get_f64(&path, 0.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(label).color(TEXT));
+                if ui.add(egui::DragValue::new(&mut v).range(0.0..=10.0).speed(0.05).fixed_decimals(1).suffix(" s")).changed() {
+                    self.set_setting(&path, json!((v * 10.0).round() / 10.0));
+                }
+            });
+        }
+        self.switch_row(ui, "Cut the silent tail", "", &["timing", "trim_silence"], true);
+
+        Self::group(ui, "Folders");
+        for (label, key, writes) in [("Songs folder", "songs_dir", false), ("Videos folder", "output_dir", true)] {
+            let shown = match (key, &self.info) {
+                ("output_dir", Some(info)) => info.output_dir.clone(),
+                ("songs_dir", Some(info)) => info.songs_dir.clone(),
+                _ => self.get_str(&[key], ""),
+            };
+            ui.label(RichText::new(label).color(TEXT));
+            views::quiet(ui, &shown).on_hover_text(&shown);
+            ui.horizontal(|ui| {
+                if views::button(ui, "Browse…").clicked()
+                    && let Some(folder) = rfd::FileDialog::new().set_directory(&shown).pick_folder()
+                {
+                    self.set_setting(&[key], json!(folder.display().to_string()));
+                }
+                if views::button(ui, "Open").clicked() {
+                    if writes {
+                        let _ = std::fs::create_dir_all(&shown);
+                    }
+                    win::open(&shown);
+                }
+            });
+        }
+
+        ui.add_space(14.0);
+        if views::button(ui, "Reset everything to the defaults").on_hover_text("Every setting back to what config.toml says").clicked() {
+            self.settings = json!({});
+            self.settings_dirty = None;
+            if let Some(engine) = &self.engine {
+                engine.save_settings(json!({}));
+            }
+        }
+
+        Self::group(ui, "WaveForm");
+        self.updates(ui);
+    }
+
+    fn updates(&mut self, ui: &mut egui::Ui) {
+        let bundled = self.engine.as_ref().is_some_and(|e| e.location.is_bundled());
+        views::quiet(ui, format!("Version {VERSION}"));
+        if !bundled {
+            views::quiet(ui, "A development folder: updated with git, not here.");
+            return;
+        }
+        let service = self.updater.clone();
+        let status = if service.is_checking() {
+            "Looking for updates".to_string()
+        } else if service.is_downloading() {
+            format!("Downloading the update: {:.0} %", service.download_progress())
+        } else {
+            service.last_result().map_or("Not checked yet".to_string(), |r| r.message.clone())
+        };
+        views::quiet(ui, status);
+        if let Some(error) = &self.update_error {
+            ui.label(RichText::new(error).font(theme::small()).color(theme::ERROR));
+        }
+        let busy = service.is_checking() || service.is_downloading() || self.installing;
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!busy, egui::Button::new("Check now")).clicked() {
+                std::thread::spawn(move || {
+                    service.check();
+                });
+            }
+            let result = self.updater.last_result();
+            if let Some(result) = result.filter(|r| r.can_download) {
+                let rendering = self.rendering();
+                let response = ui
+                    .add_enabled(!busy && !rendering, egui::Button::new(format!("Install {}", result.latest_version_text)))
+                    .on_hover_text("Downloads the signed installer, closes WaveForm and installs it; your settings, looks and videos stay")
+                    .on_disabled_hover_text("Finish or stop the render first");
+                if response.clicked() {
+                    self.install_update(ui.ctx());
+                }
+            }
+        });
+    }
+
+    fn install_update(&mut self, ctx: &egui::Context) {
+        self.installing = true;
+        self.update_error = None;
+        let service: Arc<crate::update::UpdateService> = self.updater.clone();
+        let (tx_ctx, slot) = (ctx.clone(), Arc::new(std::sync::Mutex::new(None)));
+        let keep = slot.clone();
+        std::thread::spawn(move || {
+            let outcome = service.download_latest();
+            if let Ok(mut s) = keep.lock() {
+                *s = Some(outcome);
+            }
+            tx_ctx.request_repaint();
+        });
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("update-download"), slot));
+    }
+
+    /// Called every frame: once the download is in, stop the engine, start the installer, close.
+    pub fn finish_update(&mut self, ctx: &egui::Context) {
+        if !self.installing {
+            return;
+        }
+        type Slot = Arc<std::sync::Mutex<Option<crate::Result<std::path::PathBuf>>>>;
+        let Some(slot) = ctx.data(|d| d.get_temp::<Slot>(egui::Id::unique("update-download"))) else { return };
+        let Some(outcome) = slot.lock().ok().and_then(|mut s| s.take()) else { return };
+        match outcome.and_then(|path| {
+            if let Some(engine) = &self.engine {
+                engine.stop_all();
+            }
+            self.updater.install_downloaded_update(&path)
+        }) {
+            Ok(()) => {
+                self.closing = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Err(error) => {
+                self.installing = false;
+                self.update_error = Some(error.message);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_paths_are_made_as_needed() {
+        let mut s = Value::Null;
+        set_in(&mut s, &["react", "camera"], json!(0.5));
+        set_in(&mut s, &["songs_dir"], json!("x"));
+        set_in(&mut s, &["react", "flash"], json!(1.0));
+        assert_eq!(s, json!({"react": {"camera": 0.5, "flash": 1.0}, "songs_dir": "x"}));
+        assert_eq!(get(&s, &["react", "camera"]), Some(&json!(0.5)));
+    }
+}

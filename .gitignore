@@ -1,0 +1,21 @@
+# The owner's data and everything made from the songs: never in the repository.
+/user.json
+/looks.json
+/state.json
+/output/
+/previews/
+/.cache/
+*.part.mp4
+
+# Keys (the update signing key) stay on this machine and in the repository's secrets.
+/keys/
+
+# Python
+/.venv/
+__pycache__/
+*.pyc
+
+# Builds
+/ui/target/
+/artifacts/
+/WaveForm.exe

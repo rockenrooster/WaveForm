@@ -1,0 +1,431 @@
+"""The engine as a program another program drives: JSON in, JSON out. This is what the desktop app talks to
+(docs/UI_PLAN.md is the contract; a change here is a change there).
+
+    python -m stviz.api info                        one JSON object: songs (with their length), visuals, qualities, estimates,
+                                                    settings, problems
+    python -m stviz.api render   < job.json         render a job: one JSON object per line as things happen
+    python -m stviz.api still    < request.json     one picture of a visual on a song (for the app's gallery)
+    python -m stviz.api covers   < request.json     every song's cover as a small JPEG (for the app's song list)
+    python -m stviz.api settings < settings.json    save the app's settings to user.json; prints what is now in force
+    python -m stviz.api timeline < request.json     one song for the drop timeline: loudness, hard hits, drops found and pinned
+    python -m stviz.api drops    < request.json     save one song's drops by ear (user.json [drops]), or remove them
+    python -m stviz.api audio    < request.json     a stretch of a song as a WAV file, to listen to round a drop
+
+Everything goes to stdout as UTF-8 JSON, one object per line, flushed at once. Nothing else is ever written
+there (the engine's own console text is swallowed), so a reader can parse every line. stderr carries Python
+tracebacks only: something to log, never to parse. Exit code 0: done. 1: it could not start or a song failed
+(the objects say which). 2: the request itself was wrong (one {"event": "error", "message": ...} says why).
+
+A job (render):
+    {"songs": ["Sea of Glass", "Unseen"] | "all" | "new",     which songs, by title; "new" = those with no video yet
+     "look": "random" | "default" | "<visual id>",            optional, default "random"
+     "redo": "skip" | "new" | "keep",                         songs that have a video: leave, again with a new look, again as they are
+     "quality": "draft" | "standard" | "high",                optional, default: the settings'
+     "settings": {...}}                                       optional: this run only, same shape as config.toml / user.json
+
+Events (render), in order: plan, then per song: song, look, progress..., done | failed; and end, always last.
+To stop a render, kill the process and its children (ffmpeg): the unfinished video is a .part.mp4 that the next
+render of that song deletes. The settings that can be changed are SETTINGS below; the rest of config.toml is the
+engine's and stays in that file.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+from . import config
+
+API = 1
+
+# What a front end may set (user.json, and a job's "settings"): key path -> (type, check). Everything else in
+# config.toml is left to that file: the drop list, the pins, the quality tables.
+SETTINGS = {
+    ("songs_dir",): (str, None),
+    ("output_dir",): (str, None),
+    ("video", "quality"): (str, None),
+    ("timing", "drops"): (bool, None),                       # false: no drop finding (no ring, no flash, no build-up)
+    ("timing", "fade_in"): (float, (0.0, 10.0)),
+    ("timing", "fade_out"): (float, (0.0, 10.0)),
+    ("timing", "trim_silence"): (bool, None),
+    ("react", "camera"): (float, (0.0, 2.0)),                # the zoom on kicks and on a drop
+    ("react", "kick_light"): (float, (0.0, 2.0)),            # how much brighter a kick makes the picture
+    ("react", "flash"): (float, (0.0, 2.0)),                 # the flash when a drop lands
+    ("look", "default"): (str, None),
+    ("look", "emblem_colors"): (str, ("cover", "emblem")),
+    ("look", "circle"): (bool, None),
+    ("look", "title_pairing"): (bool, None),
+    ("title", "show"): (str, ("intro", "always", "off")),
+    ("title", "artist"): (str, None),
+}
+
+_out = sys.stdout
+
+
+def say(obj: dict) -> None:
+    _out.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    _out.flush()
+
+
+@contextlib.contextmanager
+def quiet():
+    """The engine prints for people. While a front end listens, none of that may reach stdout."""
+    keep, sys.stdout = sys.stdout, io.StringIO()
+    try:
+        yield
+    finally:
+        sys.stdout = keep
+
+
+def clean(given: dict) -> dict:
+    """given, reduced to what SETTINGS allows, values checked. ValueError names the first thing that is wrong."""
+    out: dict = {}
+
+    def walk(d, path):
+        if not isinstance(d, dict):
+            raise ValueError(f'"{".".join(path)}" must be a table')
+        for k, v in d.items():
+            p = path + (k,)
+            if p in SETTINGS:
+                typ, check = SETTINGS[p]
+                if typ is float and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    v = float(v)
+                if not isinstance(v, typ) or (typ is not bool and isinstance(v, bool)):
+                    raise ValueError(f'"{".".join(p)}" must be {"a number" if typ is float else "true or false" if typ is bool else "text"}')
+                if isinstance(check, tuple) and typ is float and not check[0] <= v <= check[1]:
+                    raise ValueError(f'"{".".join(p)}" must be between {check[0]} and {check[1]}')
+                if isinstance(check, tuple) and typ is str and v not in check:
+                    raise ValueError(f'"{".".join(p)}" must be one of: {", ".join(check)}')
+                node = out
+                for part in p[:-1]:
+                    node = node.setdefault(part, {})
+                node[k] = v
+            elif isinstance(v, dict) and any(s[:len(p)] == p for s in SETTINGS):
+                walk(v, p)
+            else:
+                raise ValueError(f'"{".".join(p)}" is not a setting a front end may change')
+    walk(given, ())
+    return out
+
+
+def _settings(cfg: dict) -> dict:
+    """The values of SETTINGS as they are in force."""
+    out: dict = {}
+    for p in SETTINGS:
+        node, src = out, cfg
+        try:
+            for part in p[:-1]:
+                src = src[part]
+                node = node.setdefault(part, {})
+            node[p[-1]] = src[p[-1]]
+        except KeyError:
+            pass
+    return out
+
+
+def _world(cfg: dict):
+    from .__main__ import EXTS, _preflight, _saved_look
+    from . import gl
+    songs_dir, out_dir = Path(cfg["songs_dir"]), gl.ROOT / cfg["output_dir"]
+    songs = sorted((p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS),
+                   key=lambda p: p.name.lower()) if songs_dir.is_dir() else []
+    done = {s for s in songs if (out_dir / (s.stem + ".mp4")).exists()}
+    return songs_dir, out_dir, songs, done, _preflight, _saved_look
+
+
+def _durations(songs: list) -> dict:
+    """Each song's length in seconds, cached in .cache/durations.json by path, size and modified time (ffprobe
+    costs about 40 ms a song, and info runs at every start of the app)."""
+    from .__main__ import _duration
+    from . import gl
+    path = gl.ROOT / ".cache" / "durations.json"
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    new = {}
+    for s in songs:
+        st = s.stat()
+        key = f"{s}|{st.st_size}|{int(st.st_mtime)}"
+        new[key] = old[key] if key in old else round(_duration(s), 2)
+    if new != old:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(new), encoding="utf-8")
+    return {s: new[f"{s}|{s.stat().st_size}|{int(s.stat().st_mtime)}"] for s in songs}
+
+
+# Rough cost of a song per second of music, by quality, for the app's "about 1.6 GB, 14 min" before a render:
+# render seconds (high: a 3-minute song takes 4 to 7 minutes; draft about a minute) and MiB of video.
+RENDER_X = {"draft": 0.35, "standard": 1.0, "high": 1.9}
+
+
+def info() -> int:
+    from . import gl, looks
+    from .__main__ import MB_PER_S
+    cfg = config.load()
+    songs_dir, out_dir, songs, done, preflight, saved_look = _world(cfg)
+    secs = _durations(songs) if songs else {}
+    with quiet():
+        problems = preflight(cfg, songs_dir, cfg["video"]["quality"])
+    if not problems and not songs:
+        problems.append(f"No songs in {songs_dir}")
+    man, default = gl.manifest(), cfg["look"].get("default", "emblem")
+    visuals = []
+    for vid in looks.visuals(man):
+        m = man[vid]
+        kind = "default" if vid == default else "channel" if "optin" in m["roles"] else "legacy" if "legacy" in m["roles"] else "world"
+        visuals.append({"id": vid, "title": m.get("title", vid), "kind": kind, "family": m.get("family", ""),
+                        "rings": gl.disc_spec(m)[1], "energy": m.get("energy", 2)})
+    order = {"default": 0, "channel": 1, "world": 2, "legacy": 3}
+    visuals.sort(key=lambda v: (order[v["kind"]], v["id"]))
+    rows = []
+    for s in songs:
+        out = out_dir / (s.stem + ".mp4")
+        lk = saved_look(out)
+        rows.append({"title": s.stem, "file": str(s), "done": s in done, "video": str(out) if s in done else None,
+                     "look": None if lk is None else {"main": lk.main, "circle": lk.circle, "palette": lk.palette, "seed": lk.seed},
+                     "drops": cfg.get("drops", {}).get(s.stem), "seconds": secs.get(s, 180.0)})
+    estimate = {}
+    for name, q in cfg["quality"].items():                     # the same size formula as the runner's plan
+        scale = (q["width"] * q["height"] * q["fps"] / (2560 * 1440 * 60)) ** 0.6
+        estimate[name] = {"mb_per_s": round(MB_PER_S * scale, 3), "render_x": RENDER_X.get(name, 1.0)}
+    say({"api": API, "root": str(gl.ROOT), "songs_dir": str(songs_dir), "output_dir": str(out_dir), "songs": rows,
+         "visuals": visuals, "default": default, "quality": cfg["video"]["quality"], "qualities": cfg["quality"],
+         "estimate": estimate, "settings": _settings(cfg), "problems": problems})
+    return 0
+
+
+def render(job: dict) -> int:
+    from .__main__ import Job, run
+    from . import looks
+    over = clean(job.get("settings") or {})
+    cfg = config.load(over)
+    songs_dir, out_dir, songs, done, preflight, _ = _world(cfg)
+    quality = job.get("quality") or cfg["video"]["quality"]
+    with quiet():
+        problems = preflight(cfg, songs_dir, quality)
+    if problems or not songs:
+        say({"event": "error", "message": "\n".join(problems) or f"No songs in {songs_dir}"})
+        return 1
+    want = job.get("songs", "new")
+    if want == "all":
+        sel = songs
+    elif want == "new":
+        sel = [s for s in songs if s not in done]
+    else:
+        by_name = {s.stem.lower(): s for s in songs}
+        missing = [t for t in want if t.lower() not in by_name]
+        if missing:
+            raise ValueError("no song called " + ", ".join(f'"{t}"' for t in missing))
+        sel = list(dict.fromkeys(by_name[t.lower()] for t in want))
+    look = looks.resolve(job.get("look"), cfg)
+    redo = job.get("redo") or ("new" if look else "skip")
+    if redo not in ("skip", "new", "keep"):
+        raise ValueError('"redo" must be skip, new or keep')
+    if look and redo == "keep":
+        raise ValueError('"redo": "keep" keeps each song\'s saved look; "look" asks for another. Use one of them.')
+    with quiet():
+        return run(Job(sel, look, redo, quality), cfg, out_dir, done, emit=say)
+
+
+def still(req: dict) -> int:
+    """{"song": title, "look": visual id | "default", "at": "calm" | "groove" | "drop" | seconds, "width": 960,
+    "height": 540, "ring": "auto", "out": "file.png" | "file.jpg"} -> {"path", "look", "at"}
+
+    Several pictures of one song in one go (the app's gallery): "items": [{"look", "at", "out"}, ...] instead of
+    look/at/out. The song is analysed and the GPU set up once; one {"path", "look", "at"} line per picture as it is
+    written, in order. A picture that fails gives {"path": null, "look", "at", "message"} and the rest go on."""
+    from . import looks, preview
+    cfg = config.load()
+    items = req.get("items") or [{"look": req.get("look", "default"), "at": req.get("at", "drop"), "out": req["out"]}]
+    a = SimpleNamespace(song=req["song"], fps=60, res=f'{int(req.get("width", 960))}x{int(req.get("height", 540))}',
+                        samples=int(req.get("samples", 2)), palette=req.get("palette", "cover"), ring=req.get("ring", "auto"),
+                        no_disc=False, seed=float(req.get("seed", 0.37)))
+    with quiet():
+        song = preview.load_song(a.song, a.fps)
+        eng = preview._engine(a)
+    for it in items:
+        scene, at = it.get("look", "default"), str(it.get("at", "drop"))
+        try:
+            scene = looks.resolve(scene, cfg) or cfg["look"].get("default", "emblem")
+            with quiet():
+                world = preview._load(eng, scene)
+                img = preview.shot(eng, song, world, preview._frame_index(song.f, at), a)
+                preview._save(img, Path(it["out"]))
+            say({"path": str(it["out"]), "look": scene, "at": at})
+        except Exception as e:                                       # a scene that does not compile, a full disk
+            say({"path": None, "look": scene, "at": at, "message": str(e)})
+    return 0
+
+
+def covers(req: dict) -> int:
+    """{"out_dir": folder, "size": 160} -> one {"title", "path"} per song as its cover is written (or found there
+    already, newer than the song), then {"event": "end", "count": n}. A song without a cover has "path": null."""
+    from . import cover
+    cfg = config.load()
+    _, _, songs, _, _, _ = _world(cfg)
+    dst, size, n = Path(req["out_dir"]), int(req.get("size", 160)), 0
+    dst.mkdir(parents=True, exist_ok=True)
+    for s in songs:
+        out = dst / (s.stem + ".jpg")
+        try:
+            if not out.exists() or out.stat().st_mtime < s.stat().st_mtime:
+                with quiet():
+                    img = cover.square(cover.load(str(s))).convert("RGB").resize((size, size))
+                img.save(out, quality=88)
+            say({"title": s.stem, "path": str(out)})
+            n += 1
+        except Exception:                                        # no cover in the file, or one that cannot be read
+            say({"title": s.stem, "path": None})
+    say({"event": "end", "count": n})
+    return 0
+
+
+def settings(given: dict) -> int:
+    """Save the app's settings: user.json in the project folder holds exactly what was given (checked).
+    An empty object puts everything back to config.toml."""
+    from . import gl
+    path = gl.ROOT / "user.json"
+    new = clean(given)
+    drops = _user().get("drops")                                  # the drops placed in the app are not settings: they stay
+    if drops:
+        new["drops"] = drops
+    _write_user(new)
+    say({"saved": str(path), "settings": _settings(config.load())})
+    return 0
+
+
+def _user() -> dict:
+    from . import gl
+    try:
+        return json.loads((gl.ROOT / "user.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_user(data: dict) -> None:
+    from . import gl
+    path = gl.ROOT / "user.json"
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _drop_entry(x, seconds: float):
+    """One drop as the settings write it: 73.4 (main) or "113.0 soft". ValueError says what is wrong."""
+    if isinstance(x, bool) or not isinstance(x, (int, float, str)):
+        raise ValueError("a drop is a time in seconds, or \"<seconds> soft\"")
+    soft = isinstance(x, str) and x.strip().lower().endswith("soft")
+    try:
+        t = float(str(x).lower().replace("soft", "").strip())
+    except ValueError:
+        raise ValueError(f'"{x}" is not a drop: a time in seconds, or "<seconds> soft"') from None
+    if not 0 < t < seconds:
+        raise ValueError(f"a drop at {t:.2f} s is outside the song (0 to {seconds:.1f} s)")
+    return f"{t:.2f} soft" if soft else round(t, 2)
+
+
+def _song_path(title: str) -> Path:
+    cfg = config.load()
+    _, _, songs, _, _, _ = _world(cfg)
+    hit = next((s for s in songs if s.stem.lower() == str(title).lower()), None)
+    if hit is None:
+        raise ValueError(f'no song called "{title}"')
+    return hit
+
+
+def timeline(req: dict) -> int:
+    """{"song": title, "points": 1200} -> {"title", "seconds", "level": [points x 0..1, the loudness, peak per slot],
+    "hits": [[seconds, strength], ...] the hard hits (a drop is put on one within 0.07 s), "found": [{"t", "main"}]
+    what the drop finder finds on its own, "pinned": the song's list by ear or null, "source": "app" (user.json),
+    "config" (config.toml) or null}. The analyses are cached (.cache), so a second call is quick."""
+    from . import preview
+    song = _song_path(req["song"])
+    cfg = config.load()
+    with quiet():
+        f = preview.features(str(song), 60, pins=None, find=True)
+    points = max(100, min(4000, int(req.get("points", 1200))))
+    import numpy as np
+    level = f.s["level"]
+    edges = np.linspace(0, len(level), points + 1).astype(int)
+    peaks = [float(level[a:max(b, a + 1)].max()) for a, b in zip(edges[:-1], edges[1:])]
+    top = max(max(peaks), 1e-6)
+    hits = [[round(float(j) / f.fps, 3), round(float(s), 2)] for j, s, _, _ in f.hits if s >= 0.6]
+    rings = {round(r, 3) for r in f.rings}
+    found = [{"t": round(a, 3), "main": round(a, 3) in rings} for a, _ in f.drops]
+    user = (_user().get("drops") or {}).get(song.stem)
+    pinned = cfg.get("drops", {}).get(song.stem)
+    say({"title": song.stem, "seconds": round(f.duration, 3), "level": [round(p / top, 3) for p in peaks], "hits": hits,
+         "found": found, "pinned": pinned, "source": "app" if user is not None else "config" if pinned is not None else None})
+    return 0
+
+
+def drops(req: dict) -> int:
+    """{"song": title, "drops": [73.4, "113.0 soft", ...] | null} -> {"saved", "pinned", "source"}. The list goes to
+    user.json [drops] (config.toml keeps its own list; this one wins for the song). null removes it: the song goes back
+    to its config.toml list, or to the drop finder."""
+    from . import gl
+    song = _song_path(req["song"])
+    want = req.get("drops")
+    user = _user()
+    table = user.setdefault("drops", {})
+    if want is None:
+        table.pop(song.stem, None)
+    else:
+        if not isinstance(want, list) or not want:
+            raise ValueError('"drops" must be a list of drops, or null')
+        from .__main__ import _duration
+        seconds = _duration(song)
+        table[song.stem] = sorted((_drop_entry(x, seconds) for x in want), key=lambda x: float(str(x).split()[0]))
+    if not table:
+        user.pop("drops", None)
+    _write_user(user)
+    cfg = config.load()
+    say({"saved": str(gl.ROOT / "user.json"), "pinned": cfg.get("drops", {}).get(song.stem),
+         "source": "app" if song.stem in table else "config" if song.stem in cfg.get("drops", {}) else None})
+    return 0
+
+
+def audio(req: dict) -> int:
+    """{"song": title, "start": seconds, "seconds": 10, "out": "clip.wav"} -> {"path"}: that stretch of the song as
+    16-bit WAV, decoded by ffmpeg exactly as the analysis hears it (the edit list honoured)."""
+    import subprocess
+    song = _song_path(req["song"])
+    out = Path(req["out"])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    start, dur = max(0.0, float(req.get("start", 0.0))), max(0.5, min(60.0, float(req.get("seconds", 10.0))))
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(song), "-vn",
+                        "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(out)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise OSError(f"ffmpeg could not cut the song: {r.stderr.strip()[-300:]}")
+    say({"path": str(out), "start": start, "seconds": dur})
+    return 0
+
+
+def main(argv=None) -> int:
+    global _out
+    argv = sys.argv[1:] if argv is None else argv
+    _out = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", newline="\n") if hasattr(sys.stdout, "buffer") else sys.stdout
+    cmd = argv[0] if argv else ""
+    try:
+        if cmd == "info":
+            return info()
+        if cmd not in ("render", "still", "covers", "settings", "timeline", "drops", "audio"):
+            raise ValueError("say what to do: info, render, still, covers, settings, timeline, drops or audio (python -m stviz.api)")
+        src = Path(argv[1]).read_text(encoding="utf-8") if len(argv) > 1 else sys.stdin.buffer.read().decode("utf-8-sig")
+        req = json.loads(src or "{}")
+        if not isinstance(req, dict):
+            raise ValueError("the request must be a JSON object")
+        return {"render": render, "still": still, "covers": covers, "settings": settings, "timeline": timeline, "drops": drops,
+                "audio": audio}[cmd](req)
+    except (ValueError, KeyError, OSError) as e:                     # a wrong request, a broken settings file
+        say({"event": "error", "message": str(e) if not isinstance(e, KeyError) else f"missing: {e}"})
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

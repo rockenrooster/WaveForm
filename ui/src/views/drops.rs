@@ -1,0 +1,688 @@
+//! Drops: one song on a timeline, its main drops (the ring and the flash) and soft drops (the flash
+//! only) placed by hand. The list is saved at once through the engine (`stviz.api drops`, user.json),
+//! and wins over config.toml's list and the drop finder for that song. Listen round a drop to place
+//! it by ear.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2};
+use serde_json::{Value, json};
+
+use crate::model::Timeline;
+use crate::theme::{self, CYAN, HAIRLINE, QUIET, TEXT, VIOLET};
+use crate::views;
+use crate::{App, win};
+
+/// How close to a hard hit a drop snaps while placed or dragged (Alt: no snapping).
+const SNAP_S: f64 = 0.12;
+/// What Play plays: from this long before the drop, for this long.
+const LEAD_S: f64 = 3.0;
+const PLAY_S: f64 = 8.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Mark {
+    pub t: f64,
+    pub main: bool,
+}
+
+impl Mark {
+    fn entry(self) -> Value {
+        if self.main { json!((self.t * 100.0).round() / 100.0) } else { json!(format!("{:.2} soft", self.t)) }
+    }
+}
+
+/// The list in the settings' form (`73.4`, `"113.0 soft"`) as marks.
+pub fn parse(list: &[Value]) -> Vec<Mark> {
+    let mut marks: Vec<Mark> = list
+        .iter()
+        .filter_map(|v| match v {
+            Value::Number(n) => n.as_f64().map(|t| Mark { t, main: true }),
+            Value::String(s) => s.to_lowercase().replace("soft", "").trim().parse::<f64>().ok().map(|t| Mark { t, main: !s.to_lowercase().contains("soft") }),
+            _ => None,
+        })
+        .collect();
+    marks.sort_by(|a, b| a.t.total_cmp(&b.t));
+    marks
+}
+
+/// "1:05.9": minutes, seconds and tenths, cut like a player's clock (1:05.9 is 65.90 to 66.00).
+pub fn player_clock(t: f64) -> String {
+    let tenths = (t.max(0.0) * 10.0 + 1e-6).floor() as u64;
+    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
+}
+
+#[derive(Default)]
+pub struct Editor {
+    pub open: bool,
+    pub song: Option<String>,
+    pub timeline: Option<Timeline>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub marks: Vec<Mark>,
+    /// The marks are the finder's, not saved by anyone.
+    pub unsaved_found: bool,
+    pub selected: Option<usize>,
+    pub dirty: Option<Instant>,
+    view: Option<(f64, f64)>,
+    dragging: Option<usize>,
+    pub playing: Option<(f64, Instant)>,
+    pub fetching_audio: bool,
+}
+
+impl Editor {
+    fn set_timeline(&mut self, timeline: Timeline) {
+        let pinned = timeline.pinned.as_deref().map(parse).filter(|m| !m.is_empty());
+        self.unsaved_found = pinned.is_none();
+        self.marks = pinned.unwrap_or_else(|| timeline.found.iter().map(|f| Mark { t: f.t, main: f.main }).collect());
+        self.selected = None;
+        self.view = Some((0.0, timeline.seconds.max(1.0)));
+        self.timeline = Some(timeline);
+    }
+
+    fn snap(&self, t: f64, free: bool) -> f64 {
+        let Some(tl) = &self.timeline else { return t };
+        let t = t.clamp(0.05, tl.seconds - 0.05);
+        if free {
+            return t;
+        }
+        tl.hits.iter().map(|h| h[0]).filter(|h| (h - t).abs() <= SNAP_S).min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs())).unwrap_or(t)
+    }
+
+    fn sort(&mut self) {
+        let chosen = self.selected.map(|i| self.marks[i]);
+        self.marks.sort_by(|a, b| a.t.total_cmp(&b.t));
+        self.selected = chosen.and_then(|c| self.marks.iter().position(|m| *m == c));
+    }
+
+    fn changed(&mut self) {
+        self.sort();
+        self.unsaved_found = false;
+        self.dirty = Some(Instant::now());
+    }
+}
+
+impl App {
+    /// Opens the timeline for the song shown in the Look column (or the first one).
+    pub fn open_drops(&mut self) {
+        self.settings_open = false;
+        self.drops.open = true;
+        let song = self.picture_song().map(|s| s.title.clone()).or_else(|| self.info.as_ref().and_then(|i| i.songs.first()).map(|s| s.title.clone()));
+        if let Some(song) = song {
+            self.load_timeline(&song);
+        }
+    }
+
+    pub fn load_timeline(&mut self, song: &str) {
+        self.save_drops_now();
+        win::stop_sound();
+        self.drops.playing = None;
+        if self.drops.song.as_deref() == Some(song) && (self.drops.timeline.is_some() || self.drops.loading) {
+            return;
+        }
+        self.drops.song = Some(song.to_string());
+        self.drops.timeline = None;
+        self.drops.error = None;
+        self.drops.marks.clear();
+        if let Some(engine) = &self.engine {
+            self.drops.loading = true;
+            engine.timeline(song);
+        }
+    }
+
+    pub fn timeline_arrived(&mut self, song: String, result: Result<Box<Timeline>, String>) {
+        if self.drops.song.as_deref() != Some(song.as_str()) {
+            return;
+        }
+        self.drops.loading = false;
+        match result {
+            Ok(timeline) => self.drops.set_timeline(*timeline),
+            Err(message) => self.drops.error = Some(message),
+        }
+    }
+
+    pub fn drops_saved(&mut self, song: String, result: Result<Value, String>) {
+        if self.drops.song.as_deref() != Some(song.as_str()) {
+            return;
+        }
+        match result {
+            Ok(answer) => {
+                self.drops.error = None;
+                if let Some(tl) = self.drops.timeline.as_mut() {
+                    tl.pinned = answer.get("pinned").and_then(Value::as_array).cloned();
+                    tl.source = answer.get("source").and_then(Value::as_str).map(str::to_string);
+                    // "Back to the list in config.toml": show what is in force now.
+                    if tl.source.as_deref() != Some("app") && self.drops.dirty.is_none() {
+                        let tl = tl.clone();
+                        let view = self.drops.view;
+                        self.drops.set_timeline(tl);
+                        self.drops.view = view;
+                    }
+                }
+            }
+            Err(message) => self.drops.error = Some(message),
+        }
+    }
+
+    pub fn audio_arrived(&mut self, result: Result<(PathBuf, f64), String>) {
+        self.drops.fetching_audio = false;
+        match result {
+            Ok((path, start)) => {
+                win::play_wav(&path);
+                self.drops.playing = Some((start, Instant::now()));
+            }
+            Err(message) => self.drops.error = Some(message),
+        }
+    }
+
+    fn save_drops_now(&mut self) {
+        if self.drops.dirty.take().is_none() {
+            return;
+        }
+        if let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) {
+            let list: Vec<Value> = self.drops.marks.iter().map(|m| m.entry()).collect();
+            engine.save_drops(song, if list.is_empty() { None } else { Some(list) });
+        }
+    }
+
+    /// Saves a moment after the last change, once nothing is being dragged.
+    pub fn save_drops_when_settled(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.drops.dirty else { return };
+        if ctx.input(|i| i.pointer.any_down()) || since.elapsed() < Duration::from_millis(300) {
+            ctx.request_repaint_after(Duration::from_millis(300));
+            return;
+        }
+        self.save_drops_now();
+    }
+
+    fn play_from(&mut self, t: f64) {
+        let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) else { return };
+        win::stop_sound();
+        let start = (t - LEAD_S).max(0.0);
+        let key = format!("{song}-{:.2}", start).replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
+        let out = crate::cache::data_dir().join("audio").join(format!("{key}.wav"));
+        if out.is_file() {
+            win::play_wav(&out);
+            self.drops.playing = Some((start, Instant::now()));
+        } else {
+            self.drops.fetching_audio = true;
+            engine.audio(song, start, PLAY_S, &out);
+        }
+    }
+
+    fn stop_playing(&mut self) {
+        win::stop_sound();
+        self.drops.playing = None;
+    }
+
+    pub fn drops_sheet(&mut self, ui: &mut egui::Ui, area: Rect) {
+        let t = ui.ctx().animate_bool_with_time(egui::Id::unique("drops-sheet"), self.drops.open, 0.18);
+        if t <= 0.0 {
+            return;
+        }
+        let rect = Rect::from_min_max(egui::pos2(area.left() + area.width() * (1.0 - t), area.top()), area.max);
+        egui::Area::new(egui::Id::unique("drops-area")).order(egui::Order::Foreground).fixed_pos(rect.min).show(ui.ctx(), |ui| {
+            let frame = egui::Frame::new()
+                .fill(theme::PANEL)
+                .stroke(Stroke::new(1.0, HAIRLINE))
+                .corner_radius(theme::R_PANEL)
+                .inner_margin(egui::Margin::same(20))
+                .outer_margin(egui::Margin { left: 8, right: 16, top: 8, bottom: 16 })
+                .shadow(egui::Shadow { offset: [-6, 0], blur: 24, spread: 0, color: Color32::from_black_alpha(140) });
+            frame.show(ui, |ui| {
+                let size = rect.size() - Vec2::new(64.0, 64.0);
+                ui.set_min_size(size);
+                ui.set_max_size(size);
+                self.drops_body(ui);
+            });
+        });
+    }
+
+    fn drops_body(&mut self, ui: &mut egui::Ui) {
+        let titles: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.songs.iter().map(|s| s.title.clone()).collect());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Drops").font(theme::semibold(theme::HEADING)).color(TEXT));
+            ui.add_space(12.0);
+            let current = self.drops.song.clone().unwrap_or_default();
+            let index = titles.iter().position(|t| *t == current);
+            if ui.add_enabled(index.is_some_and(|i| i > 0), egui::Button::new("‹")).on_hover_text("The song before").clicked()
+                && let Some(i) = index
+            {
+                let song = titles[i - 1].clone();
+                self.load_timeline(&song);
+            }
+            let mut pick = current.clone();
+            egui::ComboBox::from_id_salt("drops-song").selected_text(&current).width(260.0).height(420.0).show_ui(ui, |ui| {
+                for title in &titles {
+                    ui.selectable_value(&mut pick, title.clone(), title);
+                }
+            });
+            if pick != current {
+                self.load_timeline(&pick);
+            }
+            if ui.add_enabled(index.is_some_and(|i| i + 1 < titles.len()), egui::Button::new("›")).on_hover_text("The song after").clicked()
+                && let Some(i) = index
+            {
+                let song = titles[i + 1].clone();
+                self.load_timeline(&song);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if views::button(ui, "Close").on_hover_text("Esc").clicked() {
+                    self.close_drops();
+                }
+            });
+        });
+        ui.add_space(2.0);
+        let source = match (&self.drops.timeline, self.drops.unsaved_found) {
+            (None, _) => String::new(),
+            (Some(_), true) => "What the drop finder found. Not checked by ear: change anything and it is saved as yours.".into(),
+            (Some(tl), false) => match tl.source.as_deref() {
+                Some("app") => "Your list, placed here. Saved as you change it; it wins over config.toml and the finder.".into(),
+                Some("config") => "Your list from config.toml. Change anything and it is saved here instead.".into(),
+                _ => "Saved as you change it.".into(),
+            },
+        };
+        views::quiet(ui, source);
+        if let Some(error) = &self.drops.error {
+            ui.label(RichText::new(error).font(theme::small()).color(theme::ERROR));
+        }
+        ui.add_space(6.0);
+
+        if self.drops.timeline.is_none() {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 220.0), Sense::hover());
+            let text = if self.drops.loading { "Listening to the song" } else { "No song" };
+            views::placeholder(ui, rect, text, theme::R_PANEL);
+            return;
+        }
+        self.timeline_canvas(ui);
+        ui.add_space(8.0);
+        self.drop_controls(ui);
+        ui.add_space(10.0);
+        views::quiet(
+            ui,
+            "Click the timeline to add a main drop; drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Space: listen round the selected drop. Delete: remove it.",
+        );
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            legend(ui, VIOLET, "Main drop: the ring and the flash");
+            ui.add_space(16.0);
+            legend(ui, CYAN, "Soft drop: the flash only");
+            ui.add_space(16.0);
+            legend(ui, QUIET, "Found by the finder");
+        });
+    }
+
+    pub fn close_drops(&mut self) {
+        self.save_drops_now();
+        self.stop_playing();
+        self.drops.open = false;
+    }
+
+    fn drop_controls(&mut self, ui: &mut egui::Ui) {
+        let sel = self.drops.selected.filter(|&i| i < self.drops.marks.len());
+        ui.horizontal(|ui| {
+            let playing = self.drops.playing.is_some() || self.drops.fetching_audio;
+            let label = if playing { "Stop" } else { "Listen" };
+            let at = sel.map(|i| self.drops.marks[i].t).or_else(|| self.drops.view.map(|(a, b)| (a + b) / 2.0)).unwrap_or(0.0);
+            if ui.add(egui::Button::new(label).min_size(Vec2::new(84.0, 30.0))).on_hover_text("Plays from 3 s before the selected drop (Space)").clicked() {
+                if playing { self.stop_playing() } else { self.play_from(at) }
+            }
+            ui.separator();
+            ui.add_enabled_ui(sel.is_some(), |ui| {
+                let main = sel.is_some_and(|i| self.drops.marks[i].main);
+                if ui.selectable_label(sel.is_some() && main, "Main").on_hover_text("The ring and the flash").clicked()
+                    && let Some(i) = sel
+                {
+                    self.drops.marks[i].main = true;
+                    self.drops.changed();
+                }
+                if ui.selectable_label(sel.is_some() && !main, "Soft").on_hover_text("The flash only (a pre-drop, a return after a break)").clicked()
+                    && let Some(i) = sel
+                {
+                    self.drops.marks[i].main = false;
+                    self.drops.changed();
+                }
+                if ui.button("Remove").on_hover_text("Delete").clicked()
+                    && let Some(i) = sel
+                {
+                    self.drops.marks.remove(i);
+                    self.drops.selected = None;
+                    self.drops.changed();
+                }
+                if let Some(i) = sel {
+                    let mut t = self.drops.marks[i].t;
+                    let response = ui.add(
+                        egui::DragValue::new(&mut t)
+                            .speed(0.01)
+                            .fixed_decimals(2)
+                            .suffix(" s")
+                            .range(0.05..=self.drops.timeline.as_ref().map_or(1.0, |tl| tl.seconds - 0.05)),
+                    );
+                    if response.on_hover_text("Exact time (drag or type; ← → nudge by 0.01 s, Shift by 0.1 s)").changed() {
+                        self.drops.marks[i].t = t;
+                        self.drops.changed();
+                    }
+                    views::quiet(ui, player_clock(t));
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let config = self.drops.timeline.as_ref().is_some_and(|tl| tl.source.as_deref() == Some("app"));
+                if ui
+                    .add_enabled(config, egui::Button::new("Undo my list"))
+                    .on_hover_text("Forget the list placed here: back to config.toml's list, or to what the finder finds")
+                    .clicked()
+                {
+                    self.drops.dirty = None;
+                    if let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) {
+                        engine.save_drops(song, None);
+                    }
+                }
+                if ui.button("Use what the finder found").on_hover_text("Replace the list with the finder's drops").clicked()
+                    && let Some(tl) = &self.drops.timeline
+                {
+                    self.drops.marks = tl.found.iter().map(|f| Mark { t: f.t, main: f.main }).collect();
+                    self.drops.selected = None;
+                    self.drops.changed();
+                }
+            });
+        });
+    }
+
+    fn timeline_canvas(&mut self, ui: &mut egui::Ui) {
+        let Some(tl) = self.drops.timeline.clone() else { return };
+        let total = tl.seconds.max(1.0);
+        let (mut v0, mut v1) = self.drops.view.unwrap_or((0.0, total));
+        let width = ui.available_width();
+        let height = (ui.available_height() - 190.0).clamp(200.0, 440.0);
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Drop timeline"));
+        let ruler = Rect::from_min_size(rect.min, Vec2::new(width, 22.0));
+        let lane = Rect::from_min_max(Pos2::new(rect.left(), ruler.bottom() + 4.0), rect.max);
+        let x_of = |t: f64, v0: f64, v1: f64| lane.left() + ((t - v0) / (v1 - v0)) as f32 * lane.width();
+        let t_of = |x: f32, v0: f64, v1: f64| v0 + ((x - lane.left()) / lane.width()) as f64 * (v1 - v0);
+
+        // Zoom (wheel, round the pointer) and move (Shift+wheel).
+        if response.hovered() {
+            let (scroll, zoom, shift, pointer) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.shift, i.pointer.hover_pos()));
+            let wheel = if shift { 0.0 } else { scroll.y };
+            let factor = (zoom as f64) * (1.0 - wheel as f64 * 0.003).clamp(0.5, 2.0);
+            if let Some(p) = pointer.filter(|_| (factor - 1.0).abs() > 1e-4) {
+                let at = t_of(p.x, v0, v1);
+                let span = ((v1 - v0) / factor).clamp(4.0, total);
+                let left = ((at - v0) / (v1 - v0)) * span;
+                v0 = (at - left).clamp(0.0, total - span);
+                v1 = v0 + span;
+            }
+            let pan = if shift { scroll.y + scroll.x } else { scroll.x };
+            if pan != 0.0 {
+                let shift_s = -(pan as f64) / lane.width() as f64 * (v1 - v0);
+                let span = v1 - v0;
+                v0 = (v0 + shift_s).clamp(0.0, total - span);
+                v1 = v0 + span;
+            }
+        }
+
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(lane, theme::R_CONTROL, theme::BG);
+        painter.rect_stroke(lane, theme::R_CONTROL, Stroke::new(1.0, HAIRLINE), StrokeKind::Inside);
+
+        // The ruler: a tick every 1, 5, 10, 15, 30 or 60 s, whichever leaves room for its label.
+        let span = v1 - v0;
+        let step = [1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0].into_iter().find(|s| span / s * 70.0 < width as f64).unwrap_or(60.0);
+        let mut tick = (v0 / step).ceil() * step;
+        while tick <= v1 {
+            let x = x_of(tick, v0, v1);
+            painter.vline(x, ruler.bottom() - 6.0..=ruler.bottom(), Stroke::new(1.0, QUIET));
+            painter.vline(x, lane.top()..=lane.bottom(), Stroke::new(1.0, Color32::from_white_alpha(6)));
+            let label = if step < 1.5 { player_clock(tick) } else { player_clock(tick).trim_end_matches(".0").to_string() };
+            painter.text(Pos2::new(x + 3.0, ruler.top()), Align2::LEFT_TOP, label, theme::small(), QUIET);
+            tick += step;
+        }
+
+        // The song's loudness, mirrored round the middle: violet when quiet, to cyan at full.
+        let mid = lane.center().y;
+        let half = lane.height() * 0.42;
+        let n = tl.level.len().max(1);
+        let columns = lane.width().max(1.0) as usize;
+        for c in 0..columns {
+            let a = v0 + (c as f64 / columns as f64) * span;
+            let b = v0 + ((c + 1) as f64 / columns as f64) * span;
+            let (i0, i1) = (((a / total) * n as f64) as usize, (((b / total) * n as f64).ceil() as usize).clamp(1, n));
+            let v = tl.level[i0.min(n - 1)..i1.max(i0.min(n - 1) + 1)].iter().copied().fold(0.0f32, f32::max);
+            let x = lane.left() + c as f32 + 0.5;
+            let color = theme::accent_at(v * v).gamma_multiply(0.55);
+            painter.vline(x, (mid - half * v)..=(mid + half * v).max(mid - half * v + 1.0), Stroke::new(1.0, color));
+        }
+
+        // Hard hits, where drops settle, when there is room to see them.
+        let hits_in_view = tl.hits.iter().filter(|h| h[0] >= v0 && h[0] <= v1).count();
+        if hits_in_view > 0 && (lane.width() as usize) / hits_in_view >= 4 {
+            for h in tl.hits.iter().filter(|h| h[0] >= v0 && h[0] <= v1) {
+                let x = x_of(h[0], v0, v1);
+                let len = 4.0 + 6.0 * (h[1] as f32 - 0.6).clamp(0.0, 0.9);
+                painter.vline(x, (lane.bottom() - len)..=lane.bottom(), Stroke::new(1.0, QUIET.gamma_multiply(0.6)));
+            }
+        }
+
+        // The finder's drops that are not in the list: faint dashed lines.
+        for f in &tl.found {
+            if f.t < v0 || f.t > v1 || self.drops.marks.iter().any(|m| (m.t - f.t).abs() < 0.3) {
+                continue;
+            }
+            let x = x_of(f.t, v0, v1);
+            painter.add(Shape::dashed_line(
+                &[Pos2::new(x, lane.top() + 4.0), Pos2::new(x, lane.bottom() - 4.0)],
+                Stroke::new(1.0, QUIET.gamma_multiply(0.7)),
+                4.0,
+                4.0,
+            ));
+            painter.text(
+                Pos2::new(x + 4.0, lane.bottom() - 18.0),
+                Align2::LEFT_TOP,
+                if f.main { "found" } else { "found, soft" },
+                theme::small(),
+                QUIET.gamma_multiply(0.8),
+            );
+        }
+
+        // The drops.
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let near = |p: Pos2, marks: &[Mark]| {
+            marks
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.t >= v0 && m.t <= v1)
+                .map(|(i, m)| (i, (x_of(m.t, v0, v1) - p.x).abs()))
+                .filter(|(_, d)| *d <= 8.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| i)
+        };
+        let hovered_mark = pointer.filter(|p| lane.contains(*p)).and_then(|p| near(p, &self.drops.marks));
+        for (i, m) in self.drops.marks.iter().enumerate() {
+            if m.t < v0 || m.t > v1 {
+                continue;
+            }
+            let x = x_of(m.t, v0, v1);
+            let color = if m.main { VIOLET } else { CYAN };
+            let selected = self.drops.selected == Some(i);
+            let hot = selected || hovered_mark == Some(i) || self.drops.dragging == Some(i);
+            let top = if m.main { lane.top() + 10.0 } else { lane.top() + 34.0 };
+            if hot {
+                painter.vline(x, top..=lane.bottom(), Stroke::new(6.0, color.gamma_multiply(0.18)));
+            }
+            painter.vline(x, top..=lane.bottom(), Stroke::new(if hot { 2.5 } else { 2.0 }, color));
+            let head = Pos2::new(x, top);
+            if m.main {
+                painter.circle_filled(head, if hot { 7.0 } else { 6.0 }, color);
+            } else {
+                painter.circle(head, if hot { 6.5 } else { 5.5 }, theme::BG, Stroke::new(2.0, color));
+            }
+            if selected {
+                painter.circle_stroke(head, 10.0, Stroke::new(1.5, TEXT));
+            }
+            let label = format!("{} {}", if m.main { "main" } else { "soft" }, player_clock(m.t));
+            let align = if x > lane.right() - 90.0 { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
+            let dx = if align == Align2::RIGHT_CENTER { -12.0 } else { 12.0 };
+            painter.text(Pos2::new(x + dx, top), align, label, theme::small(), if hot { TEXT } else { color });
+        }
+
+        // The playhead, and the time under the pointer.
+        if let Some((start, since)) = self.drops.playing {
+            let t = start + since.elapsed().as_secs_f64();
+            if t > start + PLAY_S {
+                self.drops.playing = None;
+            } else {
+                if t >= v0 && t <= v1 {
+                    painter.vline(x_of(t, v0, v1), lane.top()..=lane.bottom(), Stroke::new(1.5, Color32::WHITE));
+                }
+                ui.ctx().request_repaint();
+            }
+        }
+        if let Some(p) = pointer.filter(|p| lane.contains(*p)) {
+            if self.drops.dragging.is_none() && hovered_mark.is_none() {
+                painter.vline(p.x, lane.top()..=lane.bottom(), Stroke::new(1.0, Color32::from_white_alpha(40)));
+            }
+            let t = t_of(p.x, v0, v1);
+            painter.text(Pos2::new(p.x + 6.0, lane.top() + 4.0), Align2::LEFT_TOP, player_clock(t), theme::small(), TEXT);
+        }
+
+        // Clicks and drags.
+        let free = ui.input(|i| i.modifiers.alt);
+        if response.drag_started()
+            && let Some(i) = response.interact_pointer_pos().and_then(|p| near(p, &self.drops.marks))
+        {
+            self.drops.dragging = Some(i);
+            self.drops.selected = Some(i);
+        }
+        if let (Some(i), Some(p)) = (self.drops.dragging, response.interact_pointer_pos())
+            && response.dragged()
+            && i < self.drops.marks.len()
+        {
+            self.drops.marks[i].t = self.drops.snap(t_of(p.x.clamp(lane.left(), lane.right()), v0, v1), free);
+        }
+        if response.drag_stopped() && self.drops.dragging.take().is_some() {
+            self.drops.changed();
+        }
+        if response.clicked()
+            && let Some(p) = response.interact_pointer_pos()
+        {
+            match near(p, &self.drops.marks) {
+                Some(i) => self.drops.selected = Some(i),
+                None if lane.contains(p) => {
+                    let t = self.drops.snap(t_of(p.x, v0, v1), free);
+                    self.drops.marks.push(Mark { t, main: true });
+                    self.drops.selected = Some(self.drops.marks.len() - 1);
+                    self.drops.changed();
+                }
+                None => {}
+            }
+        }
+        if response.secondary_clicked()
+            && let Some(i) = response.interact_pointer_pos().and_then(|p| near(p, &self.drops.marks))
+        {
+            self.drops.marks[i].main = !self.drops.marks[i].main;
+            self.drops.selected = Some(i);
+            self.drops.changed();
+        }
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(if self.drops.dragging.is_some() {
+                egui::CursorIcon::Grabbing
+            } else if hovered_mark.is_some() {
+                egui::CursorIcon::Grab
+            } else {
+                egui::CursorIcon::Crosshair
+            });
+        }
+
+        // The strip under the timeline: the whole song, the part shown, drag to move it.
+        let (strip, strip_response) = ui.allocate_exact_size(Vec2::new(width, 16.0), Sense::click_and_drag());
+        let sp = ui.painter_at(strip);
+        sp.rect_filled(strip, 4, theme::BG);
+        for m in &self.drops.marks {
+            let x = strip.left() + (m.t / total) as f32 * strip.width();
+            sp.vline(x, strip.y_range(), Stroke::new(1.5, if m.main { VIOLET } else { CYAN }));
+        }
+        let shown = Rect::from_min_max(
+            Pos2::new(strip.left() + (v0 / total) as f32 * strip.width(), strip.top()),
+            Pos2::new(strip.left() + (v1 / total) as f32 * strip.width(), strip.bottom()),
+        );
+        sp.rect(shown, 4, Color32::from_white_alpha(14), Stroke::new(1.0, if strip_response.hovered() { TEXT } else { QUIET }), StrokeKind::Inside);
+        if let Some(p) = strip_response.interact_pointer_pos().filter(|_| strip_response.dragged() || strip_response.clicked()) {
+            let span = v1 - v0;
+            let centre = ((p.x - strip.left()) / strip.width()) as f64 * total;
+            v0 = (centre - span / 2.0).clamp(0.0, total - span);
+            v1 = v0 + span;
+        }
+        strip_response.on_hover_text("The whole song; the light box is the part shown. Drag it to move.");
+        self.drops.view = Some((v0, v1));
+
+        // Keys, while the sheet is open and no text is being typed.
+        if !ui.ctx().text_edit_focused() {
+            let (space, delete, left, right, shift) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Space),
+                    i.key_pressed(egui::Key::Delete),
+                    i.key_pressed(egui::Key::ArrowLeft),
+                    i.key_pressed(egui::Key::ArrowRight),
+                    i.modifiers.shift,
+                )
+            });
+            if space {
+                if self.drops.playing.is_some() || self.drops.fetching_audio {
+                    self.stop_playing();
+                } else {
+                    let at = self.drops.selected.and_then(|i| self.drops.marks.get(i)).map_or((v0 + v1) / 2.0, |m| m.t);
+                    self.play_from(at);
+                }
+            }
+            if let Some(i) = self.drops.selected.filter(|&i| i < self.drops.marks.len()) {
+                if delete {
+                    self.drops.marks.remove(i);
+                    self.drops.selected = None;
+                    self.drops.changed();
+                } else if left || right {
+                    let step = if shift { 0.1 } else { 0.01 } * if left { -1.0 } else { 1.0 };
+                    self.drops.marks[i].t = (self.drops.marks[i].t + step).clamp(0.05, total - 0.05);
+                    self.drops.changed();
+                }
+            }
+        }
+    }
+}
+
+fn legend(ui: &mut egui::Ui, color: Color32, text: &str) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
+    ui.painter().circle_filled(rect.center(), 4.5, color);
+    views::quiet(ui, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drop_lists_round_trip() {
+        let marks = parse(&[json!(73.4), json!("113.0 soft"), json!("50.03"), json!(true)]);
+        assert_eq!(marks, vec![Mark { t: 50.03, main: true }, Mark { t: 73.4, main: true }, Mark { t: 113.0, main: false }]);
+        assert_eq!(marks[2].entry(), json!("113.00 soft"));
+        assert_eq!(marks[1].entry(), json!(73.4));
+    }
+
+    #[test]
+    fn the_clock_cuts_like_a_player() {
+        assert_eq!(player_clock(65.99), "1:05.9");
+        assert_eq!(player_clock(66.0), "1:06.0");
+        assert_eq!(player_clock(0.0), "0:00.0");
+        assert_eq!(player_clock(131.52), "2:11.5");
+    }
+
+    #[test]
+    fn drops_settle_on_the_nearest_hard_hit() {
+        let mut editor = Editor::default();
+        editor.set_timeline(Timeline { seconds: 100.0, hits: vec![[10.0, 1.0], [10.2, 0.9]], ..Default::default() });
+        assert_eq!(editor.snap(10.08, false), 10.0);
+        assert_eq!(editor.snap(10.15, false), 10.2);
+        assert_eq!(editor.snap(10.5, false), 10.5);
+        assert_eq!(editor.snap(10.08, true), 10.08);
+    }
+}

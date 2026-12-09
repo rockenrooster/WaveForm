@@ -1,0 +1,111 @@
+# StaticTrapeze Visualizer settings. Read on every run: edit, save, run again.
+
+songs_dir    = "~/Videos/StaticTrapeze Youtube"   # .mp4 .m4a .flac .mp3 .wav (~ is your user folder)
+output_dir   = "output"            # relative to this folder, or an absolute path
+preview_song = "Sea of Glass"      # song the look-dev tool (stviz.preview) uses
+review_song  = "Aurora Pulse"      # song `preview review` shows calm, groove and drop of
+stress_song  = "Break The Sky"     # song `preview qa` measures with: the most strong kicks per second of the 38
+
+[video]
+quality = "high"                   # draft | standard | high  (the [quality.*] tables below)
+crf     = 16                       # x264 quality. Lower = bigger and better. 14..20 is the sane range
+preset  = "medium"                 # x264 speed preset
+
+[quality.draft]                    # quick look check, about 1 minute per song
+width = 1280
+height = 720
+fps = 30
+samples = 1
+
+[quality.standard]
+width = 2560
+height = 1440
+fps = 60
+samples = 2
+
+[quality.high]                     # the upload quality: 1440p60, 4x anti-aliasing + motion blur
+width = 2560
+height = 1440
+fps = 60
+samples = 4
+
+[look]
+drop_scene_chance = 0.0            # 0..1: how often a song with drops gets a second scene for them. 0 = one scene per song
+drop_scene_share  = 0.35           # most of the song the drop scene may take; the main scene keeps the rest
+circle            = true           # a spectrum ring around the album cover, from the scene's own list. false = no ring (disc and rim only)
+title_pairing     = false          # true: a title word picks its scene ("Sea ..." gets the ocean). Also: --pair-titles
+palette_source    = "cover"        # cover: colours taken from each song's album cover | random: palettes.json in rotation
+default           = "emblem"       # what "default" means (--look default, d in the menu): the channel's own look
+emblem_colors     = "cover"        # that look's colours. cover: the emblem and its bars take each cover's colours
+                                   #                      emblem: the emblem keeps its cyan and violet, the cover is tinted to them
+scenes   = []                      # empty = all. Or a whitelist, e.g. ["halo", "nebula"]
+palettes = []                      # empty = all 16 (used when palette_source = "random")
+
+[look.pin]                         # song title = scene: always this scene for this song
+"Aurora Pulse" = "cubes"
+"Before We Fall" = "ocean"         # its cover is two flat pale fields: it needs a world that shows the cover in a disc
+
+[drops]                            # song title = [its drops, in seconds]: the owner's list, by ear. It overrides what
+                                   # the analysis finds for that song (analyze._drops_from); give every drop of it.
+                                   #   73.4          a main drop: it gets the one big ring
+                                   #   "113.0 soft"  a soft drop (a pre-drop, a return after a short break): flash, no ring
+                                   # A time is put on the hit within 0.07 s of it, else used as it is. Check with
+                                   #   python tools\drop_reel.py      (a clip round every drop, with a running clock)
+# The owner's verdicts on the second all-songs reel (2026-12-08). "ok": called perfect/good as shown. The others are
+# their corrections ("should be around 1:06"), put on the beat where the sub-bass and the loudness arrive.
+# Then their filled-in sheet for the third reel (the one with the clock), the same day: every line left as it was
+# except the five marked "sheet 3" below. So this whole list is confirmed by ear.
+"A Little While"             = [50.03, 114.03]                 # ok; 113.82 was "a tad early": the next kick
+"A World Awakening"          = [64.02, "81.62 soft", 153.62]   # 63.63 and 153.23 "too early": the downbeat a beat later; 81.23 "too early 100-500 ms": the downbeat
+"Above the Clouds"           = [51.13, 140.73]                 # ok; 142.42 "too late": the same bar as the first drop, 56 bars on
+"Aetheria"                   = [52.40, 118.00]                 # ok, ok; sheet 3: 1:58.0 "should be ring"
+"Aetheric Horizon"           = [26.92, 83.18]                  # ok, ok; sheet 3: 1:23.1 "should be ring"
+"Aurora Pulse"               = [61.20, 125.20]                 # ok, ok
+"Before We Fall"             = [66.48, "92.43 soft", 144.33]   # ok, ok; 141.90 "too early (seconds)"
+"Beyond Gravity"             = [53.52, "86.40 soft", 112.97]   # 86.40 "isn't the main drop/chorus"; 53.52 and 112.97 were my reading of the audio, left as shown on sheet 3
+"Break The Sky"              = [51.47, 126.90]                 # ok, ok
+"Cosmic"                     = [26.78, 66.67, 120.08]          # 24.85 "too early (seconds)"; 67.90 "too late (seconds)"; ok
+"Deep Territory"             = [64.00, 128.00]                 # 65.20 and 129.20 "too late (seconds)"
+"Feather Light"              = [65.02, "102.62 soft"]          # ok, ok; sheet 3: 1:42.6 "should be no ring"
+"First Light"                = [51.20, 115.20]                 # 50.42 and 114.42 "picked the low sound before the big drop"
+"Fragments of Forever"       = [67.97, 127.97]                 # "should be around 1:08 for 1st"; the second is the same bar 36 bars on
+"Gold to Silver"             = [51.22, 128.68]                 # "around 0:51 is the 1st and around 2:09 for 2nd"
+"Gravity Breaks"             = [52.07, 141.65]                 # ok, ok
+"High Altitude"              = [65.77, 131.52]                 # "should be around 1:06", "around 2:11"
+"Horizon Bloom"              = [65.82, 131.57]                 # "closer to 1:06", "same issue"
+"Low Orbit"                  = [56.47, 150.58]                 # ok, ok (the beat after the sub-bass rumble)
+"Nova Horizon"               = [73.40, 140.08]                 # ok, ok
+"Sea of Glass"               = [54.93, 133.78]                 # ok; 126.85 "too early should be around 2:13"
+"Shadow & Light"             = [64.03, 128.03]                 # ok, ok
+"Skyward"                    = [41.22, "82.33 soft", 126.87]   # ok; 80.38 "early should be around 1:22 and no ring needed"; ok
+"Subharmonic Horizon"        = [51.23, 115.23]                 # "should be around 0:51", "around 1:55"
+"The Infinite Inside"        = [64.08, 140.88]                 # ok, ok
+"Tidal Ascent"               = [68.63, 130.35]                 # 65.20 "early should be around 1:08"; ok
+"Unanswered"                 = [53.87, "113.02 soft", 126.18]  # ok; "no ring since this is soft drop"; "the 2nd main one so should have a ring"
+"Unbroken"                   = [57.62, 102.42]                 # 57.82 "slightly late"; "missing drop at 1:42"
+"Undertow"                   = [38.40, 96.00, 144.00]          # ok, ok; sheet 3: 1:37.2 "wrong should be 1:36.0" (24 bars after the first, where the detector puts it)
+"Unseen (Halloween Edition)" = [48.02, 108.00]                 # "should be around 48", "around 1:48"
+"Unseen"                     = [41.17, 109.73, "123.45 soft"]  # ok; 96.03 "not a drop should be around 1:49-50, and a soft drop at 2:03"
+"Unspoken"                   = [64.30, 126.88]                 # 63.67 "too early should be around 1:04"; ok
+"Unstoppable"                = [38.50, "83.30 soft", 108.90]   # 50.10 "too late should be around 0:38, 1:23 soft drop"; ok
+"Unwavering"                 = ["39.37 soft", 50.53, 127.37]   # "0:39.4 should be a soft drop, 1st main drop is around 0:50, 2:07 is the 2nd"; sheet 3: 1:48.9 "no, remove"
+"Valkyrie Ascent"            = [64.28, 144.00]                 # "1st main drop is 1:04, 2:24 is 2nd main drop"
+"Velvet Eclipse"             = [52.62, 79.73, 131.52]          # 79.87 "the right drop ... feels off": the crash 0.13 s before it; 116.68 "wrong should be 2:11"
+"Weightless"                 = [41.15, "84.00 soft", 125.15]   # 49.93 "wrong should be 0:41"; 69.87 "not a drop"; 84.43 "too late should be 1:24"; ok
+"Where the Sky Breaks"       = [58.35, "133.77 soft", 137.20]  # 59.50 "too late should be around 0:58"; "2:13.8 is a pre drop (soft drop) main drop is around 2:17"
+
+[react]                            # how strongly every video answers the music, as multipliers (1 = as designed)
+camera     = 1.0                   # the zoom-in on kicks and on a drop's first hit. 0 = a still camera
+kick_light = 1.0                   # how much brighter a kick makes the picture. 0 = kicks do not change the light
+flash      = 1.0                   # the white flash, bloom and colour fringe when a drop lands. 0 = none
+
+[title]
+show   = "intro"                   # intro (first ~9 s) | always | off
+artist = "StaticTrapeze"
+font   = ""                        # path to a .ttf / .otf. Empty = Bahnschrift, which ships with Windows
+
+[timing]
+fade_in      = 1.5                 # seconds from black
+fade_out     = 3.0                 # seconds to black
+trim_silence = true                # cut the silent tail the old square-video pipeline padded on
+drops        = true                # false: no drop finding at all (no ring, no flash, no build-up); kicks still show

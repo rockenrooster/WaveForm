@@ -1,0 +1,567 @@
+//! The engine as a child process: `python -m stviz.api <command>`, a JSON request on stdin, one
+//! JSON object per line on stdout (docs/UI_PLAN.md section 3). Every call runs on its own thread
+//! and comes back as a `Msg` over a channel, with a repaint request, so the window never waits.
+//!
+//! One render at a time, in its own Job Object so Stop also ends ffmpeg. Stills run in a second,
+//! low-priority lane: one process per batch of pictures of one song; asking for another song
+//! drops what is queued and ends the batch in progress.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex};
+
+use eframe::egui;
+use serde_json::{Value, json};
+
+use crate::model::{Event, Info};
+use crate::win::Job;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub enum Msg {
+    Info(Result<Box<Info>, String>),
+    Settings(Result<Value, String>),
+    Cover { title: String, path: Option<PathBuf> },
+    Still { out: PathBuf, ok: bool },
+    Render(Event),
+    RenderExited { code: Option<i32>, log: String },
+    Timeline { song: String, result: Result<Box<crate::model::Timeline>, String> },
+    Drops { song: String, result: Result<Value, String> },
+    Audio { result: Result<(PathBuf, f64), String> },
+}
+
+/// Where the engine is: the folder with `stviz\`, and the Python that runs it.
+#[derive(Clone)]
+pub struct Location {
+    pub root: PathBuf,
+    pub python: PathBuf,
+    /// The bundled ffmpeg of an installed copy; a development folder uses the one on PATH.
+    pub ffmpeg_dir: Option<PathBuf>,
+}
+
+impl Location {
+    /// The engine in `root`: the project's `.venv` (a development folder) or the bundled runtime
+    /// (an installed copy).
+    pub fn at(root: &Path) -> Option<Location> {
+        if !root.join("stviz").join("api.py").is_file() {
+            return None;
+        }
+        let venv = root.join(".venv").join("Scripts").join("python.exe");
+        let bundled = root.join("runtime").join("python").join("python.exe");
+        let python = if venv.is_file() {
+            venv
+        } else if bundled.is_file() {
+            bundled
+        } else {
+            return None;
+        };
+        let ffmpeg = root.join("runtime").join("ffmpeg");
+        Some(Location { root: root.to_path_buf(), python, ffmpeg_dir: ffmpeg.join("ffmpeg.exe").is_file().then_some(ffmpeg) })
+    }
+
+    /// The exe's own folder first, then its parents (a `cargo run` from ui\target\debug), then the
+    /// folder picked by hand.
+    pub fn find(picked: Option<&Path>) -> Option<Location> {
+        let exe = std::env::current_exe().ok()?;
+        exe.ancestors().skip(1).take(5).find_map(Location::at).or_else(|| picked.and_then(Location::at))
+    }
+
+    /// True for an installed copy (it carries its own Python), which updates itself.
+    pub fn is_bundled(&self) -> bool {
+        self.python.starts_with(self.root.join("runtime"))
+    }
+
+    fn command(&self, api_command: &str) -> Command {
+        let mut command = Command::new(&self.python);
+        command
+            .args(["-X", "utf8", "-m", "stviz.api", api_command])
+            .current_dir(&self.root)
+            .env("PYTHONPATH", &self.root)
+            .env("PYTHONIOENCODING", "utf-8")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW);
+        if let Some(ffmpeg) = &self.ffmpeg_dir {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let mut joined = ffmpeg.as_os_str().to_owned();
+            joined.push(";");
+            joined.push(path);
+            command.env("PATH", joined);
+        }
+        command
+    }
+
+    /// Runs one engine command to the end. Each JSON line goes to `on_line`; a line that is not
+    /// JSON is logged and skipped. Returns the exit code and the end of stderr (tracebacks).
+    fn run(&self, api_command: &str, request: Option<&Value>, job: &Job, on_line: &mut dyn FnMut(Value)) -> Result<(Option<i32>, String), String> {
+        let mut child = self.command(api_command).spawn().map_err(|e| format!("The engine could not start: {e}"))?;
+        job.assign(&child);
+        if let Some(mut stdin) = child.stdin.take() {
+            let body = request.map(Value::to_string).unwrap_or_default();
+            let _ = stdin.write_all(body.as_bytes());
+        }
+        let stderr = child.stderr.take().map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut text = String::new();
+                let _ = pipe.read_to_string(&mut text);
+                text
+            })
+        });
+        if let Some(stdout) = child.stdout.take() {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if line.trim().is_empty() {
+                    continue;
+                }
+                match serde_json::from_str::<Value>(&line) {
+                    Ok(value) => on_line(value),
+                    Err(_) => log(&format!("engine {api_command}: not JSON: {line}")),
+                }
+            }
+        }
+        let code = child.wait().ok().and_then(|status| status.code());
+        let err = stderr.and_then(|t| t.join().ok()).unwrap_or_default();
+        if !err.trim().is_empty() {
+            log(&format!("engine {api_command} stderr:\n{err}"));
+        }
+        let tail: String = err.chars().rev().take(1500).collect::<Vec<_>>().into_iter().rev().collect();
+        Ok((code, tail))
+    }
+}
+
+/// Appends to %LOCALAPPDATA%\WaveForm\engine.log (kept under 1 MB).
+pub fn log(text: &str) {
+    let path = crate::cache::data_dir().join("engine.log");
+    let _ = std::fs::create_dir_all(crate::cache::data_dir());
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::remove_file(&path);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "{text}");
+    }
+}
+
+/// The message the engine gives for a refused request (`{"event":"error","message":...}`).
+fn error_message(value: &Value) -> Option<String> {
+    (value.get("event").and_then(Value::as_str) == Some("error"))
+        .then(|| value.get("message").and_then(Value::as_str).unwrap_or("The engine refused the request.").to_string())
+}
+
+#[derive(Clone)]
+pub struct StillItem {
+    pub look: String,
+    pub at: String,
+    pub out: PathBuf,
+}
+
+#[derive(Default)]
+struct LaneState {
+    generation: u64,
+    song: String,
+    queue: Vec<StillItem>,
+}
+
+struct Lane {
+    state: Mutex<LaneState>,
+    wake: Condvar,
+    running: Mutex<Option<Arc<Job>>>,
+}
+
+pub struct Engine {
+    pub location: Location,
+    tx: Sender<Msg>,
+    ctx: egui::Context,
+    render_job: Arc<Mutex<Option<Arc<Job>>>>,
+    lane: Arc<Lane>,
+}
+
+impl Engine {
+    pub fn new(location: Location, tx: Sender<Msg>, ctx: egui::Context) -> Engine {
+        let lane = Arc::new(Lane { state: Mutex::new(LaneState::default()), wake: Condvar::new(), running: Mutex::new(None) });
+        let engine = Engine { location, tx, ctx, render_job: Arc::default(), lane };
+        engine.start_lane();
+        engine
+    }
+
+    fn sender(&self) -> impl Fn(Msg) + Send + 'static {
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        move |msg| {
+            let _ = tx.send(msg);
+            ctx.request_repaint();
+        }
+    }
+
+    /// A one-shot command on its own thread.
+    fn call(
+        &self,
+        api_command: &'static str,
+        request: Option<Value>,
+        mut on_line: impl FnMut(Value) + Send + 'static,
+        done: impl FnOnce(Result<(Option<i32>, String), String>) + Send + 'static,
+    ) {
+        let location = self.location.clone();
+        std::thread::spawn(move || {
+            let Some(job) = Job::new() else {
+                done(Err("Windows refused to make a job object for the engine.".into()));
+                return;
+            };
+            done(location.run(api_command, request.as_ref(), &job, &mut on_line));
+        });
+    }
+
+    pub fn info(&self) {
+        let send = self.sender();
+        let first: Arc<Mutex<Option<Value>>> = Arc::default();
+        let keep = first.clone();
+        self.call(
+            "info",
+            None,
+            move |line| {
+                if let Ok(mut slot) = keep.lock() {
+                    slot.get_or_insert(line);
+                }
+            },
+            move |outcome| {
+                let line = first.lock().ok().and_then(|mut slot| slot.take());
+                let result = match (outcome, line) {
+                    (Ok(_), Some(line)) if error_message(&line).is_some() => Err(error_message(&line).unwrap_or_default()),
+                    (Ok(_), Some(line)) => {
+                        serde_json::from_value::<Info>(line).map(Box::new).map_err(|e| format!("The engine's answer was not understood: {e}"))
+                    }
+                    (Ok((_, tail)), None) => Err(format!("The engine stopped without an answer.\n{}", tail.trim())),
+                    (Err(message), _) => Err(message),
+                };
+                send(Msg::Info(result));
+            },
+        );
+    }
+
+    /// Saves the whole settings object (user.json); the answer is what is now in force.
+    pub fn save_settings(&self, settings: Value) {
+        let send = self.sender();
+        let answer: Arc<Mutex<Option<Value>>> = Arc::default();
+        let keep = answer.clone();
+        self.call(
+            "settings",
+            Some(settings),
+            move |line| {
+                if let Ok(mut slot) = keep.lock() {
+                    *slot = Some(line);
+                }
+            },
+            move |outcome| {
+                let line = answer.lock().ok().and_then(|mut slot| slot.take());
+                let result = match (outcome, line) {
+                    (Ok(_), Some(line)) => match error_message(&line) {
+                        Some(message) => Err(message),
+                        None => Ok(line.get("settings").cloned().unwrap_or(Value::Null)),
+                    },
+                    (Ok((_, tail)), None) => Err(format!("The settings were not saved.\n{}", tail.trim())),
+                    (Err(message), _) => Err(message),
+                };
+                send(Msg::Settings(result));
+            },
+        );
+    }
+
+    /// One command whose answer is its last line; an engine refusal comes back as Err.
+    fn ask(&self, api_command: &'static str, request: Value, reply: impl FnOnce(Result<Value, String>) -> Msg + Send + 'static) {
+        let send = self.sender();
+        let last: Arc<Mutex<Option<Value>>> = Arc::default();
+        let keep = last.clone();
+        self.call(
+            api_command,
+            Some(request),
+            move |line| {
+                if let Ok(mut slot) = keep.lock() {
+                    *slot = Some(line);
+                }
+            },
+            move |outcome| {
+                let line = last.lock().ok().and_then(|mut slot| slot.take());
+                let result = match (outcome, line) {
+                    (Ok(_), Some(line)) => match error_message(&line) {
+                        Some(message) => Err(message),
+                        None => Ok(line),
+                    },
+                    (Ok((_, tail)), None) => Err(format!("The engine stopped without an answer.\n{}", tail.trim())),
+                    (Err(message), _) => Err(message),
+                };
+                send(reply(result));
+            },
+        );
+    }
+
+    /// What the drop timeline shows for one song.
+    pub fn timeline(&self, song: &str) {
+        let title = song.to_string();
+        self.ask("timeline", json!({"song": song, "points": 2400}), move |result| Msg::Timeline {
+            song: title,
+            result: result.and_then(|v| serde_json::from_value(v).map(Box::new).map_err(|e| format!("The engine's answer was not understood: {e}"))),
+        });
+    }
+
+    /// Saves one song's drops by ear (None: back to config.toml's list or the finder).
+    pub fn save_drops(&self, song: &str, drops: Option<Vec<Value>>) {
+        let title = song.to_string();
+        self.ask("drops", json!({"song": song, "drops": drops}), move |result| Msg::Drops { song: title, result });
+    }
+
+    /// A stretch of the song as a WAV file, to listen to.
+    pub fn audio(&self, song: &str, start: f64, seconds: f64, out: &Path) {
+        self.ask("audio", json!({"song": song, "start": start, "seconds": seconds, "out": out}), move |result| Msg::Audio {
+            result: result
+                .map(|v| (PathBuf::from(v.get("path").and_then(Value::as_str).unwrap_or_default()), v.get("start").and_then(Value::as_f64).unwrap_or(start))),
+        });
+    }
+
+    /// Every song's cover as a small JPEG in `dir` (the engine skips the ones already there).
+    pub fn covers(&self, dir: &Path) {
+        let send = self.sender();
+        let _ = std::fs::create_dir_all(dir);
+        self.call(
+            "covers",
+            Some(json!({"out_dir": dir, "size": 96})),
+            move |line| {
+                if let Some(title) = line.get("title").and_then(Value::as_str) {
+                    let path = line.get("path").and_then(Value::as_str).map(PathBuf::from);
+                    send(Msg::Cover { title: title.to_string(), path });
+                }
+            },
+            |_| {},
+        );
+    }
+
+    pub fn rendering(&self) -> bool {
+        self.render_job.lock().is_ok_and(|job| job.is_some())
+    }
+
+    pub fn render(&self, job_request: Value) {
+        let Some(job) = Job::new().map(Arc::new) else {
+            (self.sender())(Msg::RenderExited { code: None, log: "Windows refused to make a job object for the engine.".into() });
+            return;
+        };
+        if let Ok(mut slot) = self.render_job.lock() {
+            *slot = Some(job.clone());
+        }
+        let (send, location, slot) = (self.sender(), self.location.clone(), self.render_job.clone());
+        std::thread::spawn(move || {
+            let mut on_line = |line: Value| match serde_json::from_value::<Event>(line.clone()) {
+                Ok(event) => send(Msg::Render(event)),
+                Err(_) => log(&format!("render: unknown line {line}")),
+            };
+            let outcome = location.run("render", Some(&job_request), &job, &mut on_line);
+            if let Ok(mut slot) = slot.lock() {
+                *slot = None;
+            }
+            let (code, log) = outcome.unwrap_or_else(|message| (None, message));
+            send(Msg::RenderExited { code, log });
+        });
+    }
+
+    /// Ends the render: python, ffmpeg and anything else in its job. The unfinished video stays
+    /// as a .part.mp4, which the next render of that song deletes.
+    pub fn stop(&self) {
+        if let Some(job) = self.render_job.lock().ok().and_then(|slot| slot.clone()) {
+            job.kill();
+        }
+    }
+
+    /// Ends everything the app started (before an update installs over the engine).
+    pub fn stop_all(&self) {
+        self.stop();
+        if let Ok(mut state) = self.lane.state.lock() {
+            state.queue.clear();
+            state.generation += 1;
+        }
+        if let Some(job) = self.lane.running.lock().ok().and_then(|slot| slot.clone()) {
+            job.kill();
+        }
+    }
+
+    /// Asks for pictures of one song. Another song than last time drops the queue and the batch
+    /// in progress. Each picture comes back as `Msg::Still`.
+    pub fn stills(&self, song: &str, items: Vec<StillItem>) {
+        let Ok(mut state) = self.lane.state.lock() else { return };
+        if state.song != song {
+            state.song = song.to_string();
+            state.queue.clear();
+            state.generation += 1;
+            if let Some(job) = self.lane.running.lock().ok().and_then(|slot| slot.clone()) {
+                job.kill();
+            }
+        }
+        for item in items {
+            if !state.queue.iter().any(|queued| queued.out == item.out) {
+                state.queue.push(item);
+            }
+        }
+        self.lane.wake.notify_one();
+    }
+
+    fn start_lane(&self) {
+        let (lane, location, send) = (self.lane.clone(), self.location.clone(), self.sender());
+        std::thread::spawn(move || {
+            loop {
+                let (generation, song, items) = {
+                    let Ok(mut state) = lane.state.lock() else { return };
+                    while state.queue.is_empty() {
+                        let Ok(next) = lane.wake.wait(state) else { return };
+                        state = next;
+                    }
+                    (state.generation, state.song.clone(), std::mem::take(&mut state.queue))
+                };
+                let Some(job) = Job::new().map(Arc::new) else { return };
+                if let Ok(mut slot) = lane.running.lock() {
+                    *slot = Some(job.clone());
+                }
+                let request = json!({
+                    "song": song, "width": 640, "height": 360,
+                    "items": items.iter().map(|i| json!({"look": i.look, "at": i.at, "out": i.out})).collect::<Vec<_>>(),
+                });
+                let mut answered = Vec::new();
+                let mut on_line = |line: Value| {
+                    let out = line.get("out").or_else(|| line.get("path")).and_then(Value::as_str).map(PathBuf::from);
+                    let ok = line.get("path").is_some_and(|p| !p.is_null());
+                    // A failed picture names no path: it is the first item not answered yet.
+                    let item = match out {
+                        Some(out) => items.iter().find(|i| i.out == out),
+                        None => items.iter().find(|i| !answered.contains(&i.out)),
+                    };
+                    if let Some(item) = item {
+                        answered.push(item.out.clone());
+                        send(Msg::Still { out: item.out.clone(), ok });
+                    }
+                    if lane.state.lock().is_ok_and(|s| s.generation != generation) {
+                        job.kill();
+                    }
+                };
+                let _ = location.run("still", Some(&request), &job, &mut on_line);
+                if let Ok(mut slot) = lane.running.lock() {
+                    *slot = None;
+                }
+                // Whatever the batch did not answer (a stopped batch, a song that could not be read).
+                for item in items.iter().filter(|i| !answered.contains(&i.out)) {
+                    send(Msg::Still { out: item.out.clone(), ok: false });
+                }
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! These render (draft, two short synthetic songs, into a temp folder) and are ignored by
+    //! default: `cargo test -- --ignored`. WAVEFORM_TEST_ROOT picks the engine folder (an installed
+    //! copy, to prove it carries its own Python and ffmpeg); the default is this project.
+    use super::*;
+    use std::sync::mpsc::channel;
+    use std::time::{Duration, Instant};
+
+    fn setup(name: &str) -> (Engine, std::sync::mpsc::Receiver<Msg>, PathBuf) {
+        let root = std::env::var_os("WAVEFORM_TEST_ROOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
+        let location = Location::at(&root).expect("an engine folder");
+        let dir = std::env::temp_dir().join(format!("waveform-engine-test-{name}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("songs")).unwrap();
+        // Two songs from the engine's own synthetic test song (stviz.analyze.synth_song).
+        let script = format!(
+            "import wave, numpy as np\nfrom stviz import analyze as A\ns = A.synth_song()\nfor n, sec in (('One', 24), ('Two', 40)):\n    p = (np.clip(s[: 48000 * sec], -1, 1) * 32767).astype('<i2')\n    w = wave.open(r'{}\\\\' + n + '.wav', 'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(p.tobytes()); w.close()\n",
+            dir.join("songs").display()
+        );
+        let status = Command::new(&location.python).args(["-c", &script]).current_dir(&location.root).env("PYTHONPATH", &location.root).status().unwrap();
+        assert!(status.success());
+        let (tx, rx) = channel();
+        (Engine::new(location, tx, egui::Context::default()), rx, dir)
+    }
+
+    fn job(dir: &Path, songs: &[&str]) -> Value {
+        json!({"songs": songs, "look": "default_v3", "redo": "new", "quality": "draft",
+               "settings": {"songs_dir": dir.join("songs"), "output_dir": dir.join("out")}})
+    }
+
+    fn events_until_exit(rx: &std::sync::mpsc::Receiver<Msg>, mut on: impl FnMut(&Event)) -> (Vec<String>, Option<i32>) {
+        let mut kinds = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(600);
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_secs(1)) {
+                Ok(Msg::Render(event)) => {
+                    kinds.push(format!("{event:?}").split([' ', '{', '(']).next().unwrap_or("").to_string());
+                    on(&event);
+                }
+                Ok(Msg::RenderExited { code, .. }) => return (kinds, code),
+                _ => {}
+            }
+        }
+        panic!("the render did not end");
+    }
+
+    fn engine_processes(root: &Path) -> usize {
+        // python.exe and ffmpeg.exe started from this engine's folder (an installed copy's runtime).
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-Command", "Get-Process python,ffmpeg -ErrorAction SilentlyContinue | ForEach-Object { $_.Path }"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).lines().filter(|p| Path::new(p).starts_with(root)).count()
+    }
+
+    #[test]
+    #[ignore]
+    fn renders_stops_and_renders_again() {
+        let (engine, rx, dir) = setup("render");
+        engine.render(job(&dir, &["One"]));
+        let (kinds, code) = events_until_exit(&rx, |_| {});
+        eprintln!("render: {kinds:?} exit {code:?}");
+        assert_eq!(code, Some(0));
+        assert_eq!(kinds.first().map(String::as_str), Some("Plan"));
+        assert_eq!(kinds.last().map(String::as_str), Some("End"));
+        assert!(kinds.iter().any(|k| k == "Progress") && kinds.iter().any(|k| k == "Done"));
+        assert!(std::fs::metadata(dir.join("out").join("One.mp4")).unwrap().len() > 10_000);
+
+        // Stop in the middle: nothing of the engine may stay behind.
+        engine.render(job(&dir, &["Two"]));
+        let mut stopped = false;
+        let (kinds, code) = events_until_exit(&rx, |event| {
+            if !stopped && matches!(event, Event::Progress { frame, .. } if *frame > 120.0) {
+                engine.stop();
+                stopped = true;
+            }
+        });
+        eprintln!("stopped: {kinds:?} exit {code:?}");
+        assert!(stopped && !kinds.iter().any(|k| k == "Done"));
+        std::thread::sleep(Duration::from_millis(500));
+        if engine.location.is_bundled() {
+            assert_eq!(engine_processes(&engine.location.root), 0, "python or ffmpeg left behind");
+        }
+        assert!(dir.join("out").join("Two.part.mp4").exists(), "a stopped render leaves its .part.mp4");
+
+        // The next render of that song works (and clears the .part.mp4).
+        engine.render(job(&dir, &["Two"]));
+        let (_, code) = events_until_exit(&rx, |_| {});
+        assert_eq!(code, Some(0));
+        assert!(dir.join("out").join("Two.mp4").exists() && !dir.join("out").join("Two.part.mp4").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore]
+    fn a_failing_song_says_why_and_the_batch_goes_on() {
+        let (engine, rx, dir) = setup("failing");
+        std::fs::write(dir.join("songs").join("Broken.wav"), b"not a wave file").unwrap();
+        engine.render(job(&dir, &["Broken", "One"]));
+        let mut failed = None;
+        let (kinds, _) = events_until_exit(&rx, |event| {
+            if let Event::Failed { message, .. } = event {
+                failed = Some(message.clone());
+            }
+        });
+        eprintln!("batch: {kinds:?} failed: {failed:?}");
+        assert!(failed.is_some_and(|m| !m.is_empty()));
+        assert!(kinds.iter().any(|k| k == "Done"), "the batch went on after the failure");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

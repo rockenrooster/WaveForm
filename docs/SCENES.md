@@ -1,0 +1,194 @@
+# Scenes: authoring guide
+
+A scene is one file, `shaders/scenes/<id>.glsl`. Drop a file in that folder and it exists:
+the preview tool, the picker and the renderer all discover it by scanning the folder.
+Files whose name starts with `_` are never picked (retired or test scenes; `_disctest` and `_sync`
+are used by `tests\acceptance.py`). Ring styles are `circle_*.glsl` (role `"circle"`).
+
+## 1. Contract
+
+```glsl
+/* meta
+{"title": "Ocean", "family": "nature", "roles": ["main"], "energy": 1, "mood": [0.10, 0.30],
+ "demo_palette": "deepsea", "affinity": ["sea", "ocean"], "post": {"bloom": 0.9},
+ "disc": [0.0, 0.20, 0.27], "rings": ["wave", "spikes"], "ring_fx": {"shade": 0.0, "dust": 0.0}}
+*/
+vec4 scene(vec2 p, vec2 uv) { ... return vec4(linear_hdr_rgb, disc_visibility); }   // see 1b
+```
+
+`shaders/lib/common.glsl` is prepended to every scene. Read it once: it declares every uniform
+and helper (`pal`, `palc`, `spec`, `specAt`, `wave`, `fbm`, `fbm3`, `tnoise`, `curl`, `stars`,
+`ray`, `glow`, `ign`, hashes, a few SDFs). A scene never declares uniforms of its own.
+
+| meta key | meaning |
+|---|---|
+| `title` | Display name. |
+| `family` | `spectrum`, `space`, `nature`, `geometry`, `fluid`, `abstract`. The picker avoids pairing main and drop scenes of the same family. |
+| `roles` | `["main"]`, `["drop"]` or both. Drop scenes must read as *more* than a main scene. |
+| `energy` | 1 calm, 2 medium, 3 intense. A drop scene is never calmer than its main scene. |
+| `feedback` | `true` if the scene reads `u_prev`. It is then rendered with 1 sub-sample and keeps state. |
+| `demo_palette` | Palette the contact sheet uses for this scene. |
+| `affinity` | Lower-case words, the obvious ones only. With `title_pairing` on (off by default), a song whose title has one at a word start gets this scene. |
+| `mood` | `[energy, brightness]`, 0..1: where the picker places the scene (`docs/ART_DIRECTION.md` section 6). |
+| `disc`, `rings`, `ring_fx` | The album cover's disc and the ring around it: section 1b. |
+| `post` | Overrides for `gl.POST`: `bloom`, `threshold`, `exposure`, `vignette`, `ca`, `grain`, `sat`, `contrast`. |
+
+What a scene does **not** do: tone mapping, gamma, bloom, vignette, grain, chromatic aberration,
+fades, the drop flash, the kick zoom-punch, the title. The engine adds those to every scene
+(`gl.HOUSE`), which is why the scenes feel like one family.
+
+## 1b. Disc, ring and visibility
+
+Every world is built around the album cover in a disc (`docs/ART_DIRECTION.md` section 3). The
+engine draws the ring layer (`circle_<style>.glsl`) and the cover; the world places them and
+may stand in front of them.
+
+```json
+"disc": [0.0, 0.20, 0.27],
+"rings": ["wave", "spikes"],
+"ring_fx": {"shade": 0.0, "rays": 0.6, "dust": 0.0, "shock": 0.5, "rim": 1.0, "reach": 1.0, "pulse": 1.0}
+```
+
+| meta key | meaning | default |
+|---|---|---|
+| `disc` | centre x, y and resting radius, `p` units (y up, frame height 2) | `[0, 0, 0.36]` |
+| `rings` | ring styles this world accepts, first = the preview default. `"none"`: disc, rim and shared effects only | all five: bars, wave, dots, scope, spikes |
+| `ring_fx` | `shade` dark halo behind the ring, `rays` light from behind the disc, `dust` outward motes, `shock` kick and drop rings, `rim` lit edge lines, `reach` ring length, `pulse` how much the disc swells | shade 0.6, the rest 1 |
+
+A typo in these keys stops the render with the scene's name (`gl.disc_spec`).
+
+Uniforms and helpers (in `common.glsl`, for the world and the ring layer alike):
+
+- `u_disc.xy` centre, `u_disc.z` radius this frame (already swollen by bass and kick, times
+  `pulse`), `u_disc0` resting radius. Put anything that hugs the disc on `u_disc.z`, so it moves
+  with the cover.
+- `disc_sd(p)`: signed distance to the disc edge, negative inside.
+- `disc_art(p)`: the cover as it sits in the disc, linear rgb, darker toward the rim. Feed it a
+  mirrored or rippled `p` for reflections, and mask it yourself (`disc_sd(q) < 0`). Safe in branches.
+- `u_fx`, `u_fx2`: the lerped `ring_fx`, read by the ring layer only.
+
+The world's alpha is **disc visibility**: `return vec4(rgb, vis)`. 1 = cover and ring show,
+0 = this pixel of the world is in front of them (a ridge, a tower, a cloud, Saturn's ring), in
+between blends (a glass highlight). The engine applies it to the ring layer (bloom and composite)
+and to the cover. Keep at least 88 % of the cover visible at all times; `tests\acceptance.py`
+checks it on the synthetic drop. Do not draw the cover yourself, and do not draw over the disc
+expecting it to show: inside the disc the ring layer is opaque and the cover sits on top.
+
+Look-dev (`$env:PYTHONPATH = (Get-Location).Path` first). Every command shows world + ring +
+cover, colours from the song's cover:
+
+```powershell
+.\.venv\Scripts\python.exe -m stviz.preview still  myscene --at calm|groove|drop|<seconds> [--song "Sea of Glass"]
+.\.venv\Scripts\python.exe -m stviz.preview still  myscene --res 960x540 --out previews/wip/myscene_1.jpg
+.\.venv\Scripts\python.exe -m stviz.preview strip  myscene --at 53 --step 0.033 --n 8
+.\.venv\Scripts\python.exe -m stviz.preview review myscene [--song S] [--others "A,B,C"]   # previews/review/myscene.jpg
+.\.venv\Scripts\python.exe -m stviz.preview covers myscene                                 # previews/review/myscene_covers.jpg
+.\.venv\Scripts\python.exe -m stviz.preview qa --scenes myscene [--song "Sea of Glass"] [--where 3]
+```
+
+Options on every command: `--ring <style|none|auto>` (auto: the first of `rings`),
+`--palette cover|demo|<name>`, `--no-disc` (the world alone), `--res WxH`, `--seed`, `--song`,
+`--out` (`.jpg` = JPEG). Song analysis is cached in `.cache/`, so the second still of a song
+takes about a second. Default output names contain the scene id, so parallel runs do not collide.
+`shaders/scenes/_disctest.glsl` is a minimal working example of all of the above.
+
+## 2. Art direction (the rules that make it look expensive)
+
+1. **Dark stage, bright hero.** Background stays below ~0.05 linear; one clear subject carries
+   the light. If more than a third of the frame is bright the bloom turns it to fog and YouTube
+   turns it to mush. Emissive lines and cores: 1.5 to 4.0. Lit surfaces: 0.2 to 1.0.
+2. **Every colour comes from the palette**: `pal(t)`, `palc(t)`, `C_BG C_LOW C_MID C_HI C_HOT`.
+   White is allowed only for hot cores and stars. That is what makes every scene work with every cover's colours.
+3. **Nothing jitters.** Drive size and brightness with the smooth envelopes (`u_bass`, `u_mid`,
+   `u_high`, `u_level`), accents with the impulses (`u_kick`, `u_hit`), travel with `u_flow`.
+   Never multiply `u_time` by an audio value: the motion would jump backwards.
+4. **The frame may not flash.** These songs have a low onset 4 to 6 times a second. Anything
+   that covers more than a quarter of the picture and follows `u_kick`, `u_bass` or the live
+   spectrum is therefore a strobe: unpleasant, a photosensitivity risk, and expensive to encode.
+   `preview qa` measures it with the broadcast guideline (column `flash`, limit 3 per second;
+   `over%` must be 0) on the hardest-hitting of the 38 songs (`stress_song` in `config.toml`:
+   up to 5 strong kicks a second in its drum rolls). What tripped it while the catalog was
+   built, and the fix each time:
+   - Wide things lit by a pulsing thing (fog glow, wall reflections): light them from a steady
+     level and let only the thin source snap (`tunnel`: `react`).
+   - A subject that fills the frame riding a fast envelope (`aurora` on `u_mid`): take most of
+     its level from the slow `u_energy` and let the fast envelope only lean on it.
+   - A kick accent placed on the brightest, widest part of the subject (`aurora` hems,
+     `ridgeline` front lines): start it next to that part, or keep its gain near 1.
+   - Bright objects passing the lens several times a second (tunnel ribs, rooftops): fade them
+     out before they reach the lens, or slow the flight.
+   - Geometry that redraws itself in one frame (equalizer towers): average the last 0.13 s of
+     history so it moves instead of cutting (`cubes`: four `specAt` taps).
+   - An event that can land anywhere (`clouds`: sheet lightning in a noise cell) will one day
+     land under the camera and paint half the frame white for one frame. One such frame is a
+     single flash, so `flash` lets it through; the `jump` column does not. Keep such events
+     far away and small.
+   Free: a pulse on a thin line or a small object, and a pulse that *travels* (older = further
+   away, via `specAt(f, age)`), because only a narrow band of the frame changes at a time.
+5. **The music's structure must be visible.**
+   - `u_energy` (slow): how busy and bright the scene is. Calm and loud passages must look different.
+   - `u_build` (0 to 1 before a drop): tension. Pull in, tighten, dim, hold your breath.
+   - `u_impact` (one-shot at the drop): release. A burst, a shockwave, a flare.
+   - `u_drop` (1 during the drop): a visibly bigger mode, not just "brighter".
+6. **Depth.** At least three layers: far background (haze, stars), subject, near foreground
+   (dust, flares). Fog distant things toward `C_BG`.
+7. **`u_seed` changes structure**, not only phase: counts, symmetry, style A or B. Two songs on
+   the same scene and palette should still look like siblings, not twins.
+8. **Composition is guaranteed, not found.** Subject centred or on the lower third, for the
+   whole song and for every seed. A camera that wanders through a noise field will sooner or
+   later look at nothing (`qa` column `dark%`) or sit inside a wall of fog. Build the subject
+   around the camera path instead (`nebula`: a corridor kept clear, gas that never thins to
+   nothing). Keep the bottom-left corner (x < 35 %, y < 18 %) calm: the title sits there for
+   the first seconds.
+9. **Smooth beats sharp.** Thin 1 px detail and fine noise do not survive YouTube. Prefer bold
+   shapes, soft gradients, glow. Edges: `smoothstep` over `px = 2.0 / u_res.y`.
+
+## 3. Technical rules
+
+- GLSL 330 core, AMD drivers are strict: no implicit vector truncation, declare before use,
+  every code path returns.
+- No NaN: guard `normalize(0)`, `log(0)`, `pow(negative, x)`, division by zero, `atan(0, 0)`.
+- Raymarchers: dither the start with `ign(gl_FragCoord.xy)`, use `tnoise`/`fbm3` (texture)
+  inside loops, not the hash noise.
+- Feedback scenes: state = what you return. Scale every decay and injection by `u_dt`.
+  Sample `u_prev` with `uv`.
+- Budget: at most 60 ms per frame at 2560x1440 with 4 sub-samples, ring and cover included
+  (`preview bench`). On the RX 9070 XT with the GPU to itself (round 2): most scenes 8 to 16 ms,
+  ocean 22, aurora and clouds 30, blob 38, nebula 47.
+
+## 4. Workflow
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe -m stviz.preview sheet --scenes myscene --tag wip_     # calm / groove / drop
+.\.venv\Scripts\python.exe -m stviz.preview still myscene --at 53.2 --palette ember --seed 0.8
+.\.venv\Scripts\python.exe -m stviz.preview bench --scenes myscene
+.\.venv\Scripts\python.exe -m stviz.preview clip myscene --start 40 --dur 20       # watch it move
+.\.venv\Scripts\python.exe -m stviz.preview strip myscene --step 12 --seed 0.8     # 16 moments across the song
+.\.venv\Scripts\python.exe -m stviz.preview strip myscene --at 63.2 --step 0.033   # consecutive frames
+.\.venv\Scripts\python.exe -m stviz.preview matrix myscene                         # all 16 named palettes
+.\.venv\Scripts\python.exe -m stviz.preview qa --scenes myscene --where 3          # the numbers, and when it flashes
+```
+
+A scene is done when:
+
+- it compiles, and `review` (calm, groove, drop, other songs) and `covers` look clearly different and good;
+- `strip --step 12` shows a good frame at every one of the 16 moments, on three seeds;
+- `matrix` shows no palette it cannot carry;
+- `qa` gives `dark%` 0, `fog%` under 2, `flash` 3 or less with `over%` 0, `jump` under 15 and
+  `drop/x` above 1.2. It measures with the hardest song by default; `--song "Sea of Glass"`
+  is the gentlest, worth a second run for `dark%` and `drop/x`;
+- it is inside the budget.
+
+Stills lie about motion. The three defects that reached review in finished-looking scenes
+(a nebula that was empty a fifth of the time, a tunnel that strobed for a quarter of the song,
+clouds that went white for single frames) were invisible on the contact sheet and obvious in
+`strip` and `qa`. When `qa --where 3` names a moment, look at it:
+`strip <id> --song "Break The Sky" --at <t> --step 0.033 --fps 30`.
+
+## 5. Catalog (18)
+
+The 18 world scenes, what each shows, its disc, rings and moods: `docs/ART_DIRECTION.md`
+section 5 (and the mood map in section 6). That file is the brief they were written against.
+The scenes as they were before this round are in `previews/old/scenes_before_round2`; the
+retired ones stay in `shaders/scenes/` as `_*.glsl` and are never picked.

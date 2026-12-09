@@ -1,0 +1,45 @@
+[package]
+name = "waveform"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "WaveForm: the desktop app that drives the StaticTrapeze visualizer engine."
+build = "build.rs"
+
+# WaveForm.exe; build.ps1 copies it to the project root, beside the engine.
+[[bin]]
+name = "WaveForm"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "glow", "persistence"] }
+egui_extras = { version = "0.38", default-features = false, features = ["image", "file"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dependencies.windows-sys]
+version = "0.101"
+features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Registry",
+    "Win32_Media_Audio",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

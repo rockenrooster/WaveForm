@@ -1,0 +1,32 @@
+#version 330 core
+// Bloom downsample (13-tap, the Call of Duty: Advanced Warfare filter). First pass reads the
+// scene (A/B mixed, so a scene transition blooms correctly) and applies a soft threshold.
+uniform sampler2D u_a, u_b, u_r;   // u_r: ring layer, premultiplied (black in every pass but the first)
+uniform float u_mix;
+uniform vec2  u_vis_use;     // per scene: 1 = its alpha is disc visibility, 0 = ignore it (feedback state, later passes)
+uniform vec2  u_texel;       // 1 / source size
+uniform vec2  u_inv_dst;     // 1 / destination size
+uniform float u_threshold;   // < 0 : no threshold (every pass but the first)
+out vec4 o;
+
+vec3 S(vec2 uv){
+    vec4 A = texture(u_a, uv), B = texture(u_b, uv);
+    float vis = clamp(mix(mix(1.0, A.a, u_vis_use.x), mix(1.0, B.a, u_vis_use.y), u_mix), 0.0, 1.0);
+    vec4 r = texture(u_r, uv) * vis;                  // the world may stand in front of the disc and ring
+    return mix(A.rgb, B.rgb, u_mix) * (1.0 - r.a) + r.rgb;
+}
+
+void main(){
+    vec2 uv = gl_FragCoord.xy * u_inv_dst, t = u_texel;
+    vec3 a = S(uv + t * vec2(-2, 2)), b = S(uv + t * vec2(0, 2)), c = S(uv + t * vec2(2, 2));
+    vec3 d = S(uv + t * vec2(-2, 0)), e = S(uv), f = S(uv + t * vec2(2, 0));
+    vec3 g = S(uv + t * vec2(-2, -2)), h = S(uv + t * vec2(0, -2)), i = S(uv + t * vec2(2, -2));
+    vec3 j = S(uv + t * vec2(-1, 1)), k = S(uv + t * vec2(1, 1)), l = S(uv + t * vec2(-1, -1)), m = S(uv + t * vec2(1, -1));
+    vec3 col = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+    if (u_threshold >= 0.0){
+        float br = max(col.r, max(col.g, col.b)), knee = 0.5 * u_threshold + 1e-4;
+        float soft = clamp(br - u_threshold + knee, 0.0, 2.0 * knee);
+        col *= max(soft * soft / (4.0 * knee), br - u_threshold) / max(br, 1e-4);
+    }
+    o = vec4(col, 1.0);
+}

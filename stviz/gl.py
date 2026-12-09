@@ -1,0 +1,503 @@
+"""GPU core: scene shader(s) -> bloom -> composite -> RGB bytes ready for ffmpeg.
+
+All of the look lives in shaders/. This file only moves data: uniforms and textures in,
+pixels out. The whole per-frame API is Engine.frame().
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import moderngl
+import numpy as np
+
+from .analyze import HIST, N_BANDS, SCALARS, WAVE_N, Features
+
+ROOT = Path(__file__).resolve().parent.parent
+SH = ROOT / "shaders"
+
+# Per-scene post settings (scenes.json "post" overrides any of these).
+POST = dict(bloom=0.9, threshold=0.7, exposure=1.0, vignette=0.35, ca=1.0, grain=1.0, sat=1.0, contrast=1.0)
+
+# House style: reactions every scene gets for free, so even a quiet scene lands the big moments.
+# Everything a kick does is scaled by how big the moment is (hit_gain: "big"): the owner found the
+# old flat reactions "too much in quiet parts and quiet songs and not enough in big drops".
+HOUSE = dict(
+    punch=0.0124,       # zoom-in on a kick at full size (inside a drop of an intense song), fraction of the frame. Was 0.019: "camera shake/zoom for normal kicks is still a little much, reduce 35%"
+    punch_impact=0.045, # ... and on a drop impact
+    flash=1.0,          # white flash on drop impact (hides the scene cut)
+    ca=0.0015,          # resting chromatic aberration at the corners, uv units
+    ca_kick=0.006,
+    ca_impact=0.02,
+    bloom_kick=0.14,    # bloom pump at full size. Not more: on a bright scene it lifts the whole frame on every kick (preview qa, "flash")
+    bloom_impact=0.8,
+    build_dim=0.12,     # exposure dip while a drop builds
+    build_vignette=0.25,
+    build_desat=0.15,
+    grain=0.018,
+    cover_haze=0.3,     # share of the frame's bloom screened over the album cover, so a hot ring glows onto it
+)
+
+# How much of a kick's light a world shows: its u_kick, the bloom pump and the colour fringe on a kick are all times
+# this. 0.75 since the owner asked for "less intense normal kick brightness changes, maybe 25% less" in the channel
+# look and then "apply same 25% reduction as we did to default to rest of them". A world that is tuned by hand says
+# its own in meta "kick_light" (emblem: 1, its numbers already hold the reduction). The drop's ring is not a kick:
+# it comes from u_hits and is untouched.
+KICK_LIGHT = 0.75
+
+_VERT = """#version 330 core
+void main(){ vec2 v = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(v * 2.0 - 1.0, 0.0, 1.0); }"""
+
+_FOOT = """
+out vec4 o_color;
+void main(){
+    vec2 fc = gl_FragCoord.xy + u_jitter;
+    vec4 c = scene((fc - 0.5 * u_res) / (0.5 * u_res.y), fc / u_res);
+    if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0);   // one NaN pixel is a black square after bloom
+    o_color = clamp(c, 0.0, 64.0) * u_weight;            // cap fireflies
+}"""
+
+
+def scene_meta(scene_id: str) -> dict:
+    """A scene's metadata is the JSON inside its leading /* meta {...} */ comment, so adding a
+    scene means adding one file: there is no registry to keep in sync."""
+    src = (SH / "scenes" / f"{scene_id}.glsl").read_text(encoding="utf-8")
+    m = re.search(r"/\*\s*meta\s*(.*?)\*/", src, re.S)
+    return {"id": scene_id, **(json.loads(m.group(1)) if m else {})}
+
+
+def manifest() -> dict:
+    """{id: meta} for every pickable scene: shaders/scenes/*.glsl minus files starting with "_"."""
+    return {p.stem: scene_meta(p.stem) for p in sorted((SH / "scenes").glob("*.glsl")) if not p.stem.startswith("_")}
+
+
+# The disc system (docs/ART_DIRECTION.md section 3). A world's meta may set "disc", "rings" and
+# "ring_fx"; these are the defaults: a big centred disc that accepts every ring style.
+DISC = (0.0, 0.0, 0.36)                                   # centre x, y and resting radius, p units
+RINGS = ("bars", "wave", "dots", "scope", "spikes")       # ring styles, without the circle_ prefix
+RING_FX = dict(shade=0.6, rays=1.0, dust=1.0, shock=1.0, rim=1.0, reach=1.0, pulse=1.0)
+
+
+def disc_spec(meta: dict) -> tuple[tuple, list, dict]:
+    """(disc, rings, fx) of a world's meta with the defaults filled in. Raises ValueError on a
+    malformed value, an unknown ring style or an unknown ring_fx key, naming the scene."""
+    sid = meta.get("id", "?")
+    disc = tuple(float(v) for v in meta.get("disc", DISC))
+    if len(disc) != 3 or disc[2] <= 0:
+        raise ValueError(f"{sid}: meta 'disc' must be [x, y, radius] with radius > 0, not {meta.get('disc')}")
+    rings = list(meta.get("rings", RINGS))
+    missing = [r for r in rings if not (SH / "scenes" / f"circle_{r}.glsl").is_file()]
+    if not rings or missing:
+        raise ValueError(f"{sid}: meta 'rings' names ring styles that do not exist: {missing or 'empty list'}")
+    extra = set(meta.get("ring_fx", {})) - set(RING_FX)
+    if extra:
+        raise ValueError(f"{sid}: unknown ring_fx keys {sorted(extra)}; known: {', '.join(RING_FX)}")
+    return disc, rings, {**RING_FX, **{k: float(v) for k, v in meta.get("ring_fx", {}).items()}}
+
+
+def hit_gain(energy: float, drop: float) -> float:
+    """How big the moment is, 0..1: what every kick reaction is multiplied by. Almost nothing in a
+    quiet passage, a quarter in a loud groove, everything inside a drop. The only copy of this
+    ramp; Engine.frame multiplies it by the song's own size (Engine.song) and the shaders get the
+    product as u_big."""
+    t = min(max((energy - 0.35) / 0.55, 0.0), 1.0)
+    return 0.04 + 0.22 * t * t * (3.0 - 2.0 * t) + 0.74 * drop
+
+
+def song_gain(mood) -> float:
+    """A whole song's size, 0.35..1, from its place on the catalogue's energy scale (mood.place):
+    a calm song's drop is not an intense song's drop. 1 when the mood is not known."""
+    return 1.0 if not mood else 0.35 + 0.65 * float(mood[0])
+
+
+def song_soft(mood) -> float:
+    """How smooth a song's hits are drawn, 0..1, from its place on the catalogue's energy scale: a
+    calm song's beats are slow broad swells of light, an intense song's are crisp rings. 0 when the
+    mood is not known. (The owner: "songs without any kick drums or punchy bass can have smoother
+    rings to reflect the smoother bass and beats", "visuals should match mood/energy".)"""
+    if not mood:
+        return 0.0
+    t = min(max((float(mood[0]) - 0.12) / 0.43, 0.0), 1.0)
+    return 1.0 - t * t * (3.0 - 2.0 * t)
+
+
+HITS = 8                                                  # rings the shaders can be handed each frame (u_hits)
+
+
+def ring_drops(f: Features) -> list:
+    """The starts (seconds) of the drops that get a ring: the song's main drops (Features.rings). Which
+    drops are main is decided where the drops are found (analyze._drops_from: a drop after at least
+    8 s of other music, or after its own pre-drop), or by the owner's list (config.toml [drops]).
+    A soft drop, the same drop back after a short break, a pre-drop, a step up inside a drop, has
+    its flash and no ring. The 38 songs have 0 to 3 main drops each."""
+    return list(f.rings)
+
+
+def _smooth(t):
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: float = 0.0) -> np.ndarray:
+    """[m, 5] float32, one row per drum hit of the song (Features.hits): frame, amp, ring, soft, size.
+
+    amp  : what the hit is worth as a kick, 0..1. Every hard hit (strength 0.9 and over) is 1: a
+           reaction that follows the raw strength made equal hits unequal ("not all kicks are
+           weighted equal"). Ordinary ones are a half to two thirds, the weakest nothing.
+    ring : how bright its ring is, and for all hits but one per drop that is 0. A song has one big
+           ring per drop (ring_drops), on the kick the drop starts on (analyze._drop_starts pins the
+           drop to it, to the frame), as bright as the song is big. Every other hit is brightness only: u_kick's
+           work (the glow round the disc, the bloom, each world's own flares). The owner got there
+           in four steps: rings on every kick were "too much" outside drops; faint ones were still
+           "distracting"; bright ones on every hard hit of a drop were too many; "we should only
+           have one big kick ring per drop ... and make sure it plays on an actual kick on the
+           drop, sometimes it plays on a sound before the actual drop".
+    soft : how smooth the hit is drawn, 0 crisp .. 1 a slow broad swell: a hit without punch is
+           soft, and so is every hit of a calm song (song_soft). The hit that carries a drop's ring is
+           at least as soft as ring_soft asks (a world's meta "ring_soft": its ring slow and broad, its
+           kicks as crisp as the song's. Eclipse, skyline: "softer and slower, similar to the clouds one").
+    size : 1.8 for the drop's ring (it goes that much further than x = 1), else 1."""
+    H = getattr(f, "hits", None)
+    H = np.zeros((0, 4), np.float32) if H is None else np.asarray(H, np.float32)
+    if H.shape[1] < 4:
+        H = np.concatenate([H, np.ones((len(H), 4 - H.shape[1]), np.float32)], axis=1)
+    opens = np.zeros(len(H), bool)
+    for a in ring_drops(f):
+        fa = round(a * f.fps)
+        near = np.flatnonzero(np.abs(H[:, 0] - fa) <= 0.05 * f.fps) if len(H) else []
+        if len(near):
+            opens[near[np.argmax(H[near, 1])]] = True
+        else:                                                # a drop without a hit at its start still gets its ring
+            k = int(np.searchsorted(H[:, 0], fa)) if len(H) else 0
+            H = np.insert(H, k, (fa, 1.0, 1.0, 1.0), axis=0)
+            opens = np.insert(opens, k, True)
+    if not len(H):
+        return np.zeros((0, 5), np.float32)
+    fr, s, punch = H[:, 0], np.where(opens, np.maximum(H[:, 1], 1.0), H[:, 1]), H[:, 2]
+    amp = _smooth((s - 0.40) / 0.50)
+    ring = np.where(opens, 1.25 * (0.45 + 0.55 * song), 0.0)
+    sm = 1.0 - punch * (1.0 - 0.8 * soft)
+    sm = np.where(opens, np.maximum(sm, 1.0 - punch * (1.0 - 0.8 * max(soft, ring_soft))), sm)
+    return np.stack([fr, amp, ring, sm, np.where(opens, 1.8, 1.0)], axis=1).astype(np.float32)
+
+
+def hits_at(tab: np.ndarray, i: int, fps: int) -> tuple[float, np.ndarray]:
+    """What the drum hits amount to at frame i: the kick impulse (u_kick) and the rows of u_hits
+    ([HITS, 4]: seconds since the hit, its ring's brightness, how soft, its size; newest first).
+    A crisp hit's impulse jumps to its amp and decays in 0.18 s; a soft one swells over a tenth of
+    a second and takes twice as long to go."""
+    rows = np.zeros((HITS, 4), np.float32)
+    rows[:, 0] = 99.0
+    k1 = int(np.searchsorted(tab[:, 0], i, side="right")) if len(tab) else 0
+    kick, n = 0.0, 0
+    for fr, amp, ring, sm, size in tab[max(0, k1 - 40):k1][::-1]:
+        age = (i - fr) / fps
+        if age > 2.2:
+            break
+        ta, tau = 0.09 * sm, 0.18 + 0.20 * sm
+        rise = 1.0 if age >= ta else float(_smooth((age + 1.0 / fps) / (ta + 1.0 / fps)))
+        kick = max(kick, float(amp) * rise * float(np.exp(-max(age - ta, 0.0) / tau)))
+        if ring > 0.003 and n < HITS and age < 1.25 * size:
+            rows[n] = (age, ring, sm, size)
+            n += 1
+    return kick, rows
+
+
+def disc_radius(r0: float, pulse: float, u: dict) -> float:
+    """The disc's radius this frame: it swells with the bass and the kick, as much as the moment
+    is big (u["big"], hit_gain; 1 when absent). The only copy of this formula; the shaders get its
+    result as u_disc.z."""
+    return r0 * (1.0 + pulse * (0.045 * u["bass"] + 0.035 * u["kick"]) * (0.25 + 0.75 * u.get("big", 1.0)))
+
+
+def cover_px(h: int, *scenes) -> int:
+    """Diameter in pixels to build the cover sprite at (cover.sprite) for a frame `h` pixels high:
+    the largest resting disc of the given worlds, plus room for the pulse."""
+    r = max([s.disc[2] for s in scenes if s is not None] or [DISC[2]])
+    return max(8, int(np.ceil(r * h * 1.06)))
+
+
+def hex_to_linear(colors: list[str]) -> np.ndarray:
+    """["#rrggbb", ...] -> [n, 3] float32 linear rgb, the form Engine.frame takes."""
+    return (np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in colors], np.float32) / 255.0) ** 2.2
+
+
+def palettes() -> dict:
+    """palettes.json as {name: [5, 3] float32 linear rgb}."""
+    raw = json.loads((ROOT / "palettes.json").read_text(encoding="utf-8"))
+    return {k: hex_to_linear(v) for k, v in raw.items()}
+
+
+def _halton(i: int, b: int) -> float:
+    f, r = 1.0, 0.0
+    while i:
+        f /= b
+        r += f * (i % b)
+        i //= b
+    return r
+
+
+def _set(prog, **kw):
+    """Set uniforms, silently skipping ones the GLSL compiler optimised away."""
+    for k, v in kw.items():
+        m = prog.get(k, None)
+        if m is not None:
+            m.value = v
+
+
+class Scene:
+    def __init__(self, eng: "Engine", meta: dict):
+        self.id, self.meta = meta["id"], meta
+        self.feedback = bool(meta.get("feedback"))
+        self.post = {**POST, **meta.get("post", {})}
+        self.kick_light = float(meta.get("kick_light", KICK_LIGHT))
+        self.disc, self.rings, self.fx = disc_spec(meta)
+        src = (SH / "scenes" / f"{self.id}.glsl").read_text(encoding="utf-8")
+        try:
+            self.prog = eng.ctx.program(vertex_shader=_VERT,
+                                        fragment_shader="#version 330 core\n" + eng.common + "\n#line 1\n" + src + _FOOT)
+        except moderngl.Error as e:
+            raise RuntimeError(f"scene '{self.id}' failed to compile (line numbers are for {self.id}.glsl):\n{e}") from None
+        _set(self.prog, u_spec=0, u_wave=1, u_prev=2, u_art=3, u_noise=4, u_ring=5)
+        self.vao = eng.ctx.vertex_array(self.prog, [])
+        self.tex = [eng._target(eng.w, eng.h) for _ in range(2 if self.feedback else 1)]
+        self.fbo = [eng.ctx.framebuffer(t) for t in self.tex]
+        self.cur = 0
+
+    def reset(self):
+        """Clear feedback history (call when a feedback scene comes back on screen)."""
+        for f in self.fbo:
+            f.clear()
+
+
+class Engine:
+    def __init__(self, width: int, height: int, samples: int = 4, shutter: float = 0.5):
+        """samples: jittered sub-frames averaged per output frame (anti-aliasing + motion blur).
+        shutter: fraction of the frame interval the sub-frames are spread over (0.5 = 180 degrees)."""
+        self.w, self.h, self.samples, self.shutter = width, height, samples, shutter
+        c = self.ctx = moderngl.create_standalone_context(require=330)
+        self.common = (SH / "lib" / "common.glsl").read_text(encoding="utf-8")
+
+        self.spec = c.texture((N_BANDS, HIST), 1, dtype="f1")
+        self.wave = c.texture((WAVE_N, 1), 2, dtype="f4")
+        self.spec.repeat_x = self.spec.repeat_y = self.wave.repeat_x = self.wave.repeat_y = False
+        self.spec.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)   # mipmapped for specSoft(); spec() and specAt() read level 0
+        rng = np.random.default_rng(7)
+        self.noise = c.texture3d((64, 64, 64), 4, rng.integers(0, 256, 64 ** 3 * 4, dtype=np.uint8).tobytes())
+        self.black = c.texture((1, 1), 4, bytes(4))
+        self.art, self.has_art, self.overlay, self.cover = self.black, 0.0, self.black, self.black
+
+        self.mips = []                                    # bloom pyramid, half res downwards
+        mw, mh = width // 2, height // 2
+        while mh >= 16 and len(self.mips) < 7:
+            t = self._target(mw, mh)
+            self.mips.append((t, c.framebuffer(t)))
+            mw, mh = mw // 2, mh // 2
+        self.out = c.framebuffer(c.texture((width, height), 4))
+
+        def post(name):
+            p = c.program(vertex_shader=_VERT, fragment_shader=(SH / "post" / name).read_text(encoding="utf-8"))
+            return p, c.vertex_array(p, [])
+        self.p_down, self.v_down = post("down.glsl")
+        self.p_up, self.v_up = post("up.glsl")
+        self.p_comp, self.v_comp = post("composite.glsl")
+        _set(self.p_down, u_a=0, u_b=1, u_r=2)
+        _set(self.p_comp, u_a=0, u_b=1, u_bloom=2, u_overlay=3, u_cover=4, u_r=5)
+        self.cover_k = 1.0
+        self.song = 1.0                                   # the song's size (song_gain): scales every kick reaction
+        self.soft = 0.0                                   # how smooth its hits are drawn (song_soft)
+        self.hit_soft = 0.0                               # the world's own floor on that, for its hits only (meta "hit_soft")
+        self.ring_soft = 0.0                              # and for the drop's ring alone (meta "ring_soft")
+        self.react = {}                                   # config.toml [react]: camera, kick_light, flash multipliers (1 when absent)
+        self._kl = KICK_LIGHT                             # this frame's kick light: the world's, times [react] kick_light
+        self._hitc = None                                 # (features, song, soft, hit_table) of the song being rendered
+        self._disc = dict(u_disc=(*DISC[:2], DISC[2]), u_disc0=DISC[2], u_fx=(0.6, 1.0, 1.0, 1.0), u_fx2=(1.0, 1.0, 0.0))
+
+    def _target(self, w, h):
+        t = self.ctx.texture((w, h), 4, dtype="f2")
+        t.repeat_x = t.repeat_y = False
+        return t
+
+    def close(self) -> None:
+        """Free the GL context and everything in it. Call once per Engine (one per song)."""
+        self.ctx.release()
+
+    # ------------------------------------------------------------------------------ inputs
+    def load(self, scene_id: str) -> Scene:
+        return Scene(self, scene_meta(scene_id))      # hidden "_" scenes load too, they are just never picked
+
+    def set_art(self, img) -> None:
+        """PIL image behind u_art: the cover's centre square (cover.square), so a world can reflect
+        the disc with disc_art(). Any image works; disc_art stretches it to a square."""
+        img = img.convert("RGBA")
+        t = self.ctx.texture(img.size, 4, img.tobytes())
+        t.build_mipmaps()
+        t.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        t.repeat_x = t.repeat_y = False
+        if self.art is not self.black:
+            self.art.release()
+        self.art, self.has_art = t, 1.0
+
+    def _frame_texture(self, img):
+        assert img.size == (self.w, self.h), "overlay must match the frame size"
+        t = self.ctx.texture(img.size, 4, img.convert("RGBA").tobytes())
+        t.repeat_x = t.repeat_y = False
+        return t
+
+    def set_overlay(self, img) -> None:
+        """Title card. PIL RGBA image, frame sized, PREMULTIPLIED alpha, sRGB. Drawn after tone mapping,
+        at the opacity frame(overlay=...) gives. The one before it is freed: it may be set every frame."""
+        if self.overlay is not self.black:
+            self.overlay.release()
+        self.overlay = self._frame_texture(img)
+
+    def set_cover(self, sprite) -> None:
+        """The album cover as cover.sprite() makes it: square, premultiplied RGBA, the disc filling it
+        but for one transparent pixel all round. Drawn after the grade at u_disc (it follows the pulse
+        and the kick zoom), times the world's visibility, under the title. Build it at
+        cover_px(height, world) pixels; it is mipmapped, so any size works. None: no cover."""
+        if self.cover is not self.black:
+            self.cover.release()
+        if sprite is None:
+            self.cover, self.cover_k = self.black, 1.0
+            return
+        img = sprite.convert("RGBA")
+        assert img.width == img.height, "the cover sprite must be square"
+        t = self.ctx.texture(img.size, 4, img.tobytes())
+        t.build_mipmaps()
+        t.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        t.repeat_x = t.repeat_y = False
+        self.cover, self.cover_k = t, (img.width - 2) / img.width
+
+    # ------------------------------------------------------------------------------- frame
+    def frame(self, f: Features, i: int, a: Scene, b: Scene | None = None, mix: float = 0.0, *,
+              pal: np.ndarray, seed: float, fade: float = 1.0, overlay: float = 0.0,
+              circle: Scene | None = None) -> bytes:
+        """Render video frame i. Returns width*height*3 bytes, RGB, top row first.
+
+        a / b / mix : main scene, optional drop scene, and how much of b is on screen (0..1).
+                      A scene that is fully off screen is not rendered, except feedback scenes:
+                      those keep simulating so they are already alive when they cut in.
+        pal         : [5, 3] linear rgb from palettes().   seed: 0..1, constant for the render.
+        fade        : global fade to black (intro / outro). overlay: title overlay opacity.
+        circle      : the ring layer, a circle_*.glsl scene drawn over a / b (light added, background
+                      hidden by alpha), both times the world's alpha ("disc visibility").
+        The disc (u_disc, u_fx) is the main scene's, lerped toward the drop scene's by mix.
+        """
+        self.spec.write(f.spec_slab(i).tobytes())
+        self.spec.build_mipmaps()
+        self.wave.write(f.wave(i).tobytes())
+        u = self.scalars(f, i)
+        u.update(time=i / f.fps, dt=1.0 / f.fps, dur=f.duration, seed=seed,
+                 dflow=float(f.s["flow"][min(i + 1, f.n - 1)] - f.s["flow"][i]))
+        mix = float(mix) if b is not None else 0.0
+        self._kl = ((1.0 - mix) * a.kick_light + mix * (b or a).kick_light) * float(self.react.get("kick_light", 1.0))
+        self._disc = self._disc_uniforms(a, b or a, mix, u)
+        tr = self._draw(circle, u, pal) if circle is not None else None           # first: a world may mirror it (u_ring)
+        ta = self._draw(a, u, pal, tr) if mix < 0.999 or a.feedback else None
+        tb = self._draw(b, u, pal, tr) if b is not None and (mix > 0.001 or b.feedback) else None
+        P = {k: (1 - mix) * a.post[k] + mix * (b or a).post[k] for k in POST}
+        # feedback scenes keep simulation state in alpha: for them visibility is 1
+        sa, sb = (a, b or a) if ta is not None else (b, b)
+        vis_use = (0.0 if sa.feedback else 1.0, 0.0 if sb.feedback else 1.0)
+        return self._finish(ta or tb, tb or ta, mix, P, u, fade, overlay, i, tr, vis_use)
+
+    def scalars(self, f: Features, i: int) -> dict:
+        """Frame i's values as the engine hands them to the shaders: the analysis' scalars, with the
+        kick impulse rebuilt from the drum hits (hits_at: kick and snare, every hard hit equal, soft
+        in a calm song), how big the moment is ("big") and the hits themselves ("hits", "soft")."""
+        u = f.scalars(i)
+        c = self._hitc
+        hs = max(self.soft, self.hit_soft)                  # a world may draw every hit softer than the song asks (its rings slower, broader)
+        if c is None or c[0] is not f or c[1:3] != (self.song, (hs, self.ring_soft)):
+            c = self._hitc = (f, self.song, (hs, self.ring_soft), hit_table(f, self.song, hs, self.ring_soft))
+        if getattr(f, "hits", None) is not None:
+            u["kick"], u["hits"] = hits_at(c[3], i, f.fps)
+        else:                                               # an analysis from before the hits existed
+            u["hits"] = hits_at(c[3], i, f.fps)[1]
+        u["big"] = self.song * hit_gain(u["energy"], u["drop"])
+        u["soft"] = self.soft
+        return u
+
+    @staticmethod
+    def _disc_uniforms(a: Scene, b: Scene, mix: float, u: dict) -> dict:
+        lerp = lambda x, y: (1.0 - mix) * x + mix * y
+        x, y, r0 = (lerp(p, q) for p, q in zip(a.disc, b.disc))
+        fx = {k: lerp(a.fx[k], b.fx[k]) for k in RING_FX}
+        return dict(u_disc=(x, y, disc_radius(r0, fx["pulse"], u)), u_disc0=r0,
+                    u_fx=(fx["shade"], fx["rays"], fx["dust"], fx["shock"]), u_fx2=(fx["rim"], fx["reach"], 0.0))
+
+    def _draw(self, sc: Scene, u: dict, pal: np.ndarray, ring=None):
+        """Render one scene into its own texture. ring: this frame's ring layer, for a world that shows it a
+        second time (a reflection on water: common.glsl ring_light); the ring layer itself gets none."""
+        c, p = self.ctx, sc.prog
+        n = 1 if sc.feedback else self.samples      # feedback scenes are already temporally smooth
+        dst, out = sc.fbo[sc.cur], sc.tex[sc.cur]
+        prev = sc.tex[sc.cur - 1] if sc.feedback else self.black
+        sc.cur = (sc.cur + 1) % len(sc.tex)
+        dst.use()
+        dst.clear()
+        for unit, t in enumerate((self.spec, self.wave, prev, self.art, self.noise, ring if ring is not None else self.black)):
+            t.use(unit)
+        _set(p, u_res=(self.w, self.h), u_dt=u["dt"], u_dur=u["dur"], u_seed=u["seed"], u_has_art=self.has_art, u_big=u["big"],
+             **self._disc, **{"u_" + k: u[k] for k in SCALARS if k != "flow"})
+        m = p.get("u_pal", None)
+        if m is not None:
+            m.write(np.ascontiguousarray(pal[:m.array_length], np.float32).tobytes())   # the compiler may trim unused stops
+        m = p.get("u_hits", None)
+        if m is not None:
+            m.write(np.ascontiguousarray(u["hits"][:m.array_length], np.float32).tobytes())
+        _set(p, u_soft=u["soft"], u_kick=u["kick"] * self._kl)   # a kick's light, as much as this world shows of it
+        c.enable(moderngl.BLEND)
+        c.blend_func = moderngl.ONE, moderngl.ONE
+        for s in range(n):                          # jittered in space AND time, averaged by additive blending
+            off = ((s + 0.5) / n - 0.5) * self.shutter
+            jit = (_halton(s + 1, 2) - 0.5, _halton(s + 1, 3) - 0.5) if n > 1 else (0.0, 0.0)
+            _set(p, u_time=u["time"] + off * u["dt"], u_flow=u["flow"] + off * u["dflow"], u_jitter=jit, u_weight=1.0 / n)
+            sc.vao.render(moderngl.TRIANGLES, vertices=3)
+        c.disable(moderngl.BLEND)
+        return out
+
+    def _finish(self, ta, tb, mix, P, u, fade, overlay, i, tr=None, vis_use=(1.0, 1.0)) -> bytes:
+        c, H = self.ctx, HOUSE
+        kick, imp, big, build = u["kick"], u["impact"], u["big"], u["build"]
+        kl, cam, fl = self._kl, float(self.react.get("camera", 1.0)), float(self.react.get("flash", 1.0))
+
+        sa, sb, m = ta, tb, mix                      # bloom: walk down the pyramid ...
+        for k, (t, fbo) in enumerate(self.mips):
+            fbo.use()
+            sa.use(0)
+            sb.use(1)
+            (tr if tr is not None and k == 0 else self.black).use(2)    # circle layer joins in the first pass
+            _set(self.p_down, u_mix=m, u_texel=(1 / sa.width, 1 / sa.height), u_inv_dst=(1 / t.width, 1 / t.height),
+                 u_threshold=P["threshold"] if k == 0 else -1.0, u_vis_use=vis_use if k == 0 else (0.0, 0.0))
+            self.v_down.render(moderngl.TRIANGLES, vertices=3)
+            sa = sb = t
+            m = 0.0
+        c.enable(moderngl.BLEND)                     # ... and lerp each level back into the one above
+        c.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        for k in range(len(self.mips) - 2, -1, -1):
+            (t, fbo), s = self.mips[k], self.mips[k + 1][0]
+            fbo.use()
+            s.use(0)
+            _set(self.p_up, u_texel=(1 / s.width, 1 / s.height), u_inv_dst=(1 / t.width, 1 / t.height), u_r=0.65)
+            self.v_up.render(moderngl.TRIANGLES, vertices=3)
+        c.disable(moderngl.BLEND)
+
+        self.out.use()
+        for unit, t in enumerate((ta, tb, self.mips[0][0], self.overlay, self.cover, tr if tr is not None else self.black)):
+            t.use(unit)
+        _set(self.p_comp, u_res=(self.w, self.h), u_mix=mix, u_frame=float(i), u_fade=fade, u_overlay_a=overlay,
+             u_disc=self._disc["u_disc"], u_cover_k=self.cover_k, u_vis_use=vis_use, u_cover_haze=H["cover_haze"],
+             u_bloom_k=P["bloom"] * (1 + H["bloom_kick"] * kl * kick * (0.2 + 0.8 * big) + H["bloom_impact"] * fl * imp),
+             u_exposure=P["exposure"] * (1 - H["build_dim"] * build),
+             u_vignette=P["vignette"] + H["build_vignette"] * build,
+             u_ca=P["ca"] * (H["ca"] + H["ca_kick"] * kl * kick * big + H["ca_impact"] * fl * imp),
+             u_grain=P["grain"] * H["grain"],
+             u_sat=P["sat"] * (1 - H["build_desat"] * build),
+             u_contrast=P["contrast"],
+             u_flash=H["flash"] * fl * imp ** 6,     # ~5 frames: a flash, not a fog
+             u_punch=cam * (H["punch"] * kick * big + H["punch_impact"] * imp * self.song))
+        self.v_comp.render(moderngl.TRIANGLES, vertices=3)
+        return self.out.read(components=3, alignment=1)

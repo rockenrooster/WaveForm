@@ -1,0 +1,463 @@
+r"""Acceptance tests. Run from the project root:
+
+    .\.venv\Scripts\python.exe tests\acceptance.py
+
+Plain asserts, no framework, no user files: everything runs on a synthetic song.
+Sections 1-2 cover the finished core and pass today. Sections 3-7 cover the modules still to
+be written (PLAN.md section 6); a module that does not exist yet is reported as TODO.
+"""
+import importlib
+import json
+import random
+import subprocess
+import sys
+import tempfile
+import tomllib
+import traceback
+import wave
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from stviz import analyze as A  # noqa: E402
+from stviz import gl  # noqa: E402
+
+
+def cfg() -> dict:
+    """config.toml with a tiny, fast quality preset selected."""
+    c = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+    c["quality"]["test"] = dict(width=320, height=180, fps=30, samples=1)
+    c["video"]["quality"] = "test"
+    return c
+
+
+def _wav(path: Path, pcm: np.ndarray) -> None:
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(A.SR)
+        w.writeframes((np.clip(pcm, -1, 1) * 32767).astype("<i2").tobytes())
+
+
+def _probe(path: Path, stream: str, entries: str) -> dict:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", stream, "-show_entries", f"stream={entries}",
+                        "-of", "json", str(path)], capture_output=True, text=True, check=True)
+    return json.loads(r.stdout)["streams"][0]
+
+
+# ------------------------------------------------------------------------------- 2. scenes
+
+def _vis(eng, sc, f, i, pal):
+    """The world's alpha (disc visibility) for frame i, [h, w] float, bottom row first."""
+    eng.frame(f, i, sc, pal=pal, seed=0.5)
+    return np.frombuffer(sc.tex[sc.cur - 1].read(), np.float16).reshape(eng.h, eng.w, 4)[..., 3].astype(np.float32)
+
+
+def test_scenes():
+    man, pals = gl.manifest(), gl.palettes()
+    mains = [k for k, m in man.items() if "main" in m["roles"]]
+    circles = [k for k, m in man.items() if "circle" in m["roles"]]
+    assert len(mains) >= 12 and len(circles) >= 6 and "circle_none" in circles, \
+        f"expected 12+ scenes and 6 ring styles with none: {mains}, {circles}"
+    f = A.analyze_pcm(A.synth_song(), 30)
+    eng = gl.Engine(320, 180, samples=1)
+    i = 21 * 30                                        # one second into the synthetic drop
+    yy, xx = (np.mgrid[0:180, 0:320] + 0.5 - np.array([90, 160])[:, None, None]) / 90.0     # p units, y up
+    redness = lambda px: float((px[..., 0].astype(int) - px[..., 1:].max(-1)).clip(0).mean())
+    own, bare = [], {}                                 # worlds that carry the cover themselves; their frame without a cover
+    for sid, meta in man.items():
+        for key in ("title", "family", "roles", "energy", "demo_palette"):
+            assert key in meta, f"{sid}: meta lacks '{key}'"
+        assert meta["demo_palette"] in pals, f"{sid}: unknown demo_palette"
+        (x0, y0, r0), rings, fx = gl.disc_spec(meta)      # raises on a bad disc / rings / ring_fx
+        assert abs(x0) < 1.7 and abs(y0) < 0.9 and 0.08 < r0 < 0.6, f"{sid}: disc {meta.get('disc')} is off the frame"
+        sc = eng.load(sid)                             # raises with the GLSL error if it does not compile
+        for j in range(i - 30, i):                     # some history for feedback scenes
+            eng.frame(f, j, sc, pal=pals["static"], seed=0.5)
+        px = np.frombuffer(eng.frame(f, i, sc, pal=pals["static"], seed=0.5), np.uint8)
+        assert px.size == 320 * 180 * 3, sid
+        assert 1.0 < px.mean() < 200.0, f"{sid}: frame is black or blown out (mean {px.mean():.1f})"
+        if {"main", "optin"} & set(meta["roles"]) and not sc.feedback:
+            # alpha is disc visibility: in 0..1 everywhere
+            vis = _vis(eng, sc, f, i, pals["static"])[::-1]
+            assert vis.min() > -0.01 and vis.max() < 1.01, f"{sid}: alpha must be 0..1, is {vis.min():.2f}..{vis.max():.2f}"
+            if meta.get("cover") == "world":
+                # the world carries the cover in its own picture: no disc, no ring, no sprite, anywhere
+                assert vis.max() < 0.01, f"{sid}: a \"cover\": \"world\" scene must return alpha 0 everywhere (max {vis.max():.2f})"
+                assert rings == ["none"], f"{sid}: a \"cover\": \"world\" scene takes no ring, not {rings}"
+                own.append(sid)
+                bare[sid] = redness(px.reshape(180, 320, 3))
+            else:                                      # at least 88 % of the cover shows
+                disc = np.hypot(xx - x0, -yy - y0) < r0
+                assert vis[disc].mean() >= 0.88, f"{sid}: only {100 * vis[disc].mean():.0f} % of the cover is visible"
+
+    from PIL import Image
+    C = importlib.import_module("stviz.cover")
+    red = Image.new("RGB", (64, 64), (255, 0, 0))
+
+    # a world that carries the cover itself really shows it: a pure red cover reddens its frame
+    assert own, "expected at least one scene with \"cover\": \"world\""
+    eng.set_art(C.square(red))
+    for sid in own:
+        sc = eng.load(sid)
+        for j in range(i - 30, i + 1):
+            px = np.frombuffer(eng.frame(f, j, sc, pal=pals["static"], seed=0.5), np.uint8)
+        got = redness(px.reshape(180, 320, 3))
+        assert got > bare[sid] + 1.0, f"{sid}: the cover does not show in the world (redness {bare[sid]:.1f} -> {got:.1f})"
+
+    # the ring layer hides the world inside its disc (where the cover goes) and adds light around it
+    bg, ring = eng.load("eclipse"), eng.load("circle_bars")
+    (x0, y0, r0), _, _ = gl.disc_spec(man["eclipse"])
+    cy, cx = int(90 - y0 * 90), int(160 + x0 * 90)
+    plain = np.frombuffer(eng.frame(f, i, bg, pal=pals["static"], seed=0.5), np.uint8).reshape(180, 320, 3)
+    both = np.frombuffer(eng.frame(f, i, bg, pal=pals["static"], seed=0.5, circle=ring), np.uint8).reshape(180, 320, 3)
+    assert both[cy - 2:cy + 2, cx - 2:cx + 2].max() < 40 and plain.mean() > 1.0, "the disc must be dark until the cover is laid in"
+    assert np.abs(both.astype(int) - plain).mean() > 2.0, "the ring layer changed nothing"
+
+    # the disc contract on _disctest: disc [0.5, 0.2, 0.2], a band (x 0.52..0.62, above y -0.12)
+    # with visibility 0, a mirrored disc_art below. A pure red cover must sit at the disc, follow
+    # the pulse, vanish behind the band and show (mirrored) in the reflection.
+    eng.close()
+    eng = gl.Engine(640, 360, samples=1)
+    t, ring = eng.load("_disctest"), eng.load("circle_bars")
+    eng.set_art(C.square(red))
+    eng.set_cover(C.sprite(red, gl.cover_px(360, t)))
+    px = np.frombuffer(eng.frame(f, i, t, pal=pals["static"], seed=0.5, circle=ring), np.uint8).reshape(360, 640, 3).astype(int)
+    at = lambda x, y: px[int(180 - y * 180), int(320 + x * 180)]          # p units -> pixel (top row first)
+    is_red = lambda c: c[0] > 150 and c[1] < 90 and c[2] < 90
+    assert is_red(at(0.40, 0.20)) and is_red(at(0.45, 0.30)), f"the cover must sit at the disc: {at(0.40, 0.20)}"
+    assert not is_red(at(0.0, 0.0)) and not is_red(at(0.5, 0.48)), "the cover must not spill past its disc"
+    assert not is_red(at(0.57, 0.20)), f"visibility 0 must hide the cover: {at(0.57, 0.20)}"
+    hid = px[int(180 - 0.45 * 180), int(320 + 0.57 * 180)]
+    assert hid.sum() < 380, f"visibility 0 must hide the ring layer: {hid}"     # the band's own blue plus the bloom of the rings beside it is 210 to 300; a ring bar there is over 500
+    assert at(0.40, -0.44)[0] > at(0.40, -0.44)[1] + 20, f"disc_art must reflect the cover: {at(0.40, -0.44)}"
+    u = eng.scalars(f, i)                              # the analysis' scalars as the engine uses them: its kick is built from the drum hits, "big" is how big the moment is (song size 1)
+    R = gl.disc_radius(0.2, 1.0, u)
+    assert R > 0.2 and abs(R - 0.2 * (1 + 0.045 * u["bass"] + 0.035 * u["kick"])) < 1e-9, "one pulse formula"
+    assert abs(eng._disc["u_disc"][2] - R) < 1e-6 and eng._disc["u_disc"][:2] == (0.5, 0.2), eng._disc
+    eng.close()
+
+
+# -------------------------------------------------------------------------------- 3. looks
+
+def test_looks():
+    L = importlib.import_module("stviz.looks")
+    c, man, pals = cfg(), gl.manifest(), gl.palettes()
+    c["look"]["palette_source"] = "random"             # the palette bag; "cover" is checked at the end
+    c["look"]["drop_scene_chance"] = 0.7               # the pairing rules; 0 (no pairs) is checked at the end
+    mains = [k for k, m in man.items() if "main" in m["roles"]]
+
+    state, rng = {}, random.Random(1)
+    looks = [L.choose("Some Song", True, c, state, rng) for _ in range(len(mains))]
+    assert sorted(l.main for l in looks) == sorted(mains), "shuffle bag: every main scene exactly once per cycle"
+    for l in looks:
+        assert l.circle in ["circle_" + r for r in gl.disc_spec(man[l.main])[1]], f"{l.main}: ring {l.circle} not in its rings list"
+    n = min(len(mains), len(pals))
+    assert len({l.palette for l in looks[:n]}) == n, "shuffle bag: no palette repeats within a cycle"
+    assert any(l.drop for l in looks), "no look got a drop scene"
+    for l in looks:
+        assert 0.0 <= l.seed <= 1.0 and l.palette in pals
+        if l.drop:
+            a, b = man[l.main], man[l.drop]
+            assert "drop" in b["roles"] and l.drop != l.main, (l.main, l.drop)
+            assert b["energy"] >= a["energy"] and b["family"] != a["family"], (l.main, l.drop)
+
+    assert all(L.choose("x", False, c, {}, random.Random(i)).drop is None for i in range(20)), "no drops, no drop scene"
+    assert L.choose("Sea of Glass", True, c, {}, random.Random(7)) == L.choose("Sea of Glass", True, c, {}, random.Random(7))
+
+    # title pairing is opt-in: off, a title word changes nothing; on, it decides (word starts only)
+    word, scene = next((w, k) for k in mains for w in man[k].get("affinity", [])
+                       if sum(L._matches(man[j], w) for j in mains) == 1)
+    assert not c["look"]["title_pairing"], "title_pairing must default to false in config.toml"
+    for mood in (None, (0.5, 0.5)):
+        assert all(L.choose(word.title(), True, c, {}, random.Random(i), mood=mood).main
+                   == L.choose("Zzz", True, c, {}, random.Random(i), mood=mood).main for i in range(50)), \
+            f"title pairing is off, yet the word '{word}' changed the pick"
+    cp = cfg()
+    cp["look"]["title_pairing"] = True
+    for mood in (None, (0.5, 0.5), (0.0, 1.0)):
+        assert all(L.choose(word.title() + " Song", True, cp, {}, random.Random(i), mood=mood).main == scene for i in range(20)), \
+            f"title pairing on: '{word}' must get {scene}"
+    assert L.choose("x" + word, True, cp, {}, random.Random(0), mood=(0.5, 0.5)).main == \
+        L.choose("x" + word, True, c, {}, random.Random(0), mood=(0.5, 0.5)).main, "pairing must match at word starts only"
+    st = {"recent": [scene]}                           # ... and only when the scene is free under the recency rule
+    assert L.choose(word.title(), True, cp, st, random.Random(0), mood=(0.5, 0.5)).main != scene, "recency must win"
+
+    # pins: a pinned song always gets its scene, with a ring from that scene's list
+    pinned = cfg()
+    assert pinned["look"]["pin"].get("Aurora Pulse") == "cubes", "config.toml [look.pin] must pin Aurora Pulse to cubes"
+    pinned["look"]["pin"] = {"Pinned Song": mains[-1]}
+    for mood in (None, (0.0, 0.0), (1.0, 1.0)):
+        l = L.choose("Pinned Song", True, pinned, {}, random.Random(3), mood=mood)
+        assert l.main == mains[-1] and l.circle in L.ring_ids(l.main, pinned), (mood, l)
+
+    # [look] circle = false: every song gets the ring style "none"
+    nc = cfg()
+    nc["look"]["circle"] = False
+    assert {L.choose("x", True, nc, {}, random.Random(i), mood=(0.5, 0.5)).circle for i in range(10)} == {"circle_none"}
+
+    # keep-look: scene and seed stay; a retired scene or a ring the world no longer lists is picked again
+    old = L.Look("nebula", None, "cover", 0.1234, "circle_bars", [0.4, 0.4])
+    k = L.keep(old, "x", True, c, {}, random.Random(0), old.mood)
+    assert (k.main, k.seed) == ("nebula", 0.1234) and k.circle in L.ring_ids("nebula", c), k
+    k = L.keep(L.Look("nebula", None, "cover", 0.1, "circle_gone"), "x", True, c, {}, random.Random(0), (0.4, 0.4))
+    assert k.main == "nebula" and k.circle in L.ring_ids("nebula", c), "a ring the world does not list is picked again"
+    k = L.keep(L.Look("_halo", None, "cover", 0.1, "circle_bars"), "x", True, c, {}, random.Random(0), (0.4, 0.4))
+    assert k.main in mains and k.circle in L.ring_ids(k.main, c), "a retired scene is picked again"
+    k = L.keep(old, "Pinned Song", True, pinned, {}, random.Random(0), old.mood)
+    assert k.main == mains[-1], "a pin wins over the saved scene"
+
+    c2 = cfg()
+    c2["look"]["scenes"] = ["halo", "nebula"]
+    for i in range(20):
+        l = L.choose("x", True, c2, {}, random.Random(i))
+        assert l.main in ("halo", "nebula") and l.drop in (None, "halo", "nebula"), "scene whitelist ignored"
+
+    with tempfile.TemporaryDirectory() as d:
+        st = {}
+        L.choose("x", True, c, st, random.Random(3))
+        L.save_state(Path(d) / "state.json", st)
+        assert L.load_state(Path(d) / "state.json") == st
+        assert L.load_state(Path(d) / "missing.json") == {}
+
+    # with a mood: calm songs get calm scenes and calm circle styles, and a batch varies
+    M = importlib.import_module("stviz.mood")
+    assert M.place({k: mu for k, (mu, sd) in M._REF.items()}) == (0.5, 0.5), "the catalogue middle"
+    calm = L.choose("x", True, c, {}, random.Random(0), mood=(0.05, 0.3))
+    loud = L.choose("x", True, c, {}, random.Random(0), mood=(0.95, 0.3))
+    assert man[calm.main]["mood"][0] < 0.4 < man[loud.main]["mood"][0], (calm.main, loud.main)
+    calmest = min(man[r]["energy"] for r in L.ring_ids(calm.main, c))
+    assert man[calm.circle]["energy"] == calmest and calm.mood == [0.05, 0.3], (calm.circle, calm.mood)
+    st = {}
+    picks = [L.choose("x", True, c, st, random.Random(i), mood=(0.5, 0.5)).main for i in range(3)]
+    assert len(set(picks)) == 3, f"recently used scenes must step aside: {picks}"
+
+    c3 = cfg()
+    c3["look"]["palette_source"], c3["look"]["drop_scene_chance"] = "cover", 0.0
+    assert L.choose("x", True, c3, {}, random.Random(0)).palette == "cover", "palette_source cover ignored"
+    assert all(L.choose("x", True, c3, {}, random.Random(i)).drop is None for i in range(20)), "chance 0: no pairs"
+
+
+# ------------------------------------------------------------------------------- 4b. cover
+
+def test_cover():
+    C = importlib.import_module("stviz.cover")
+    from PIL import Image
+    art = Image.new("RGB", (1024, 576), (10, 20, 48))                # navy, with a big green area
+    art.paste((40, 200, 140), (100, 100, 700, 450))
+    square = Image.new("RGB", (1024, 1024))                         # letterboxed like the songs' covers
+    square.paste(art, (0, 224))
+    assert C.crop(square).size == (1024, 576), "letterbox bars must be cut off"
+
+    im = C.sprite(Image.new("RGB", (300, 200), (200, 200, 200)), 100)
+    px = np.asarray(im).astype(int)
+    assert im.mode == "RGBA" and im.size == (102, 102), "diameter + one transparent pixel all round"
+    assert px[51, 51, 3] == 255 and px[51, 1, 3] > 100 and px[51, 0, 3] == 0 and px[1, 1, 3] == 0, "a disc of the given diameter"
+    assert (px[..., :3] <= px[..., 3:] + 1).all(), "alpha must be premultiplied"
+    assert px[51, 4, 0] < px[51, 51, 0] - 30, "darker toward the rim, under glass"
+    assert C.square(art).size == (576, 576), "the centre square"
+
+    def lab(hexes):
+        return C.oklab(gl.hex_to_linear(hexes))
+    pal = lab(C.palette(art))
+    hue = np.degrees(np.arctan2(pal[:, 2], pal[:, 1])) % 360
+    g = lab(["#28c88c"])[0]
+    want = np.degrees(np.arctan2(g[2], g[1])) % 360
+    assert len(pal) == 5 and (np.diff(pal[:, 0]) > 0).all(), "stops must go dark to light"
+    assert abs((hue[2] - want + 180) % 360 - 180) < 20, f"primary should be the cover's green, hue {hue[2]:.0f} vs {want:.0f}"
+    grey = lab(C.palette(Image.new("RGB", (64, 64), (128, 128, 128))))
+    assert np.hypot(grey[:, 1], grey[:, 2]).max() < 0.02, "a grey cover gives a grey palette"
+
+
+# --------------------------------------------------------------------------- 4. title card
+
+def test_overlay():
+    O = importlib.import_module("stviz.overlay")
+    for w, h in ((1280, 720), (2560, 1440)):
+        im = O.title_card(w, h, "Unseen (Halloween Edition)", "StaticTrapeze")
+        assert im.mode == "RGBA" and im.size == (w, h)
+        px = np.asarray(im).astype(int)
+        a = px[..., 3]
+        assert a.max() > 200, "nothing drawn"
+        assert a[: int(h * 0.70)].max() == 0 and a[:, int(w * 0.70):].max() == 0, "must stay in the bottom-left block"
+        assert (px[..., :3] <= a[..., None] + 1).all(), "alpha must be premultiplied"
+    T = O.title_alpha
+    assert T(0.5, 180, "intro") == 0 and T(5.0, 180, "intro") == 1 and T(12.0, 180, "intro") == 0
+    assert 0 < T(1.6, 180, "intro") < 1 and 0 < T(8.7, 180, "intro") < 1
+    assert T(100.0, 180, "always") == 1 and T(5.0, 180, "off") == 0
+
+
+# ---------------------------------------------------------------------------- 5. selection
+
+def test_selection():
+    P = importlib.import_module("stviz.__main__").parse_selection     # importing must not start the menu
+    assert P("3", 10) == [2]
+    assert P("1,4,7-9", 10) == [0, 3, 6, 7, 8]
+    assert P(" 2 , 2,1 ", 5) == [0, 1], "sorted, unique"
+    assert P("a", 3) == [0, 1, 2]
+    for bad in ("0", "11", "x", "3-1", "", "1,,2"):
+        try:
+            P(bad, 10)
+        except ValueError:
+            continue
+        raise AssertionError(f"parse_selection({bad!r}) should raise ValueError")
+
+
+# ------------------------------------------------------------------ 5b. the channel's own look
+
+def test_channel_look():
+    """The "default" look: asked for and never picked, its two colour modes, what it gets of the
+    cover, and that a song's look is remembered outside the video folder."""
+    L, C = importlib.import_module("stviz.looks"), importlib.import_module("stviz.cover")
+    from PIL import Image
+    c, man = cfg(), gl.manifest()
+    assert man["emblem"]["roles"] == ["optin"] and man["emblem"].get("disc_art") == "emblem", man.get("emblem")
+
+    # asking for a look: random, default, or a visual by name
+    assert L.resolve(None, c) is None and L.resolve("random", c) is None and L.resolve("", c) is None
+    assert L.resolve("default", c) == "emblem" and L.resolve(" D ", c) == "emblem" and L.resolve("ocean", c) == "ocean"
+    for bad in ("nope", "circle_bars", "_disctest"):
+        try:
+            L.resolve(bad, c)
+        except ValueError:
+            continue
+        raise AssertionError(f"resolve({bad!r}) should raise ValueError")
+
+    rng = random.Random(3)
+    picks = {L.choose("x", True, c, {}, rng, mood=(rng.random(), rng.random())).main for _ in range(300)}
+    assert "emblem" not in picks and len(picks) >= 8, f"the channel look is never picked by itself: {picks}"
+    pinned = next(iter(c["look"].get("pin", {})), "x")                 # asking beats a pin
+    lk = L.choose(pinned, True, c, {}, rng, want="emblem")
+    assert (lk.main, lk.circle, lk.palette) == ("emblem", "circle_none", c["look"].get("emblem_colors", "cover")), lk
+    assert L.choose("x", True, c, {}, rng, want="ocean").main == "ocean"
+    own = {**c, "look": {**c["look"], "emblem_colors": "emblem"}}
+    assert L.choose("x", True, own, {}, rng, want="emblem").palette == "emblem"
+    kept = L.keep(L.Look("emblem", None, "emblem", 0.5, "circle_none"), "x", True, c, {}, rng)
+    assert (kept.main, kept.palette, kept.seed, kept.circle) == ("emblem", "emblem", 0.5, "circle_none"), kept
+
+    # the menu's second question: Enter = random, d = default, a name, and a typo asks again
+    M, builtins = importlib.import_module("stviz.__main__"), importlib.import_module("builtins")
+    answers, real = iter(["oceann", "d", "", "Ocean"]), builtins.input
+    builtins.input = lambda prompt="": next(answers)
+    try:
+        assert M._ask_look(c, 3) == "emblem" and M._ask_look(c, 1) is None and M._ask_look(c, 1) == "ocean"
+    finally:
+        builtins.input = real
+
+    # a song's look is remembered outside the video folder
+    with tempfile.TemporaryDirectory() as d:
+        book = Path(d) / "looks.json"
+        L.remember(kept, "A & B (x)", book)
+        L.remember(lk, "Other", book)
+        assert L.recall("A & B (x)", book) == kept and L.recall("Other", book) == lk and L.recall("none", book) is None
+
+    # colour: the emblem in a cover's colours, or the cover in the emblem's
+    red, em = Image.new("RGB", (200, 200), (200, 30, 30)), C.emblem()
+    lab = lambda im: C.oklab((np.asarray(im.resize((64, 64)), float) / 255) ** 2.2)
+    re = C.recolor(em, red)
+    px = np.asarray(re.resize((64, 64)), float)
+    assert px[..., 0].mean() > 1.5 * px[..., 2].mean(), "the emblem must take a red cover's red"
+    assert abs(lab(re)[..., 0].mean() - lab(em)[..., 0].mean()) < 0.02, "and keep its lightness"
+    assert C.colors(red, "emblem") == C.emblem_palette() and C.colors(red, "cover") == C.palette(red)
+    assert C.colors(red, "static") is None
+    back, spr = C.dress(red, man["emblem"], "emblem", 100)
+    assert back.size == (1920, 1080) and spr.size == (102, 102) and spr.mode == "RGBA", (back.size, spr.size)
+    assert np.asarray(back, float)[..., 2].mean() > 90, "the cover must be pulled into the emblem's colours"
+    art, spr2 = C.dress(red, man["ocean"], "cover", 100)
+    assert art.size[0] == art.size[1] >= 2560 and spr2.size == (102, 102), "every other world: the cover's square, the cover in the disc"
+
+    # the picture: the emblem in the disc, the cover behind
+    f = A.analyze_pcm(A.synth_song(), 30)
+    eng = gl.Engine(320, 180, samples=1)
+    sc, ring = eng.load("emblem"), eng.load("circle_none")
+    assert sc.rings == ["none"], sc.rings
+    back, spr = C.dress(red, sc.meta, "cover", gl.cover_px(180, sc))
+    eng.set_art(back)
+    eng.set_cover(spr)
+    px = np.frombuffer(eng.frame(f, 21 * 30, sc, pal=gl.hex_to_linear(C.palette(red)), seed=0.5, circle=ring), np.uint8)
+    px = px.reshape(180, 320, 3).astype(int)
+    eng.close()
+    assert px[80:100, 150:170].mean() > 12, f"the emblem must be in the disc: {px[80:100, 150:170].mean():.1f}"
+    assert 1.0 < px.mean() < 200.0, f"frame is black or blown out (mean {px.mean():.1f})"
+
+
+# ----------------------------------------------------------------------------- 6. pipeline
+
+def test_pipeline():
+    P, L = importlib.import_module("stviz.pipeline"), importlib.import_module("stviz.looks")
+    c = cfg()
+    with tempfile.TemporaryDirectory() as d:
+        song = Path(d) / "Test & Song (x).wav"                     # awkward characters on purpose
+        out = Path(d) / "out" / "Test & Song (x).mp4"
+        out.parent.mkdir()
+        _wav(song, A.synth_song())
+        f = P.prepare(song, c)
+        assert f.fps == 30 and abs(f.duration - 52.0) < 0.6, "50 s of sound + 2 s tail; 6 s of silence trimmed"
+        calls = []
+        stats = P.render_song(song, out, c, f, L.Look(main="aurora", drop="blob", palette="static", seed=0.5,
+                                                      circle="circle_bars"),
+                              progress=lambda done, total: calls.append((done, total)))
+        assert out.exists() and not list(out.parent.glob("*.part*")), "temp file left behind"
+        assert calls and calls[-1] == (f.n, f.n) and stats["frames"] == f.n
+
+        v = _probe(out, "v:0", "codec_name,width,height,pix_fmt,r_frame_rate,nb_frames,"
+                               "color_range,color_space,color_transfer,color_primaries")
+        assert (v["codec_name"], v["width"], v["height"], v["pix_fmt"], v["r_frame_rate"]) == ("h264", 320, 180, "yuv420p", "30/1"), v
+        assert (v["color_range"], v["color_space"], v["color_transfer"], v["color_primaries"]) == ("tv", "bt709", "bt709", "bt709"), v
+        assert abs(int(v["nb_frames"]) - f.n) <= 1, v
+        a = _probe(out, "a:0", "codec_name,channels")
+        assert a["codec_name"] == "aac" and a["channels"] == 2, a
+
+        side = json.loads(out.with_suffix(".look.json").read_text(encoding="utf-8"))
+        assert (side["main"], side["drop"], side["circle"], side["palette"], side["seed"]) == \
+            ("aurora", "blob", "circle_bars", "static", 0.5), side
+        assert len(side["drops"]) == 1 and abs(side["duration"] - f.duration) < 0.01 and side["quality"] == "test", side
+
+
+# ------------------------------------------------------------------------------ 7. a/v sync
+
+def test_sync():
+    """The _sync scene is white in proportion to u_kick. The synthetic song has a kick every
+    0.5 s, so every 15th frame must be the brightest of its neighbourhood, in the encoded file."""
+    P, L = importlib.import_module("stviz.pipeline"), importlib.import_module("stviz.looks")
+    c = cfg()
+    c["title"]["show"] = "off"
+    with tempfile.TemporaryDirectory() as d:
+        song, out = Path(d) / "sync.wav", Path(d) / "sync.mp4"
+        _wav(song, A.synth_song())
+        P.render_song(song, out, c, P.prepare(song, c), L.Look(main="_sync", drop=None, palette="mono", seed=0.5))
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-vf", "scale=16:9", "-pix_fmt", "gray",
+                              "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+        y = np.frombuffer(raw, np.uint8).reshape(-1, 16 * 9).mean(1)
+        for k in np.arange(5.0, 15.0, 0.5):
+            j = int(round(k * 30))
+            peak = j - 5 + int(np.argmax(y[j - 5:j + 6]))
+            assert abs(peak - j) <= 1, f"flash for the kick at {k:.1f} s is on frame {peak}, expected {j}"
+
+
+def main():
+    tests = [("1 analysis", A.selftest), ("2 scenes", test_scenes), ("3 looks", test_looks),
+             ("4 title card", test_overlay), ("4b cover", test_cover), ("5 selection", test_selection),
+             ("5b channel look", test_channel_look), ("6 pipeline", test_pipeline), ("7 a/v sync", test_sync)]
+    bad = 0
+    for name, fn in tests:
+        try:
+            fn()
+            print(f"PASS  {name}")
+        except ModuleNotFoundError as e:
+            if not (e.name or "").startswith("stviz"):
+                raise
+            bad += 1
+            print(f"TODO  {name}: {e.name} is not written yet")
+        except Exception as e:
+            bad += 1
+            print(f"FAIL  {name}: {type(e).__name__}: {e}")
+            traceback.print_exc()
+    print("ALL PASSED" if not bad else f"{bad} of {len(tests)} not passing")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
