@@ -6,6 +6,7 @@
 mod cache;
 mod engine;
 mod model;
+mod report;
 mod theme;
 mod update;
 mod views;
@@ -143,6 +144,14 @@ pub struct App {
     pub select_when_listed: Vec<String>,
     /// A short word in the status line (what a drop did), and since when.
     pub notice: Option<(String, Instant)>,
+    /// What WaveForm was doing when it last closed without closing properly (report::started); the banner offers a report.
+    pub closed_unexpectedly: Option<String>,
+    /// The banner about it was dismissed.
+    pub crash_seen: bool,
+    /// A report being written (report::write, off the UI thread), and its answer.
+    report_slot: Option<report::Slot>,
+    /// What report::note last wrote (a render's song and how far).
+    noted: String,
     pub stop_asked: bool,
     pub close_asked: bool,
     pub closing: bool,
@@ -232,6 +241,11 @@ impl App {
             in_progress: None,
             select_when_listed: Vec::new(),
             notice: None,
+            // WAVEFORM_FAKE_CRASH=what it was doing: the banner as after a crash (a development aid for screenshots).
+            closed_unexpectedly: std::env::var("WAVEFORM_FAKE_CRASH").ok().or_else(report::started),
+            crash_seen: false,
+            report_slot: None,
+            noted: String::new(),
             stop_asked: false,
             close_asked: false,
             closing: false,
@@ -452,6 +466,15 @@ impl App {
             Msg::Render { run: id, event } => {
                 if let Some(run) = self.run.as_mut().filter(|r| r.id == id) {
                     run.apply(event);
+                    // Kept on disk in steps of 5 %: if WaveForm ends here, the next start (and its report) says where.
+                    if let Some(c) = &run.current {
+                        let pct = if c.frames > 0.0 { (c.frame / c.frames * 20.0).floor() as u32 * 5 } else { 0 };
+                        let doing = format!("rendering \"{}\" at {pct} % ({} quality, {})", c.title, run.quality, c.look.as_deref().unwrap_or("listening"));
+                        if doing != self.noted {
+                            report::note(&doing);
+                            self.noted = doing;
+                        }
+                    }
                 }
             }
             Msg::RenderExited { run: id, code, log } => {
@@ -461,7 +484,9 @@ impl App {
                 {
                     if !run.job_done && !run.stopped && code != Some(0) && run.error.is_none() {
                         let last = log.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
-                        run.error = Some(if last.is_empty() { "The engine stopped unexpectedly.".into() } else { format!("The engine stopped: {last}") });
+                        let how = report::exit_words(code);
+                        run.error = Some(if last.is_empty() { format!("The engine stopped ({how}).") } else { format!("The engine stopped ({how}): {last}") });
+                        engine::log(&format!("render: the engine stopped ({how})"));
                     }
                     if let Some(current) = run.current.take().filter(|_| !run.job_done) {
                         // A stopped or crashed song leaves a half-written video, often GBs: the engine is gone, so remove it here.
@@ -491,6 +516,8 @@ impl App {
                 if let Some(run) = self.run.as_mut() {
                     run.ended = true;
                 }
+                report::note("open"); // no render now: a later end is not "rendering"
+                self.noted.clear();
                 self.stop_asked = false;
                 // Pictures that failed or were not asked for meanwhile are asked for again.
                 self.failed.clear();
@@ -784,6 +811,7 @@ impl eframe::App for App {
         self.refresh_on_focus(ctx);
         self.take_dropped_files(ctx);
         self.check_for_updates(ctx);
+        self.finish_report(ctx);
         if self.rendering() {
             ctx.request_repaint_after(Duration::from_millis(100)); // the bar eases between events
         }
@@ -800,6 +828,7 @@ impl eframe::App for App {
         egui::CentralPanel::no_frame().frame(egui::Frame::new().fill(theme::BG)).show(ui, |ui| {
             self.header(ui);
             self.update_banner(ui);
+            self.crash_banner(ui);
             self.status_line(ui);
             let ready = self.engine.is_some() && self.info.as_ref().is_some_and(|i| i.problems.is_empty()) && self.info_error.is_none();
             // While a render runs its panel and Stop stay, whatever a refresh says; the status line tells.
@@ -862,6 +891,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        report::closed();
         // Out of sight at once: the saves below may take seconds, and a WaveForm started meanwhile must not find this
         // window, bring it forward and quit (it waits for this one to end instead: win::single_instance).
         win::hide_own_windows();

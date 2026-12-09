@@ -87,7 +87,7 @@ Everything is saved as you change it.
 - **The default look:** which version Default means, its colours (from each cover, or cyan and violet) and the
   **badge** in the middle: WaveForm's, or a picture of your own, such as your channel's logo.
 - **The picture:** the ring round the cover, the title card (at the start, always, or never) and the artist name on it.
-- **Start and end:** fade in, fade out, and cutting the silence at the end of a song.
+- **Start and end:** how long each video fades in from black and out to black.
 - **Songs and videos:** where songs come from, where videos go, and the songs you added from other folders.
 
 ## Updates
@@ -103,6 +103,9 @@ signature, closes WaveForm, installs it and opens WaveForm again. Your settings,
   it on a newer WaveForm.
 - **Making a video again:** select a song that is made, choose *Make again, new look* or *same look* under
   *Already made*, and add it to the queue.
+- **Something went wrong?** Press **Save a report** (in Settings, or on the banner after a crash): it puts a file on
+  your Desktop with your PC's graphics card and driver, the crashes Windows recorded and WaveForm's log. Send that file
+  to whoever helps you; nothing is sent by itself.
 - **Uninstall** from Windows Settings, Apps. Your videos stay where they are.
 
 ## For developers

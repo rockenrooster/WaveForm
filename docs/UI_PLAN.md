@@ -204,7 +204,7 @@ Drops are on or off per song, in the Drops sheet ("Drops in this song"): off sav
 | Reactions | Camera movement, Kick brightness, Drop flash: three sliders 0 to 200 %, a mark at 100 %, double click resets | `react.camera`, `react.kick_light`, `react.flash` |
 | The default look | which version "Default" means (three tiles); its colours: From each cover / The channel's own | `look.default`, `look.emblem_colors` |
 | The picture | Ring round the cover (toggle); Title card: at the start / always / never; artist name | `look.circle`, `title.show`, `title.artist` |
-| Start and end | Fade in, Fade out (seconds); Cut the silent tail (toggle) | `timing.fade_in`, `timing.fade_out`, `timing.trim_silence` |
+| Start and end | Fade in, Fade out (seconds). The silent tail is cut by the engine, no switch (`timing.trim_silence` in config.toml) | `timing.fade_in`, `timing.fade_out` |
 | Songs and videos | Songs come from, Videos go to, each with Change… and Open; the songs dropped on the window, with Take them off the list | `songs_dir`, `output_dir`, `added_songs` |
 | | Reset everything to the defaults | `settings {}` |
 

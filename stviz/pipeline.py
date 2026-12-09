@@ -44,6 +44,10 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
     part, enc, t0 = out.with_suffix(".part.mp4"), None, time.time()
     lum = np.empty((f.n, 144), np.float32)                 # per-frame luminance grid for the flash check
     eng = Engine(w, h, q["samples"])
+    try:                                                   # which GPU and driver made it: engine.log, for a crash elsewhere
+        print(f"gpu: {eng.ctx.info['GL_RENDERER']} | {eng.ctx.info['GL_VERSION']} | {w}x{h} x{q['samples']}", file=sys.stderr, flush=True)
+    except Exception:
+        pass
     eng.song = song_gain(look.mood)                        # a calm song hits softer than an intense one, even in its drops
     eng.soft = song_soft(look.mood)                        # and its hits are drawn smoother
     try:

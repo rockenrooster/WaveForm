@@ -147,6 +147,7 @@ impl App {
             self.current_song(ui, run);
         }
         self.queue_list(ui);
+        let mut troubled = false;
         // How it ended goes above the list of finished songs, which takes the rest of the column.
         if let Some(run) = self.run.as_ref().filter(|r| r.ended) {
             let words = match (run.stopped, run.error.is_some(), run.rendered, run.failed) {
@@ -163,9 +164,19 @@ impl App {
                 ui.label(RichText::new(error).font(theme::small()).color(ERROR));
             }
             // Open folder is at the top of the column, beside where the videos go.
-            if (run.error.is_some() || run.failed > 0) && views::button(ui, "Open log").on_hover_text("The engine's own account of what went wrong").clicked() {
-                win::open(&crate::cache::data_dir().join("engine.log").to_string_lossy());
+            troubled = run.error.is_some() || run.failed > 0;
+            if !troubled {
+                ui.add_space(8.0);
             }
+        }
+        // Something went wrong: the log, and the report to send.
+        if troubled {
+            ui.horizontal(|ui| {
+                if views::button(ui, "Open log").on_hover_text("The engine's own account of what went wrong").clicked() {
+                    win::open(&crate::cache::data_dir().join("engine.log").to_string_lossy());
+                }
+                self.report_button(ui);
+            });
             ui.add_space(8.0);
         }
         if let Some(run) = self.run.as_ref() {
@@ -476,6 +487,19 @@ impl App {
             }
             let (at, of) = self.place_in_run(run);
             views::quiet(ui, format!("Song {at} of {of}"));
+            // Nothing from the engine for minutes (a frame is seconds at most; listening to a song well under a minute):
+            // it may hang in the graphics driver. Say so, rather than show a bar that never moves.
+            let quiet_for = current.at.elapsed().as_secs();
+            if quiet_for > 180 {
+                ui.label(
+                    RichText::new(format!(
+                        "No word from the engine for {} min: it may have stopped. Stop the render, then Save a report in Settings.",
+                        quiet_for / 60
+                    ))
+                    .font(theme::small())
+                    .color(CAUTION),
+                );
+            }
             ui.add_space(10.0);
         }
     }

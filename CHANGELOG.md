@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0.12
+
+- Save a report: one button (Settings, after a failed render, and on the banner after a crash) writes a file on the Desktop with this PC's Windows, CPU, memory, graphics cards and drivers, the crashes of WaveForm that Windows recorded (with the module they happened in), graphics driver resets, what WaveForm was doing, and the end of its log. Nothing is sent by itself.
+- After WaveForm closed unexpectedly, the next start says so, with what it was doing (a render: the song and how far), and offers the report.
+- The engine writes where it was when it crashes inside a native library (the graphics driver), and which graphics card and driver each render uses. A render that stopped says how (an exit code in words), and a render with no word from the engine for three minutes says so.
+- Settings reads more easily: each part in a card of its own with a line on what it is for, names and controls lined up. "Silent end" is gone (the songs have no padding to cut; a silent tail is still cut to 2 s). "Your logo" comes first, with a preview of the badge and "Use my own logo…"; the Look column names the logo in Default and links to it.
+
 ## 0.1.0.11
 
 - Open folder is in the Render column, beside where the videos go, always there (it was in the status line and after a render).

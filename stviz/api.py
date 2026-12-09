@@ -518,6 +518,10 @@ def audio(req: dict) -> int:
 
 def main(argv=None) -> int:
     global _out
+    # A crash inside a native library (the graphics driver, ffmpeg's pipe) leaves no Python traceback: this writes where
+    # it was to stderr, which the app keeps in engine.log, so a crash on someone else's machine can be read afterwards.
+    import faulthandler
+    faulthandler.enable()
     argv = sys.argv[1:] if argv is None else argv
     _out = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", newline="\n") if hasattr(sys.stdout, "buffer") else sys.stdout
     cmd = argv[0] if argv else ""

@@ -94,25 +94,6 @@ impl App {
         });
     }
 
-    fn group(ui: &mut egui::Ui, title: &str) {
-        ui.add_space(10.0);
-        ui.label(RichText::new(title).font(theme::semibold(15.0)).color(TEXT));
-        ui.add_space(2.0);
-    }
-
-    fn switch_row(&mut self, ui: &mut egui::Ui, label: &str, help: &str, path: &[&str], default: bool) {
-        let mut on = self.get_bool(path, default);
-        ui.horizontal(|ui| {
-            if views::toggle(ui, &mut on, label).on_hover_text(help).changed() {
-                self.set_setting(path, json!(on));
-            }
-            ui.label(RichText::new(label).color(TEXT));
-        });
-        if !help.is_empty() {
-            views::quiet(ui, help);
-        }
-    }
-
     fn percent_slider(&mut self, ui: &mut egui::Ui, label: &str, help: &str, path: &[&str]) {
         let mut value = self.get_f64(path, 1.0);
         ui.label(RichText::new(label).color(TEXT)).on_hover_text(help);
@@ -137,160 +118,233 @@ impl App {
         }
     }
 
+    /// A section of the sheet: a card with its title, a line on what it is for, and its rows.
+    fn section(ui: &mut egui::Ui, title: &str, about: &str, body: impl FnOnce(&mut egui::Ui)) {
+        egui::Frame::new()
+            .fill(theme::RAISED.gamma_multiply(0.6))
+            .stroke(egui::Stroke::new(1.0, HAIRLINE))
+            .corner_radius(theme::R_PANEL)
+            .inner_margin(egui::Margin::same(14))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(title).font(theme::semibold(15.0)).color(TEXT));
+                if !about.is_empty() {
+                    views::quiet(ui, about);
+                }
+                ui.add_space(10.0);
+                body(ui);
+            });
+        ui.add_space(12.0);
+    }
+
+    /// One row of a section: its name in a column of its own, then what sets it.
+    fn row(ui: &mut egui::Ui, label: &str, help: &str, control: impl FnOnce(&mut egui::Ui)) {
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(112.0, 24.0), egui::Sense::hover());
+            let response = ui.interact(rect, ui.scope_id().with(("row", label)), egui::Sense::hover());
+            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(theme::BODY), TEXT);
+            if !help.is_empty() {
+                response.on_hover_text(help);
+            }
+            control(ui);
+        });
+        ui.add_space(4.0);
+    }
+
     // The quality and the videos folder are in the Render column (run.rs render_settings), drops per song in Drops.
     fn settings_left(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
-        Self::group(ui, "Reactions");
-        self.percent_slider(ui, "Camera movement", "The zoom on kicks and on a drop.", &["react", "camera"]);
-        self.percent_slider(ui, "Kick brightness", "How much brighter a kick makes the picture.", &["react", "kick_light"]);
-        self.percent_slider(ui, "Drop flash", "The flash, bloom and colour fringe when a drop lands.", &["react", "flash"]);
+        Self::section(ui, "Your logo", "The picture in the middle of the Default looks: WaveForm's badge, or your own.", |ui| {
+            self.badge_rows(ui, window);
+        });
 
-        Self::group(ui, "The default look");
-        let current = self.get_str(&["look", "default"], "emblem");
-        let channel: Vec<(String, String)> =
-            self.info.as_ref().map_or(Vec::new(), |i| super::looks::channel_looks(i).into_iter().map(|v| (v.id.clone(), v.title.clone())).collect());
-        // Three tiles: each version on the song the Look column shows (the same pictures as its gallery).
-        let song = self.picture_song().cloned();
-        let width = ((ui.available_width() - 2.0 * theme::GRID) / 3.0).floor().clamp(60.0, 160.0);
-        let mut picked = None;
-        ui.horizontal(|ui| {
-            for (id, title) in &channel {
-                let path = song.as_ref().map(|s| self.still(s, id, crate::Moment::Drop));
-                let waiting = path.as_ref().is_some_and(|p| !self.failed.contains(p));
-                let path = path.filter(|p| self.ready.contains(p));
-                let response = views::tile(ui, width, path.as_deref(), title, *id == current, 0.0, true, waiting);
-                if response.on_hover_text("What \"Default\" means").clicked() && *id != current {
-                    picked = Some(id.clone());
+        Self::section(ui, "The Default look", "Which version \"Default\" means, and its colours.", |ui| {
+            let current = self.get_str(&["look", "default"], "emblem");
+            let channel: Vec<(String, String)> =
+                self.info.as_ref().map_or(Vec::new(), |i| super::looks::channel_looks(i).into_iter().map(|v| (v.id.clone(), v.title.clone())).collect());
+            // Three tiles: each version on the song the Look column shows (the same pictures as its gallery).
+            let song = self.picture_song().cloned();
+            let width = ((ui.available_width() - 2.0 * theme::GRID) / 3.0).floor().clamp(60.0, 160.0);
+            let mut picked = None;
+            ui.horizontal(|ui| {
+                for (id, title) in &channel {
+                    let path = song.as_ref().map(|s| self.still(s, id, crate::Moment::Drop));
+                    let waiting = path.as_ref().is_some_and(|p| !self.failed.contains(p));
+                    let path = path.filter(|p| self.ready.contains(p));
+                    let response = views::tile(ui, width, path.as_deref(), title, *id == current, 0.0, true, waiting);
+                    if response.on_hover_text("Make this what \"Default\" means").clicked() && *id != current {
+                        picked = Some(id.clone());
+                    }
                 }
+            });
+            if let Some(id) = picked {
+                self.set_setting(&["look", "default"], json!(id));
             }
+            ui.add_space(6.0);
+            let mut colors = self.get_str(&["look", "emblem_colors"], "cover");
+            Self::row(ui, "Colours", "The logo and the spectrum in each cover's colours, or always in WaveForm's", |ui| {
+                let a = ui.radio_value(&mut colors, "cover".to_string(), "From each cover");
+                let b = ui.radio_value(&mut colors, "emblem".to_string(), "Cyan and violet");
+                if a.changed() || b.changed() {
+                    self.set_setting(&["look", "emblem_colors"], json!(colors));
+                }
+            });
         });
-        if let Some(id) = picked {
-            self.set_setting(&["look", "default"], json!(id));
-        }
-        let mut colors = self.get_str(&["look", "emblem_colors"], "cover");
-        views::quiet(ui, "Its colours:");
-        ui.horizontal_wrapped(|ui| {
-            let a = ui.radio_value(&mut colors, "cover".to_string(), "From each cover");
-            let b = ui.radio_value(&mut colors, "emblem".to_string(), "Cyan and violet");
-            if a.changed() || b.changed() {
-                self.set_setting(&["look", "emblem_colors"], json!(colors));
-            }
-        });
-        // The badge in its disc: WaveForm's, or a picture of one's own (a channel logo).
-        let badge = self.get_str(&["look", "badge"], "");
-        ui.horizontal_wrapped(|ui| {
-            views::quiet(ui, "Badge in the middle:");
-            let name = std::path::Path::new(&badge).file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-            let shown = if badge.is_empty() { "WaveForm's".to_string() } else { name };
-            ui.label(RichText::new(shown).color(TEXT)).on_hover_text(if badge.is_empty() { "WaveForm's own badge" } else { badge.as_str() });
-            let choose = views::button(ui, "Choose…").on_hover_text("A picture of your own, such as your channel's logo: a round one fits best");
-            if choose.clicked()
-                && let Some(file) =
-                    rfd::FileDialog::new().set_parent(window).set_title("Your badge").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]).pick_file()
-            {
-                self.set_setting(&["look", "badge"], json!(file.display().to_string()));
-            }
-            if !badge.is_empty() && views::button(ui, "Use WaveForm's").clicked() {
-                self.set_setting(&["look", "badge"], json!(""));
-            }
-        });
-        if !badge.is_empty() && !std::path::Path::new(&badge).is_file() {
-            ui.label(RichText::new("That picture is not there any more: WaveForm's badge is used.").font(theme::small()).color(theme::CAUTION));
-        }
 
-        Self::group(ui, "The picture");
-        self.switch_row(ui, "Ring round the cover", "", &["look", "circle"], true);
-        let mut show = self.get_str(&["title", "show"], "intro");
-        ui.horizontal_wrapped(|ui| {
-            views::quiet(ui, "Title card:");
-            let mut changed = false;
-            changed |= ui.radio_value(&mut show, "intro".to_string(), "at the start").changed();
-            changed |= ui.radio_value(&mut show, "always".to_string(), "always").changed();
-            changed |= ui.radio_value(&mut show, "off".to_string(), "never").changed();
-            if changed {
-                self.set_setting(&["title", "show"], json!(show));
-            }
-        });
-        let mut artist = self.get_str(&["title", "artist"], "");
-        ui.horizontal(|ui| {
-            views::quiet(ui, "Artist name:");
-            if ui.add(egui::TextEdit::singleline(&mut artist).desired_width(180.0)).changed() {
-                self.set_setting(&["title", "artist"], json!(artist));
-            }
+        Self::section(ui, "How the picture reacts", "100 % is as WaveForm makes it. Double-click a slider for 100 %.", |ui| {
+            self.percent_slider(ui, "Camera movement", "The zoom on kicks and on a drop.", &["react", "camera"]);
+            self.percent_slider(ui, "Kick brightness", "How much brighter a kick makes the picture.", &["react", "kick_light"]);
+            self.percent_slider(ui, "Drop flash", "The flash, bloom and colour fringe when a drop lands.", &["react", "flash"]);
         });
     }
 
-    fn settings_right(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
-        Self::group(ui, "Start and end");
-        for (label, path) in [("Fade in", ["timing", "fade_in"]), ("Fade out", ["timing", "fade_out"])] {
-            let mut v = self.get_f64(&path, 0.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(label).color(TEXT));
-                if ui.add(egui::DragValue::new(&mut v).range(0.0..=10.0).speed(0.05).fixed_decimals(1).suffix(" s")).changed() {
-                    self.set_setting(&path, json!((v * 10.0).round() / 10.0));
-                }
-            });
-        }
-        self.switch_row(ui, "Cut the silent tail", "", &["timing", "trim_silence"], true);
-
-        Self::group(ui, "Songs and videos");
-        let rendering = self.rendering();
-        for (label, help, key, writes) in [
-            ("Songs come from", "The folder WaveForm lists songs from. It is only read: nothing in it is changed.", "songs_dir", false),
-            ("Videos go to", "Each video is named after its song.", "output_dir", true),
-        ] {
-            let shown = match (key, &self.info) {
-                ("output_dir", Some(info)) => info.output_dir.clone(),
-                ("songs_dir", Some(info)) => info.songs_dir.clone(),
-                _ => self.get_str(&[key], ""),
-            };
-            ui.label(RichText::new(label).color(TEXT)).on_hover_text(help);
-            let words = if shown.is_empty() { "No folder: only the songs added" } else { shown.as_str() };
-            ui.add(egui::Label::new(RichText::new(words).font(theme::small()).color(QUIET)).truncate()).on_hover_text(words);
-            ui.horizontal(|ui| {
-                let can = !rendering; // the videos are written there, and queued songs are found there
-                let browse = ui.add_enabled_ui(can, |ui| views::button(ui, "Change…").on_disabled_hover_text("After the render")).inner;
-                if browse.clicked()
-                    && let Some(folder) = rfd::FileDialog::new().set_parent(window).set_directory(&shown).pick_folder()
-                {
-                    self.set_setting(&[key], json!(folder.display().to_string()));
-                }
-                if views::button(ui, "Open").clicked() {
-                    if writes {
-                        let _ = std::fs::create_dir_all(&shown);
-                    }
-                    win::open(&shown);
-                }
-            });
-        }
-
-        // Songs dropped on the window, from other folders.
-        let added: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.songs.iter().filter(|s| s.added).map(|s| s.file.clone()).collect());
-        if !added.is_empty() {
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                let words = if added.len() == 1 {
-                    "1 more song, dropped on the window".to_string()
-                } else {
-                    format!("{} more songs, dropped on the window", added.len())
-                };
-                ui.label(RichText::new(words).color(TEXT)).on_hover_text(added.join(
-                    "
-",
-                ));
-                if views::button(ui, "Take them off the list").on_hover_text("The files stay where they are").clicked() {
-                    self.take_off_list(&added);
-                }
-            });
+    /// The badge: a round preview, its name, and the way to change it.
+    fn badge_rows(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+        let badge = self.get_str(&["look", "badge"], "");
+        let own = !badge.is_empty() && std::path::Path::new(&badge).is_file();
+        let preview = if own {
+            Some(std::path::PathBuf::from(&badge))
         } else {
-            views::quiet(ui, "Songs from other folders: drop them on the window.");
+            self.engine.as_ref().map(|e| e.location.root.join("assets").join("badge.png")).filter(|p| p.is_file())
+        };
+        ui.horizontal(|ui| {
+            let size = Vec2::splat(64.0);
+            match &preview {
+                Some(path) => {
+                    ui.add(egui::Image::new(views::file_uri(path)).texture_options(views::SMOOTH).fit_to_exact_size(size).corner_radius(32));
+                }
+                None => {
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 32.0, theme::RAISED);
+                }
+            }
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                let name = std::path::Path::new(&badge).file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+                let shown = if badge.is_empty() { "WaveForm's badge".to_string() } else { name };
+                ui.label(RichText::new(shown).color(TEXT)).on_hover_text(if badge.is_empty() { "WaveForm's own badge" } else { badge.as_str() });
+                ui.horizontal(|ui| {
+                    let label = if badge.is_empty() { "Use my own logo…" } else { "Choose another…" };
+                    let choose = views::button(ui, label).on_hover_text("A picture of your own, such as your channel's logo: a round one fits best (PNG, JPG)");
+                    if choose.clicked()
+                        && let Some(file) = rfd::FileDialog::new()
+                            .set_parent(window)
+                            .set_title("Your logo")
+                            .add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"])
+                            .pick_file()
+                    {
+                        self.set_setting(&["look", "badge"], json!(file.display().to_string()));
+                    }
+                    if !badge.is_empty() && views::button(ui, "Use WaveForm's").clicked() {
+                        self.set_setting(&["look", "badge"], json!(""));
+                    }
+                });
+            });
+        });
+        if !badge.is_empty() && !own {
+            ui.label(RichText::new("That picture is not there any more: WaveForm's badge is used.").font(theme::small()).color(theme::CAUTION));
         }
+    }
 
-        ui.add_space(14.0);
+    fn settings_right(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+        Self::section(ui, "Title and ring", "What is drawn over every look.", |ui| {
+            let mut ring = self.get_bool(&["look", "circle"], true);
+            Self::row(ui, "Ring", "A spectrum ring round the cover, in the style each look has", |ui| {
+                if views::toggle(ui, &mut ring, "Ring round the cover").changed() {
+                    self.set_setting(&["look", "circle"], json!(ring));
+                }
+                ui.label(RichText::new(if ring { "Round the cover" } else { "None" }).color(TEXT));
+            });
+            let mut show = self.get_str(&["title", "show"], "intro");
+            Self::row(ui, "Title card", "The song's title and the artist name, over the picture", |ui| {
+                let mut changed = false;
+                changed |= ui.radio_value(&mut show, "intro".to_string(), "At the start").changed();
+                changed |= ui.radio_value(&mut show, "always".to_string(), "Always").changed();
+                changed |= ui.radio_value(&mut show, "off".to_string(), "Never").changed();
+                if changed {
+                    self.set_setting(&["title", "show"], json!(show));
+                }
+            });
+            let mut artist = self.get_str(&["title", "artist"], "");
+            Self::row(ui, "Artist name", "Under the song's title on the title card", |ui| {
+                if ui.add(egui::TextEdit::singleline(&mut artist).desired_width(ui.available_width().min(220.0))).changed() {
+                    self.set_setting(&["title", "artist"], json!(artist));
+                }
+            });
+        });
+
+        Self::section(ui, "Start and end", "How each video begins and ends.", |ui| {
+            for (label, help, path) in
+                [("Fade in", "Seconds from black at the start", ["timing", "fade_in"]), ("Fade out", "Seconds to black at the end", ["timing", "fade_out"])]
+            {
+                let mut v = self.get_f64(&path, 0.0);
+                Self::row(ui, label, help, |ui| {
+                    if ui.add(egui::DragValue::new(&mut v).range(0.0..=10.0).speed(0.05).fixed_decimals(1).suffix(" s")).on_hover_text(help).changed() {
+                        self.set_setting(&path, json!((v * 10.0).round() / 10.0));
+                    }
+                });
+            }
+            // (A silent tail is cut to 2 s by the engine, config.toml [timing] trim_silence: no choice to make here.)
+        });
+
+        Self::section(ui, "Songs and videos", "Where songs are read from and videos are made. Not during a render.", |ui| {
+            let rendering = self.rendering();
+            for (label, help, key, writes) in [
+                ("Songs come from", "The folder WaveForm lists songs from. It is only read: nothing in it is changed.", "songs_dir", false),
+                ("Videos go to", "Each video is named after its song.", "output_dir", true),
+            ] {
+                let shown = match (key, &self.info) {
+                    ("output_dir", Some(info)) => info.output_dir.clone(),
+                    ("songs_dir", Some(info)) => info.songs_dir.clone(),
+                    _ => self.get_str(&[key], ""),
+                };
+                ui.label(RichText::new(label).color(TEXT)).on_hover_text(help);
+                let words = if shown.is_empty() { "No folder: only the songs added" } else { shown.as_str() };
+                ui.add(egui::Label::new(RichText::new(words).color(theme::TEXT.gamma_multiply(0.8))).truncate()).on_hover_text(words);
+                ui.horizontal(|ui| {
+                    let browse = ui.add_enabled_ui(!rendering, |ui| views::button(ui, "Change…").on_disabled_hover_text("After the render")).inner;
+                    if browse.clicked()
+                        && let Some(folder) = rfd::FileDialog::new().set_parent(window).set_directory(&shown).pick_folder()
+                    {
+                        self.set_setting(&[key], json!(folder.display().to_string()));
+                    }
+                    if !shown.is_empty() && views::button(ui, "Open").clicked() {
+                        if writes {
+                            let _ = std::fs::create_dir_all(&shown);
+                        }
+                        win::open(&shown);
+                    }
+                });
+                ui.add_space(8.0);
+            }
+            // Songs dropped on the window, from other folders.
+            let added: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.songs.iter().filter(|s| s.added).map(|s| s.file.clone()).collect());
+            if added.is_empty() {
+                views::quiet(ui, "Songs from other folders: drop them on the window, or use Add songs.");
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    let words = if added.len() == 1 { "1 more song added".to_string() } else { format!("{} more songs added", added.len()) };
+                    ui.label(RichText::new(words).color(TEXT)).on_hover_text(added.join("\n"));
+                    if views::button(ui, "Take them off the list").on_hover_text("The files stay where they are").clicked() {
+                        self.take_off_list(&added);
+                    }
+                });
+            }
+        });
+
+        Self::section(ui, "WaveForm", "", |ui| {
+            self.updates(ui);
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                self.report_button(ui);
+                views::quiet(ui, "When something went wrong: a file for whoever helps you.");
+            });
+        });
+
         // Two steps: it takes the folders, the reactions, the quality and the artist name back at once.
         let asked_id = egui::Id::unique("reset-asked");
         let asked = ui.ctx().data(|d| d.get_temp::<bool>(asked_id)).unwrap_or(false);
         if !asked {
-            if views::button(ui, "Reset everything to the defaults").on_hover_text("Every setting back to what config.toml says").clicked() {
+            if views::button(ui, "Reset every setting to the defaults…").on_hover_text("Every setting back to what config.toml says").clicked() {
                 ui.ctx().data_mut(|d| d.insert_temp(asked_id, true));
             }
         } else {
@@ -307,9 +361,80 @@ impl App {
                 }
             });
         }
+    }
 
-        Self::group(ui, "WaveForm");
-        self.updates(ui);
+    /// "Save a report": everything about the last crash in one file on the Desktop, to send to whoever helps.
+    pub fn report_button(&mut self, ui: &mut egui::Ui) {
+        let busy = self.report_slot.is_some();
+        let words = if busy { "Saving the report…" } else { "Save a report" };
+        let response = ui
+            .add_enabled(!busy, egui::Button::new(words))
+            .on_hover_text("For when something goes wrong: a file on your Desktop with this PC's graphics card and driver, the crashes Windows recorded and WaveForm's log. Send it to whoever helps you; nothing is sent by itself.");
+        if response.clicked() {
+            self.save_report(ui.ctx());
+        }
+    }
+
+    pub fn save_report(&mut self, ctx: &egui::Context) {
+        if self.report_slot.is_some() {
+            return;
+        }
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        self.report_slot = Some(slot.clone());
+        let (last, settings, ctx) = (self.closed_unexpectedly.clone(), serde_json::to_string_pretty(&self.settings).unwrap_or_default(), ctx.clone());
+        std::thread::spawn(move || {
+            let result = crate::report::write(last.as_deref(), &settings);
+            if let Ok(mut s) = slot.lock() {
+                *s = Some(result);
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Called every frame: once the report is written, show it in its folder and say where it is.
+    pub fn finish_report(&mut self, ctx: &egui::Context) {
+        let Some(slot) = &self.report_slot else { return };
+        let Some(result) = slot.lock().ok().and_then(|mut s| s.take()) else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            return;
+        };
+        self.report_slot = None;
+        let words = match result {
+            Ok(path) => {
+                win::show_in_folder(&path.to_string_lossy());
+                self.crash_seen = true;
+                format!("Report saved: {}. Send that file to whoever helps you.", path.display())
+            }
+            Err(message) => message,
+        };
+        self.notice = Some((words, std::time::Instant::now()));
+    }
+
+    /// After WaveForm closed unexpectedly: what it was doing, and the report to send.
+    pub fn crash_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(last) = self.closed_unexpectedly.clone().filter(|_| !self.crash_seen) else { return };
+        let fill = theme::BG.lerp_to_gamma(theme::CAUTION, 0.12);
+        egui::Panel::top("crash-banner").exact_size(52.0).frame(egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(16, 0))).show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                let (dot, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 5.0, theme::CAUTION);
+                ui.add_space(4.0);
+                ui.label(RichText::new("WaveForm closed unexpectedly last time").font(theme::semibold(theme::BODY)).color(TEXT));
+                let doing = last.split_once(": ").map_or(last.as_str(), |(_, d)| d).to_string();
+                ui.add(egui::Label::new(RichText::new(format!("while {doing}")).font(theme::small()).color(QUIET)).truncate()).on_hover_text(&last);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let busy = self.report_slot.is_some();
+                    let install = views::accent_button(ui, if busy { "Saving…" } else { "Save a report" }, !busy)
+                        .on_hover_text("A file on your Desktop with what went wrong: send it to whoever helps you");
+                    if install.clicked() {
+                        self.save_report(ui.ctx());
+                    }
+                    if views::button(ui, "Dismiss").clicked() {
+                        self.crash_seen = true;
+                    }
+                });
+            });
+        });
     }
 
     fn updates(&mut self, ui: &mut egui::Ui) {

@@ -71,6 +71,19 @@ impl App {
             (LookMode::Pick, _) => "Every song selected gets the look picked here.",
         };
         views::quiet(ui, hint);
+        // Default puts a logo in the middle: say whose, and where to change it.
+        if self.mode == LookMode::Default {
+            let badge = self.get_str(&["look", "badge"], "");
+            let name = std::path::Path::new(&badge).file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+            ui.horizontal(|ui| {
+                views::quiet(ui, "Logo in the middle:");
+                ui.label(egui::RichText::new(if badge.is_empty() { "WaveForm's badge".to_string() } else { name }).font(theme::small()).color(theme::TEXT));
+                if views::button(ui, "Change in Settings…").on_hover_text("Use your own logo, such as your channel's").clicked() {
+                    self.settings_open = true;
+                    self.drops.open = false;
+                }
+            });
+        }
         ui.add_space(4.0);
 
         // The large picture takes what is left under the gallery, at 16:9, at most the width.
