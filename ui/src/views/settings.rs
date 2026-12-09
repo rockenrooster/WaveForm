@@ -151,14 +151,22 @@ impl App {
             .info
             .as_ref()
             .map_or(Vec::new(), |i| i.visuals.iter().filter(|v| v.kind == "default" || v.kind == "channel").map(|v| (v.id.clone(), v.title.clone())).collect());
-        ui.horizontal_wrapped(|ui| {
+        // Three tiles: each version on the song the Look column shows (the same pictures as its gallery).
+        let song = self.picture_song().cloned();
+        let width = ((ui.available_width() - 2.0 * theme::GRID) / 3.0).floor().clamp(60.0, 160.0);
+        let mut picked = None;
+        ui.horizontal(|ui| {
             for (id, title) in &channel {
-                let selected = *id == current;
-                if ui.selectable_label(selected, title).on_hover_text("What \"Default\" means").clicked() && !selected {
-                    self.set_setting(&["look", "default"], json!(id));
+                let path = song.as_ref().map(|s| self.still(s, id, crate::Moment::Drop)).filter(|p| self.ready.contains(p));
+                let response = views::tile(ui, width, path.as_deref(), title, *id == current, 0.0, true);
+                if response.on_hover_text("What \"Default\" means").clicked() && *id != current {
+                    picked = Some(id.clone());
                 }
             }
         });
+        if let Some(id) = picked {
+            self.set_setting(&["look", "default"], json!(id));
+        }
         let mut colors = self.get_str(&["look", "emblem_colors"], "cover");
         views::quiet(ui, "Its colours:");
         ui.horizontal_wrapped(|ui| {

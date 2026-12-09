@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.3
+
+- Settings: the default look is chosen from three pictures, as the plan draws it.
+- Switches are light when on instead of violet; the accent stays on Render, the selected tile and the progress bar.
+
 ## 0.1.0.2
 
 - A song whose file ffmpeg cannot read now says so in words instead of showing ffmpeg's command line.

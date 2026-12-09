@@ -113,11 +113,22 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, label));
     let t = ui.ctx().animate_bool_with_time(response.id, *on, theme::EASE);
-    let track = RAISED.lerp_to_gamma(VIOLET.gamma_multiply(0.85), t);
+    // On is light, off is dark: the accent stays for the few things the plan gives it.
+    let track = RAISED.lerp_to_gamma(theme::QUIET, t);
     let stroke = if response.hovered() { HAIRLINE_HOVER } else { HAIRLINE };
     ui.painter().rect(rect, CornerRadius::same(11), track, Stroke::new(1.0, stroke), StrokeKind::Inside);
     let x = egui::lerp(rect.left() + 11.0..=rect.right() - 11.0, t);
-    ui.painter().circle_filled(Pos2::new(x, rect.center().y), 8.0, if response.is_pointer_button_down_on() { QUIET } else { TEXT });
+    ui.painter().circle_filled(
+        Pos2::new(x, rect.center().y),
+        8.0,
+        if response.is_pointer_button_down_on() {
+            HAIRLINE_HOVER
+        } else if t > 0.5 {
+            theme::BG
+        } else {
+            TEXT
+        },
+    );
     focus_ring(ui, &response, 11);
     response
 }

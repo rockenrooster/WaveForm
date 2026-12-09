@@ -253,6 +253,19 @@ pass at the end (they test the engine; the app must not have needed to break it)
 | 5 Settings | Find drops switched off in the app: user.json got `timing.drops: false` and both `look` events had `"rings":[]`. Reset made user.json `{}` and `info.settings` equal to config.toml. |
 | 6 Finish | Screenshots at 100, 125 and 150 % (`WAVEFORM_ZOOM`), keyboard (Ctrl+F, Ctrl+A, Esc, Tab, Space/Enter), tooltips, window icon and size remembered, `WaveForm.exe` in the project folder (`build.ps1`), README section. |
 
+Section 5, point by point, against the screenshots (agent's review; the owner's own look is still to come): the
+window, columns, header and status line as drawn; songs (40 px rounded covers, quiet line, tick boxes, shift-click,
+search, All / Not made / None, count, Not made selected on start); look (segmented control, Fits dims the gallery and
+says so, Default shows the three versions, Pick shows every visual with Legacy under its heading, accent outline and
+glow on the selected tile, the large picture at calm / groove / drop, the last pictures dimmed with no song selected);
+render (summary in words, the question only when made songs are selected, Stop asks once, song in progress with look,
+bar, percent, fps and time left for the song and the batch, finished list newest first with time, caution dot, Play and
+Show in folder, failures with the engine's words, a quiet Done line with Open folder, no success dialogs); settings
+(every row of the table; the default look as three tiles); look and feel (the plan's colours; the accent only on the
+Render button, the selected tile, the progress bar, focus rings and, by its own design, the drop timeline's markers;
+switches are light when on, not violet; Segoe UI Variable at 14 / 12 / 20; 10 px panels and tiles, 6 px controls).
+Additions beyond the plan: the Drops sheet; the `estimate`, `timeline`, `drops` and `audio` engine commands.
+
 ## 7. Rules that hold for the whole project
 
 They are in `HANDOFF.md` and `CLAUDE.md`; the ones the app can trip over:
