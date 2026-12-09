@@ -29,13 +29,13 @@ Get-CimInstance Win32_Processor | ForEach-Object { "CPU: $($_.Name.Trim())" }
 Get-CimInstance Win32_VideoController | ForEach-Object { "Graphics: $($_.Name), driver $($_.DriverVersion)" }
 ""
 "== Crashes of WaveForm that Windows recorded (14 days, newest first) =="
-Get-WinEvent -FilterHashtable @{LogName = 'Application'; ProviderName = 'Application Error', 'Application Hang'; StartTime = (Get-Date).AddDays(-14)} |
-    Where-Object { $_.Message -match 'WaveForm' } | Select-Object -First 10 |
-    ForEach-Object { "--- $($_.TimeCreated)`n$($_.Message)" }
+$found = @(Get-WinEvent -FilterHashtable @{LogName = 'Application'; ProviderName = 'Application Error', 'Application Hang'; StartTime = (Get-Date).AddDays(-14)} |
+    Where-Object { $_.Message -match 'WaveForm' } | Select-Object -First 10)
+if ($found.Count -eq 0) { "(none)" } else { $found | ForEach-Object { "--- $($_.TimeCreated)`n$($_.Message)" } }
 ""
 "== Graphics driver stopped responding and was reset (14 days, newest first) =="
-Get-WinEvent -FilterHashtable @{LogName = 'System'; Id = 4101; StartTime = (Get-Date).AddDays(-14)} | Select-Object -First 10 |
-    ForEach-Object { "--- $($_.TimeCreated)  $($_.Message)" }
+$found = @(Get-WinEvent -FilterHashtable @{LogName = 'System'; Id = 4101; StartTime = (Get-Date).AddDays(-14)} | Select-Object -First 10)
+if ($found.Count -eq 0) { "(none: the graphics driver was not reset)" } else { $found | ForEach-Object { "--- $($_.TimeCreated)  $($_.Message)" } }
 "#;
 
 /// Adds Windows' crash reports of WaveForm (its window and its engine; another program's are left out) to the folder

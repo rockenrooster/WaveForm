@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.14
+
+- Fixed: WaveForm could close in the middle of a render (Windows records it as 0xC0000409 in WaveForm.exe), on some PCs a minute or so into every render. It read the engine's error output in a way Rust's standard library on Windows can abort on (a synchronous read of a pipe opened for asynchronous use); it now reads it the safe way, and keeps its last 64 KB. Found from a user's report: the crash offset led to std's Handle::read_to_end.
+- A report says "(none)" under a heading with nothing to report, so an empty "graphics driver reset" section no longer reads like a finding.
+
 ## 0.1.0.13
 
 - Save a report makes one zip ("WaveForm report.zip" on the Desktop): the summary, WaveForm's whole log, its crash history and Windows' own crash reports for WaveForm (Report.wer and the small memory dumps beside them).

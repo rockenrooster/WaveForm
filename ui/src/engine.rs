@@ -142,13 +142,7 @@ impl Location {
             let body = request.map(Value::to_string).unwrap_or_default();
             let _ = stdin.write_all(body.as_bytes());
         }
-        let stderr = child.stderr.take().map(|mut pipe| {
-            std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                let _ = pipe.read_to_end(&mut bytes);
-                String::from_utf8_lossy(&bytes).into_owned()
-            })
-        });
+        let stderr = child.stderr.take().map(|mut pipe| std::thread::spawn(move || read_tail(&mut pipe, STDERR_KEPT)));
         if let Some(stdout) = child.stdout.take() {
             // By bytes: a driver or ffmpeg writing a non-UTF-8 line must not end the reading (and the render with it).
             for line in BufReader::new(stdout).split(b'\n') {
@@ -171,6 +165,38 @@ impl Location {
         let tail: String = err.chars().rev().take(1500).collect::<Vec<_>>().into_iter().rev().collect();
         Ok((code, tail))
     }
+}
+
+/// How much of an engine command's stderr is kept: its end, where a traceback is.
+const STDERR_KEPT: usize = 64 * 1024;
+
+/// What a child wrote to `pipe` until it closed: its last `keep` bytes.
+///
+/// Read with `read`, never `read_to_end`. On Windows std reads a child pipe's `read_to_end` synchronously
+/// (`Handle::read_to_end`) from a handle std opened for asynchronous I/O, and when that read is still pending after its
+/// wait it ends the whole process: "fatal runtime error: I/O error: operation failed to complete synchronously", the
+/// 0xC0000409 crash of WaveForm 0.1.0.11 and 0.1.0.12 on a user's PC a minute or so into every render (found from the
+/// crash offset in their report). `read` takes std's asynchronous path for these pipes (ReadFileEx), which is safe.
+fn read_tail(pipe: &mut impl Read, keep: usize) -> String {
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                bytes.extend_from_slice(&chunk[..n]);
+                if bytes.len() > 2 * keep {
+                    bytes.drain(..bytes.len() - keep);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    if bytes.len() > keep {
+        bytes.drain(..bytes.len() - keep);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// Appends to %LOCALAPPDATA%\WaveForm\engine.log. Past 1 MB its oldest half goes: what led up to a crash stays.
@@ -603,6 +629,30 @@ mod tests {
     fn job(dir: &Path, songs: &[&str]) -> Value {
         json!({"songs": songs, "look": "default_v3", "redo": "new", "quality": "draft",
                "settings": {"songs_dir": dir.join("songs"), "output_dir": dir.join("out")}})
+    }
+
+    #[test]
+    fn stderr_keeps_its_end() {
+        let text: Vec<u8> = (0..20_000).flat_map(|i| format!("line {i}\n").into_bytes()).collect();
+        let kept = read_tail(&mut std::io::Cursor::new(text), 1000);
+        assert!(kept.len() <= 1000 && kept.ends_with("line 19999\n"), "{kept}");
+    }
+
+    #[test]
+    fn a_childs_stderr_is_read_to_the_end() {
+        // The way run() reads it (read_tail on a std child pipe), on a child that writes in bursts.
+        let mut child = Command::new("cmd")
+            .args(["/d", "/c", "for /l %i in (1,1,400) do @echo line %i 1>&2"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        let mut pipe = child.stderr.take().unwrap();
+        let text = read_tail(&mut pipe, STDERR_KEPT);
+        let _ = child.wait();
+        assert!(text.contains("line 1 ") && text.trim_end().ends_with("line 400"), "{text}");
     }
 
     fn events_until_exit(rx: &std::sync::mpsc::Receiver<Msg>, mut on: impl FnMut(&Event)) -> (Vec<String>, Option<i32>) {
