@@ -49,6 +49,8 @@ delete.
 - The desktop app is `ui\` (Rust, eframe/egui; docs/UI_PLAN.md). `.\build.ps1 -ExeOnly` builds `WaveForm.exe` into this
   folder; `.\build.ps1` also builds the installer. `cd ui; cargo test` for its tests; `cargo test -- --ignored`
   renders two short synthetic songs through it (draft, temp folder).
+- New visual styles: one file in `shaders\scenes\` (`docs/SCENES.md`, section 4b for the app and updates), role
+  `"pick"` until the owner approves it. The `art-director` agent (`.claude\agents\art-director.md`, Fable) does this work.
 - You cannot hear the songs. Drop and kick timing is the owner's to judge; your checks are stills, frame pulls and
   measurements. `tools\drop_reel.py` makes the videos they check drops with.
 

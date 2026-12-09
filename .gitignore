@@ -19,3 +19,7 @@ __pycache__/
 /ui/target/
 /artifacts/
 /WaveForm.exe
+/.claude/settings.local.json
+/user.damaged.json
+/user.*.tmp
+/looks.*.tmp

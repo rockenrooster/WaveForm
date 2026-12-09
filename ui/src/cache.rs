@@ -22,8 +22,23 @@ fn stills_dir() -> PathBuf {
     data_dir().join("stills")
 }
 
+/// Files' modified times, remembered until `forget_times` (each new `info`): still_path runs for every
+/// tile on every frame, and asking the disk each time stalls the window on a slow or sleeping drive.
+static TIMES: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, u64>>> = std::sync::Mutex::new(None);
+
+pub fn forget_times() {
+    if let Ok(mut times) = TIMES.lock() {
+        *times = None;
+    }
+}
+
 fn modified(path: &Path) -> u64 {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
+    let read =
+        || std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    match TIMES.lock() {
+        Ok(mut times) => *times.get_or_insert_default().entry(path.to_path_buf()).or_insert_with(read),
+        Err(_) => read(),
+    }
 }
 
 /// FNV-1a: a stable 64-bit name for a key (std's hasher is not stable across builds).
@@ -31,10 +46,11 @@ fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// The file a still of `visual` on `song` at `moment` is (or will be) kept in.
-pub fn still_path(engine_root: &Path, song_title: &str, song_file: &str, visual: &str, moment: &str) -> PathBuf {
+/// The file a still of `visual` on `song` at `moment` is (or will be) kept in. `look` is what else
+/// changes the picture: the colours and ring settings, and the song's drop list (the "drop" moment).
+pub fn still_path(engine_root: &Path, song_title: &str, song_file: &str, visual: &str, moment: &str, look: &str) -> PathBuf {
     let shader = engine_root.join("shaders").join("scenes").join(format!("{visual}.glsl"));
-    let key = format!("{song_title}|{}|{visual}|{}|{moment}", modified(Path::new(song_file)), modified(&shader));
+    let key = format!("{song_title}|{}|{visual}|{}|{moment}|{look}", modified(Path::new(song_file)), modified(&shader));
     stills_dir().join(format!("{:016x}.jpg", fnv(&key)))
 }
 
@@ -57,9 +73,10 @@ mod tests {
     fn still_names_are_stable_and_differ_by_key() {
         assert_eq!(fnv("a"), 0xaf63_dc4c_8601_ec8c);
         let root = Path::new("C:\\no\\such\\folder");
-        let a = still_path(root, "Song", "x.mp4", "ocean", "drop");
-        assert_eq!(a, still_path(root, "Song", "x.mp4", "ocean", "drop"));
-        assert_ne!(a, still_path(root, "Song", "x.mp4", "ocean", "calm"));
-        assert_ne!(a, still_path(root, "Song", "x.mp4", "blob", "drop"));
+        let a = still_path(root, "Song", "x.mp4", "ocean", "drop", "");
+        assert_eq!(a, still_path(root, "Song", "x.mp4", "ocean", "drop", ""));
+        assert_ne!(a, still_path(root, "Song", "x.mp4", "ocean", "calm", ""));
+        assert_ne!(a, still_path(root, "Song", "x.mp4", "blob", "drop", ""));
+        assert_ne!(a, still_path(root, "Song", "x.mp4", "ocean", "drop", "emblem|true|[50.0]"));
     }
 }

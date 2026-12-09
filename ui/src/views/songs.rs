@@ -35,16 +35,28 @@ impl App {
             views::quiet(ui, if info.songs.is_empty() { "No songs in the songs folder.".to_string() } else { format!("No song matches \"{}\".", self.search) });
         }
         egui::ScrollArea::vertical().max_height(list_height).auto_shrink([false, false]).show_rows(ui, ROW, rows.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 4.0; // a row (ROW - 4) and its gap make exactly ROW, as show_rows counts
             for &i in &rows[range] {
                 let song = &info.songs[i];
                 let selected = self.selected.contains(&song.title);
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW - 4.0), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, selected, &song.title));
-                let response = response.on_hover_text(if selected {
-                    "Click to leave this song out (Shift+click for a range)"
-                } else {
-                    "Click to pick this song (Shift+click for a range)"
+                let response = response.on_hover_text(match (selected, song.video.is_some()) {
+                    (true, true) => "Click to leave this song out (Shift+click for a range). Right-click: play its video",
+                    (true, false) => "Click to leave this song out (Shift+click for a range)",
+                    (false, true) => "Click to pick this song (Shift+click for a range). Right-click: play its video",
+                    (false, false) => "Click to pick this song (Shift+click for a range)",
                 });
+                if let Some(video) = &song.video {
+                    response.context_menu(|ui| {
+                        if ui.button("Play").clicked() {
+                            crate::win::open(video);
+                        }
+                        if ui.button("Show in folder").clicked() {
+                            crate::win::show_in_folder(video);
+                        }
+                    });
+                }
                 let painter = ui.painter();
                 let fill = if response.is_pointer_button_down_on() {
                     PRESSED
@@ -71,12 +83,15 @@ impl App {
                 }
                 // The cover.
                 let cover = Rect::from_min_size(Pos2::new(rect.left() + 34.0, rect.center().y - 20.0), Vec2::splat(40.0));
-                views::picture(ui, cover, self.covers.get(&song.title).map(|p| p.as_path()), "", 6, 0.0);
+                let waiting = !self.no_cover.contains(&song.title);
+                views::picture(ui, cover, self.covers.get(&song.title).map(|p| p.as_path()), "", 6, 0.0, waiting);
                 // Title and the quiet line.
                 let text_left = cover.right() + 12.0;
                 let max_w = rect.right() - text_left - 6.0;
                 let painter = ui.painter().with_clip_rect(Rect::from_min_max(Pos2::new(text_left, rect.top()), rect.max).intersect(ui.clip_rect()));
-                painter.text(Pos2::new(text_left, rect.center().y - 9.0), Align2::LEFT_CENTER, &song.title, egui::FontId::proportional(theme::BODY), TEXT);
+                let body = egui::FontId::proportional(theme::BODY);
+                let title = elide_in(ui, &song.title, max_w, body.clone());
+                painter.text(Pos2::new(text_left, rect.center().y - 9.0), Align2::LEFT_CENTER, title, body, TEXT);
                 let line = match (&song.done, &song.look) {
                     (true, Some(look)) => format!("done · {}", look.words()),
                     (true, None) => "done".to_string(),
@@ -142,7 +157,12 @@ impl App {
 
 /// Cuts `text` with an ellipsis to fit `width` at the small size.
 pub fn elide(ui: &egui::Ui, text: &str, width: f32) -> String {
-    let fits = |t: &str| ui.fonts_mut(|f| f.layout_no_wrap(t.to_string(), theme::small(), TEXT).size().x) <= width;
+    elide_in(ui, text, width, theme::small())
+}
+
+/// Cuts `text` with an ellipsis to fit `width` in `font`.
+pub fn elide_in(ui: &egui::Ui, text: &str, width: f32, font: egui::FontId) -> String {
+    let fits = |t: &str| ui.fonts_mut(|f| f.layout_no_wrap(t.to_string(), font.clone(), TEXT).size().x) <= width;
     if fits(text) {
         return text.to_string();
     }

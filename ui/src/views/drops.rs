@@ -68,11 +68,15 @@ pub struct Editor {
     dragging: Option<usize>,
     pub playing: Option<(f64, Instant)>,
     pub fetching_audio: bool,
+    /// The clip Listen waits for.
+    awaiting: Option<PathBuf>,
 }
 
 impl Editor {
     fn set_timeline(&mut self, timeline: Timeline) {
-        let pinned = timeline.pinned.as_deref().map(parse).filter(|m| !m.is_empty());
+        // An empty list placed here means "no drops"; an empty one anywhere else means nothing.
+        let mine = timeline.source.as_deref() == Some("app");
+        let pinned = timeline.pinned.as_deref().map(parse).filter(|m| !m.is_empty() || mine);
         self.unsaved_found = pinned.is_none();
         self.marks = pinned.unwrap_or_else(|| timeline.found.iter().map(|f| Mark { t: f.t, main: f.main }).collect());
         self.selected = None;
@@ -82,7 +86,7 @@ impl Editor {
 
     fn snap(&self, t: f64, free: bool) -> f64 {
         let Some(tl) = &self.timeline else { return t };
-        let t = t.clamp(0.05, tl.seconds - 0.05);
+        let t = t.min(tl.seconds - 0.05).max(0.05);
         if free {
             return t;
         }
@@ -115,8 +119,7 @@ impl App {
 
     pub fn load_timeline(&mut self, song: &str) {
         self.save_drops_now();
-        win::stop_sound();
-        self.drops.playing = None;
+        self.stop_playing();
         if self.drops.song.as_deref() == Some(song) && (self.drops.timeline.is_some() || self.drops.loading) {
             return;
         }
@@ -131,7 +134,8 @@ impl App {
     }
 
     pub fn timeline_arrived(&mut self, song: String, result: Result<Box<Timeline>, String>) {
-        if self.drops.song.as_deref() != Some(song.as_str()) {
+        // Another song's, or a second answer for this one (asked again on the way back): editing has begun.
+        if self.drops.song.as_deref() != Some(song.as_str()) || !self.drops.loading {
             return;
         }
         self.drops.loading = false;
@@ -143,6 +147,9 @@ impl App {
 
     pub fn drops_saved(&mut self, song: String, result: Result<Value, String>) {
         if self.drops.song.as_deref() != Some(song.as_str()) {
+            if let Err(message) = result {
+                self.drops.error = Some(format!("{song}: not saved. {message}")); // the song just left
+            }
             return;
         }
         match result {
@@ -165,23 +172,26 @@ impl App {
     }
 
     pub fn audio_arrived(&mut self, result: Result<(PathBuf, f64), String>) {
+        // Only the clip still waited for plays: not one asked for before Stop, another song or a closed sheet.
+        let Some(wanted) = self.drops.awaiting.take() else { return };
         self.drops.fetching_audio = false;
         match result {
-            Ok((path, start)) => {
+            Ok((path, start)) if path == wanted && self.drops.open => {
                 win::play_wav(&path);
                 self.drops.playing = Some((start, Instant::now()));
             }
+            Ok(_) => {}
             Err(message) => self.drops.error = Some(message),
         }
     }
 
-    fn save_drops_now(&mut self) {
+    /// Sends the list now. An empty list is saved as such: this song has no drops.
+    pub fn save_drops_now(&mut self) {
         if self.drops.dirty.take().is_none() {
             return;
         }
         if let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) {
-            let list: Vec<Value> = self.drops.marks.iter().map(|m| m.entry()).collect();
-            engine.save_drops(song, if list.is_empty() { None } else { Some(list) });
+            engine.save_drops(song, Some(self.drops.marks.iter().map(|m| m.entry()).collect()));
         }
     }
 
@@ -206,6 +216,7 @@ impl App {
             self.drops.playing = Some((start, Instant::now()));
         } else {
             self.drops.fetching_audio = true;
+            self.drops.awaiting = Some(out.clone());
             engine.audio(song, start, PLAY_S, &out);
         }
     }
@@ -213,6 +224,8 @@ impl App {
     fn stop_playing(&mut self) {
         win::stop_sound();
         self.drops.playing = None;
+        self.drops.fetching_audio = false;
+        self.drops.awaiting = None;
     }
 
     pub fn drops_sheet(&mut self, ui: &mut egui::Ui, area: Rect) {
@@ -283,6 +296,13 @@ impl App {
             },
         };
         views::quiet(ui, source);
+        if self.settings.pointer("/timing/drops") == Some(&Value::Bool(false)) {
+            ui.label(
+                RichText::new("Find drops is off in Settings: no song gets drops, these included, until it is on again.")
+                    .font(theme::small())
+                    .color(theme::CAUTION),
+            );
+        }
         if let Some(error) = &self.drops.error {
             ui.label(RichText::new(error).font(theme::small()).color(theme::ERROR));
         }
@@ -356,7 +376,7 @@ impl App {
                             .speed(0.01)
                             .fixed_decimals(2)
                             .suffix(" s")
-                            .range(0.05..=self.drops.timeline.as_ref().map_or(1.0, |tl| tl.seconds - 0.05)),
+                            .range(0.05..=self.drops.timeline.as_ref().map_or(1.0, |tl| (tl.seconds - 0.05).max(0.05))),
                     );
                     if response.on_hover_text("Exact time (drag or type; ← → nudge by 0.01 s, Shift by 0.1 s)").changed() {
                         self.drops.marks[i].t = t;
@@ -408,7 +428,7 @@ impl App {
             let factor = (zoom as f64) * (1.0 - wheel as f64 * 0.003).clamp(0.5, 2.0);
             if let Some(p) = pointer.filter(|_| (factor - 1.0).abs() > 1e-4) {
                 let at = t_of(p.x, v0, v1);
-                let span = ((v1 - v0) / factor).clamp(4.0, total);
+                let span = ((v1 - v0) / factor).max(4.0).min(total); // a song under 4 s: its whole length
                 let left = ((at - v0) / (v1 - v0)) * span;
                 v0 = (at - left).clamp(0.0, total - span);
                 v1 = v0 + span;
@@ -443,7 +463,7 @@ impl App {
         let mid = lane.center().y;
         let half = lane.height() * 0.42;
         let n = tl.level.len().max(1);
-        let columns = lane.width().max(1.0) as usize;
+        let columns = if tl.level.is_empty() { 0 } else { lane.width().max(1.0) as usize };
         for c in 0..columns {
             let a = v0 + (c as f64 / columns as f64) * span;
             let b = v0 + ((c + 1) as f64 / columns as f64) * span;

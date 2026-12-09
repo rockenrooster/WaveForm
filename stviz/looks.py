@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -105,11 +106,12 @@ def pick_circle(cfg: dict, state: dict, rng, mood=None, main: str | None = None)
 
 
 def visuals(man: dict | None = None) -> list[str]:
-    """The visuals a look can be asked for by name: every world, the channel looks (role "optin": the
-    default and its later versions) and the legacy ones (role "legacy": kept, shown last, never
-    picked for a song by the program)."""
+    """The visuals a look can be asked for by name: every world, new worlds waiting for the owner (role
+    "pick": never picked by the program yet), the channel looks (role "optin": the default and its
+    later versions) and the legacy ones (role "legacy": kept, shown last, never picked for a song by
+    the program)."""
     man = man or gl.manifest()
-    return [k for k, m in man.items() if {"main", "optin", "legacy"} & set(m["roles"])]
+    return [k for k, m in man.items() if {"main", "pick", "optin", "legacy"} & set(m["roles"])]
 
 
 def legacy(man: dict | None = None) -> list[str]:
@@ -216,11 +218,16 @@ def remember(look: Look, title: str, path=None) -> None:
     path = Path(path or LOOKS)
     try:
         book = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         book = {}
+    except (OSError, ValueError) as e:                 # never write over every other song's look
+        raise ValueError(f"{path} could not be read ({e}); it holds every song's look, so it was left as it is. "
+                         "Fix it or close what holds it, then render again.") from None
+    if not isinstance(book, dict):
+        raise ValueError(f"{path} is not a table of looks; it was left as it is.")
     book[title] = {"main": look.main, "drop": look.drop, "circle": look.circle, "palette": look.palette,
                    "seed": look.seed, "mood": look.mood}
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(dict(sorted(book.items())), indent=1), encoding="utf-8")
     tmp.replace(path)
 

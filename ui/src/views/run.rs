@@ -19,11 +19,8 @@ impl App {
         let rendering = self.rendering();
 
         if !rendering {
-            // "Same look" only goes with "Fits each song" (the engine refuses a look with keep).
-            if self.mode != LookMode::Fits && self.redo == Redo::Keep {
-                self.redo = Redo::New;
-            }
-            let to_make: Vec<&&crate::model::Song> = chosen.iter().filter(|s| !s.done || self.redo != Redo::Skip).collect();
+            let redo = self.redo_in_force();
+            let to_make: Vec<&&crate::model::Song> = chosen.iter().filter(|s| !s.done || redo != Redo::Skip).collect();
             let est = info.estimate.get(&quality).copied().unwrap_or_default();
             let seconds: f64 = to_make.iter().map(|s| s.seconds).sum();
             let n = to_make.len();
@@ -38,7 +35,15 @@ impl App {
             );
             if n > 0 {
                 let minutes = seconds * est.render_x + 15.0 * n as f64;
-                views::quiet(ui, format!("about {}, {}", size_words(seconds * est.mb_per_s), duration_words(minutes)));
+                let need = seconds * est.mb_per_s;
+                views::quiet(ui, format!("about {}, {}", size_words(need), duration_words(minutes)));
+                if info.free_bytes > 0.0 && need * 1_048_576.0 > info.free_bytes {
+                    ui.label(
+                        RichText::new(format!("Only {} free on that drive: not all of them will fit.", size_words(info.free_bytes / 1_048_576.0)))
+                            .font(theme::small())
+                            .color(CAUTION),
+                    );
+                }
             } else if chosen.is_empty() {
                 views::quiet(ui, "Pick songs on the left.");
             } else {
@@ -49,18 +54,29 @@ impl App {
                 ui.add_space(8.0);
                 ui.label(RichText::new(format!("Already made: {made}")).color(TEXT));
                 let keep_ok = self.mode == LookMode::Fits;
-                ui.radio_value(&mut self.redo, Redo::Skip, "Skip them").on_hover_text("Leave their videos as they are");
-                ui.radio_value(&mut self.redo, Redo::New, "Make again, new look").on_hover_text("Make them again; the look is picked again");
+                // What is shown is what will be done; the choice itself is kept for "Fits each song".
+                let mut shown = redo;
+                ui.radio_value(&mut shown, Redo::Skip, "Skip them").on_hover_text("Leave their videos as they are");
+                ui.radio_value(&mut shown, Redo::New, "Make again, new look").on_hover_text("Make them again; the look is picked again");
                 ui.add_enabled_ui(keep_ok, |ui| {
-                    ui.radio_value(&mut self.redo, Redo::Keep, "Make again, same look")
+                    ui.radio_value(&mut shown, Redo::Keep, "Make again, same look")
                         .on_hover_text("Make them again with the world, ring and seed they have, on today's engine")
                         .on_disabled_hover_text("Only with \"Fits each song\": another look was asked for");
                 });
+                if shown != redo {
+                    self.redo = shown;
+                }
             }
             ui.add_space(12.0);
-            let can = n > 0 && self.engine.is_some();
+            let can = n > 0 && self.engine.is_some() && !self.installing;
             let response = views::primary_button(ui, "Render", can, false);
-            let response = if can { response.on_hover_text("Start making the videos") } else { response.on_hover_text("Pick songs that need a video first") };
+            let response = if can {
+                response.on_hover_text("Start making the videos")
+            } else if self.installing {
+                response.on_hover_text("An update is being installed")
+            } else {
+                response.on_hover_text("Pick songs that need a video first")
+            };
             if response.clicked() && can {
                 self.start_render(&info, to_make.iter().map(|s| s.title.clone()).collect());
             }
@@ -90,7 +106,7 @@ impl App {
         }
         if let Some(run) = self.run.as_ref().filter(|r| r.ended) {
             ui.add_space(4.0);
-            let words = match (run.stopped, run.rendered, run.failed) {
+            let words = match (run.stopped || run.error.is_some(), run.rendered, run.failed) {
                 (true, r, _) => format!("Stopped. {r} made."),
                 (false, 1, 0) => format!("Done. 1 video in {}", run.output_dir),
                 (false, r, 0) => format!("Done. {r} videos in {}", run.output_dir),
@@ -109,21 +125,31 @@ impl App {
         }
     }
 
+    /// "Same look" only goes with "Fits each song" (the engine refuses a look with keep).
+    fn redo_in_force(&self) -> Redo {
+        if self.mode != LookMode::Fits && self.redo == Redo::Keep { Redo::New } else { self.redo }
+    }
+
     pub fn start_render(&mut self, info: &crate::model::Info, songs: Vec<String>) {
+        // A change made a moment ago goes out first; the engine starts once it is written.
+        self.save_settings_now();
+        self.save_drops_now();
         let Some(engine) = &self.engine else { return };
         let look = match self.mode {
             LookMode::Fits => "random".to_string(),
             LookMode::Default => "default".to_string(),
             LookMode::Pick => self.picked.clone(),
         };
-        let redo = match self.redo {
+        let redo = match self.redo_in_force() {
             Redo::Skip => "skip",
             Redo::New => "new",
             Redo::Keep => "keep",
         };
-        engine.render(json!({"songs": songs, "look": look, "redo": redo}));
+        self.runs += 1;
+        engine.render(self.runs, json!({"songs": songs, "look": look, "redo": redo}));
         let video_fps = info.qualities.get(&info.quality).map_or(60.0, |q| q.fps as f64);
         self.run = Some(Run {
+            id: self.runs,
             songs,
             quality: info.quality.clone(),
             output_dir: info.output_dir.clone(),

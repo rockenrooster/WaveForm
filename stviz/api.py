@@ -153,8 +153,11 @@ def _durations(songs: list) -> dict:
         key = f"{s}|{st.st_size}|{int(st.st_mtime)}"
         new[key] = old[key] if key in old else round(_duration(s), 2)
     if new != old:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(new), encoding="utf-8")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(new), encoding="utf-8")
+        except OSError:                                              # a folder that is not writable: no cache, same answer
+            pass
     return {s: new[f"{s}|{s.stat().st_size}|{int(s.stat().st_mtime)}"] for s in songs}
 
 
@@ -193,9 +196,15 @@ def info() -> int:
     for name, q in cfg["quality"].items():                     # the same size formula as the runner's plan
         scale = (q["width"] * q["height"] * q["fps"] / (2560 * 1440 * 60)) ** 0.6
         estimate[name] = {"mb_per_s": round(MB_PER_S * scale, 3), "render_x": RENDER_X.get(name, 1.0)}
+    import shutil
+    drive = next((p for p in (out_dir, *out_dir.parents) if p.is_dir()), None)    # the folder may not exist yet
+    try:
+        free = shutil.disk_usage(drive).free if drive else 0
+    except OSError:
+        free = 0
     say({"api": API, "root": str(gl.ROOT), "songs_dir": str(songs_dir), "output_dir": str(out_dir), "songs": rows,
          "visuals": visuals, "default": default, "quality": cfg["video"]["quality"], "qualities": cfg["quality"],
-         "estimate": estimate, "settings": _settings(cfg), "problems": problems})
+         "estimate": estimate, "settings": _settings(cfg), "problems": problems, "free_bytes": free})
     return 0
 
 
@@ -216,6 +225,8 @@ def render(job: dict) -> int:
         sel = songs
     elif want == "new":
         sel = [s for s in songs if s not in done]
+    elif not isinstance(want, list) or not all(isinstance(t, str) for t in want):
+        raise ValueError('"songs" must be "all", "new" or a list of titles')
     else:
         by_name = {s.stem.lower(): s for s in songs}
         missing = [t for t in want if t.lower() not in by_name]
@@ -248,10 +259,17 @@ def still(req: dict) -> int:
     with quiet():
         song = preview.load_song(a.song, a.fps)
         eng = preview._engine(a)
+    # As a render would draw it: the channel look in the colours Settings chose, no ring when rings are off.
+    from . import gl
+    man, colors = gl.manifest(), cfg["look"].get("emblem_colors", "cover")
+    if "ring" not in req and not cfg["look"].get("circle", True):
+        a.ring = "none"
     for it in items:
         scene, at = it.get("look", "default"), str(it.get("at", "drop"))
         try:
             scene = looks.resolve(scene, cfg) or cfg["look"].get("default", "emblem")
+            if "palette" not in req:
+                a.palette = colors if man.get(scene, {}).get("disc_art") == "emblem" else "cover"
             with quiet():
                 world = preview._load(eng, scene)
                 img = preview.shot(eng, song, world, preview._frame_index(song.f, at), a)
@@ -290,7 +308,11 @@ def settings(given: dict) -> int:
     An empty object puts everything back to config.toml."""
     from . import gl
     path = gl.ROOT / "user.json"
-    new = clean(given)
+    base = config.load(user=False)
+    new = _changed(clean(given), _settings(base))                # only what differs: a later default still reaches you
+    merged = config.load(new, user=False)
+    if config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
+        raise ValueError("The videos folder cannot be the songs folder or inside it: the songs folder is only read.")
     drops = _user().get("drops")                                  # the drops placed in the app are not settings: they stay
     if drops:
         new["drops"] = drops
@@ -299,19 +321,50 @@ def settings(given: dict) -> int:
     return 0
 
 
+def _changed(new: dict, base: dict) -> dict:
+    """new without the values config.toml already gives them."""
+    out = {}
+    for k, v in new.items():
+        b = base.get(k)
+        if isinstance(v, dict):
+            if sub := _changed(v, b if isinstance(b, dict) else {}):
+                out[k] = sub
+        elif k in ("songs_dir", "output_dir") and isinstance(b, str):
+            if os.path.normcase(os.path.normpath(os.path.expanduser(v))) != os.path.normcase(b):
+                out[k] = v
+        elif v != b:
+            out[k] = v
+    return out
+
+
 def _user() -> dict:
+    """user.json as a table; {} when there is none. A damaged one is kept as user.damaged.json, not lost."""
     from . import gl
+    path = gl.ROOT / "user.json"
     try:
-        return json.loads((gl.ROOT / "user.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        config.merge(config.load(user=False), data)                  # raises when config.load could not use it
+        return data
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        pass
+    try:
+        os.replace(path, path.with_name("user.damaged.json"))
+    except OSError:
+        pass
+    return {}
 
 
 def _write_user(data: dict) -> None:
+    """user.json written whole or not at all: a crash or two saves at once never leave half a file."""
     from . import gl
     path = gl.ROOT / "user.json"
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp = path.with_name(f"user.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, indent=1, ensure_ascii=False))
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, path)
 
 
@@ -376,8 +429,8 @@ def drops(req: dict) -> int:
     if want is None:
         table.pop(song.stem, None)
     else:
-        if not isinstance(want, list) or not want:
-            raise ValueError('"drops" must be a list of drops, or null')
+        if not isinstance(want, list):
+            raise ValueError('"drops" must be a list of drops ([] for none), or null')
         from .__main__ import _duration
         seconds = _duration(song)
         table[song.stem] = sorted((_drop_entry(x, seconds) for x in want), key=lambda x: float(str(x).split()[0]))
@@ -424,6 +477,9 @@ def main(argv=None) -> int:
                 "audio": audio}[cmd](req)
     except (ValueError, KeyError, OSError) as e:                     # a wrong request, a broken settings file
         say({"event": "error", "message": str(e) if not isinstance(e, KeyError) else f"missing: {e}"})
+        return 2
+    except (Exception, SystemExit) as e:                             # anything else still reaches the app as words
+        say({"event": "error", "message": str(e) or type(e).__name__})
         return 2
 
 

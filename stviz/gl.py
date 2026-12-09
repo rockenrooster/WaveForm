@@ -64,12 +64,47 @@ def scene_meta(scene_id: str) -> dict:
     scene means adding one file: there is no registry to keep in sync."""
     src = (SH / "scenes" / f"{scene_id}.glsl").read_text(encoding="utf-8")
     m = re.search(r"/\*\s*meta\s*(.*?)\*/", src, re.S)
-    return {"id": scene_id, **(json.loads(m.group(1)) if m else {})}
+    try:
+        return {"id": scene_id, **(json.loads(m.group(1)) if m else {})}
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{scene_id}: its meta comment is not valid JSON ({e})") from None
 
 
 def manifest() -> dict:
     """{id: meta} for every pickable scene: shaders/scenes/*.glsl minus files starting with "_"."""
     return {p.stem: scene_meta(p.stem) for p in sorted((SH / "scenes").glob("*.glsl")) if not p.stem.startswith("_")}
+
+
+# What a scene's "roles" may hold (docs/SCENES.md section 1). "pick": a new world that is only used when it is picked
+# by name (the app's Pick gallery) until the owner moves it to "main", where "Fits each song" can choose it.
+ROLES = {"main", "drop", "pick", "optin", "legacy", "circle"}
+
+
+def check_scenes() -> list[str]:
+    """Everything wrong with the scenes' meta, one sentence each; [] when all are fine. Needs no GPU, so CI runs it on
+    every push: a scene with broken meta would stop the app from listing any look. (tests/acceptance.py also compiles
+    and draws every scene.)"""
+    bad, pals = [], palettes()
+    for p in sorted((SH / "scenes").glob("*.glsl")):
+        if p.stem.startswith("_"):
+            continue
+        try:
+            meta = scene_meta(p.stem)
+            missing = [k for k in ("title", "family", "roles", "energy", "demo_palette") if k not in meta]
+            if missing:
+                bad.append(f"{p.stem}: meta lacks {', '.join(missing)}")
+                continue
+            if not meta["roles"] or not set(meta["roles"]) <= ROLES:
+                bad.append(f"{p.stem}: roles {meta['roles']} must be some of {', '.join(sorted(ROLES))}")
+            if meta["demo_palette"] not in pals:
+                bad.append(f"{p.stem}: demo_palette {meta['demo_palette']!r} is not in palettes.json")
+            mood = meta.get("mood", (0.5, 0.5))
+            if len(mood) != 2 or not all(0.0 <= float(v) <= 1.0 for v in mood):
+                bad.append(f"{p.stem}: mood must be [energy, brightness], each 0..1, not {mood}")
+            disc_spec(meta)
+        except (ValueError, TypeError) as e:
+            bad.append(str(e) if str(e).startswith(p.stem) else f"{p.stem}: {e}")
+    return bad
 
 
 # The disc system (docs/ART_DIRECTION.md section 3). A world's meta may set "disc", "rings" and

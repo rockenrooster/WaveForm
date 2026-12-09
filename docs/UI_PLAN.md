@@ -42,13 +42,13 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 
 | Command | stdin | stdout |
 |---|---|---|
-| `info` | none | one object: `api`, `root`, `songs_dir`, `output_dir`, `songs[]`, `visuals[]`, `default`, `quality`, `qualities{}`, `estimate{}`, `settings{}`, `problems[]` |
+| `info` | none | one object: `api`, `root`, `songs_dir`, `output_dir`, `songs[]`, `visuals[]`, `default`, `quality`, `qualities{}`, `estimate{}`, `settings{}`, `problems[]`, `free_bytes` (on the videos folder's drive) |
 | `render` | a job | events, one per line (below) |
 | `still` | `{"song", "look", "at", "width", "height", "out"}`, or `"items": [{"look", "at", "out"}]` for several pictures of one song in one process | `{"path", "look", "at"}` per picture (`"path": null` and a `message` when one fails) |
 | `covers` | `{"out_dir", "size"}` | `{"title", "path"}` per song, then `{"event":"end","count"}` |
-| `settings` | settings object | `{"saved", "settings"}` (the drops placed in the app, user.json `drops`, are kept) |
+| `settings` | settings object | `{"saved", "settings"}`: user.json keeps only what differs from config.toml (so a later default still arrives), and the drops placed in the app; a videos folder in the songs folder is refused |
 | `timeline` | `{"song", "points"}` | `{"title", "seconds", "level": [0..1], "hits": [[s, strength]], "found": [{"t", "main"}], "pinned", "source"}` |
-| `drops` | `{"song", "drops": [73.4, "113.0 soft"] \| null}` | `{"saved", "pinned", "source"}`: the song's list goes to user.json `drops` and wins over config.toml's; null removes it |
+| `drops` | `{"song", "drops": [73.4, "113.0 soft"] \| null}` | `{"saved", "pinned", "source"}`: the song's list goes to user.json `drops` and wins over config.toml's; `[]` means no drops; null removes it |
 | `audio` | `{"song", "start", "seconds", "out"}` | `{"path", "start", "seconds"}`: that stretch as a WAV, to listen round a drop |
 
 `info.songs[]`: `title`, `file`, `done` (has a video), `video` (its path or null), `look` (the saved look or

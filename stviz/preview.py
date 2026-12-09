@@ -54,7 +54,7 @@ PREROLL = 150          # frames simulated before a still of a feedback scene
 REVIEW_OTHERS = "Before We Fall,Fragments of Forever,Unstoppable"
 COVER_SONGS = ("Aurora Pulse", "Aetheric Horizon", "Before We Fall", "Feather Light", "Fragments of Forever",
                "Gold to Silver", "Unstoppable", "Above the Clouds")
-_CACHE_V = 10           # bump when analyze.py changes what it computes
+_CACHE_V = 11           # bump when analyze.py changes what it computes
 
 
 def _cfg() -> dict:
@@ -107,7 +107,8 @@ def features(song: str, fps: int = 60, pins="config", find: bool | None = None) 
     trim = bool(cfg["timing"]["trim_silence"])
     at = cfg.get("drops", {}).get(Path(song).stem) if pins == "config" else pins
     find = bool(cfg["timing"].get("drops", True)) if find is None else find
-    path = CACHE / "analysis" / f"{_key(song, fps, trim, find, tuple(str(x) for x in (at or ())))}.pkl"
+    pins_key = None if at is None else tuple(str(x) for x in at)       # [] (no drops) is not None (the finder's)
+    path = CACHE / "analysis" / f"{_key(song, fps, trim, find, pins_key)}.pkl"
     try:
         f = pickle.loads(path.read_bytes())
         return dataclasses.replace(f, _pcm=f._pcm.astype(np.float32), _lp=f._lp.astype(np.float32))

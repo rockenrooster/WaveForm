@@ -40,11 +40,22 @@ impl App {
                     ui.horizontal(|ui| {
                         let songs_missing =
                             self.info.as_ref().is_some_and(|i| i.problems.iter().any(|p| p.contains("songs folder") || p.starts_with("No songs")));
-                        let width = if self.engine.is_none() || songs_missing { 330.0 } else { 120.0 };
+                        let settings_damaged = self.info_error.as_ref().is_some_and(|e| e.contains("user.json"));
+                        let width = if self.engine.is_none() || songs_missing || settings_damaged { 330.0 } else { 120.0 };
                         ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
                         if views::button(ui, "Try again").clicked() {
                             let ctx = ui.ctx().clone();
                             self.connect(&ctx);
+                        }
+                        if settings_damaged
+                            && views::button(ui, "Reset the settings")
+                                .on_hover_text("Every setting back to the defaults. The damaged file is kept as user.damaged.json.")
+                                .clicked()
+                        {
+                            self.loading = true;
+                            self.settings = json!({});
+                            self.settings_dirty = Some(std::time::Instant::now());
+                            self.save_settings_now();
                         }
                         if self.engine.is_none()
                             && views::button(ui, "Choose the engine folder…").clicked()

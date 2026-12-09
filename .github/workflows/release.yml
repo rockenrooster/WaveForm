@@ -20,14 +20,18 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      # Actions are pinned to the commits of their v7 tags. No token is left in .git/config while code builds.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          persist-credentials: false
 
       - name: Resolve version
         shell: pwsh
+        env:
+          INPUT_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          $tag = "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          $tag = $env:INPUT_TAG
           if ($tag -notmatch '^v(\d+\.\d+\.\d+\.\d+)$') { throw "Tag must look like v0.1.0.0" }
           "TAG=$tag" >> $env:GITHUB_ENV
           "VERSION=$($matches[1])" >> $env:GITHUB_ENV
@@ -39,23 +43,30 @@ jobs:
           $channel = (Select-String -Path rust-toolchain.toml -Pattern 'channel = "([^"]+)"').Matches[0].Groups[1].Value
           rustup toolchain install $channel --profile minimal --target x86_64-pc-windows-msvc
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
 
-      - name: Install Inno Setup
+      - name: Inno Setup
         shell: pwsh
-        run: choco install innosetup --no-progress -y
+        run: |
+          # The runner image has it (6.7.1 on 2026-12-09); install that version only when it does not.
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version 6.7.1 --no-progress -y }
 
       - name: Tests
         working-directory: ui
         run: cargo test --locked
 
+      # Built without the signing key: no build script, package or compiler ever sees it.
       - name: Build the installer
+        shell: pwsh
+        run: .\build.ps1 -Version $env:VERSION -NoIncrement
+
+      - name: Sign the update manifest
         shell: pwsh
         env:
           WAVEFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.WAVEFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
-        run: .\build.ps1 -Version $env:VERSION -NoIncrement
+        run: .\build.ps1 -Version $env:VERSION -SignOnly
 
       - name: Publish the release
         shell: pwsh

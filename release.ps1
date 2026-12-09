@@ -21,6 +21,10 @@ try {
     $branch = (git branch --show-current).Trim()
     if (!$branch) { throw "Not on a branch." }
     if (!(git remote get-url origin 2>$null)) { throw "No git remote named origin." }
+    # The repository is public, and a commit carries its author's email: only GitHub's private address goes out.
+    if ((git config user.email) -notmatch '@users\.noreply\.github\.com$') {
+        throw "git user.email is not a users.noreply.github.com address. Set it for this repository: git config user.email <id>+<login>@users.noreply.github.com"
+    }
 
     if ($Version) { & .\build.ps1 -Version $Version } else { & .\build.ps1 }
     $Version = (Get-Content ui\VERSION -Raw).Trim()
@@ -28,6 +32,8 @@ try {
     if (git tag --list $tag) { throw "Tag $tag exists already." }
     if (git ls-remote --tags origin "refs/tags/$tag") { throw "Remote tag $tag exists already." }
 
+    $new = @(git ls-files --others --exclude-standard)
+    if ($new) { Write-Host "New files going into the public repository:`n  $($new -join "`n  ")" -ForegroundColor Yellow }
     RunGit add -A
     git diff --cached --quiet
     if ($LASTEXITCODE -eq 1) { RunGit commit -m ($Message ? $Message : "Release $tag") }

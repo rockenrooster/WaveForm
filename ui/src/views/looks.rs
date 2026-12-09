@@ -31,8 +31,9 @@ impl App {
             self.still_song = Some(song.title.clone());
         }
         let no_selection = self.selected.is_empty();
+        let default = self.default_look(&info);
         let shown: Vec<&Visual> = match self.mode {
-            LookMode::Default => info.visuals.iter().filter(|v| v.kind == "default" || v.kind == "channel").collect(),
+            LookMode::Default => channel_looks(&info),
             LookMode::Fits => info.visuals.iter().filter(|v| v.kind != "legacy").collect(),
             LookMode::Pick => info.visuals.iter().collect(),
         };
@@ -41,12 +42,13 @@ impl App {
         }
         let chosen: Option<String> = match self.mode {
             LookMode::Pick => Some(self.picked.clone()),
-            LookMode::Default => Some(info.default.clone()),
+            LookMode::Default => Some(default.clone()),
             LookMode::Fits => song.as_ref().and_then(|s| s.look.as_ref()).map(|l| l.main.clone()).filter(|m| info.visuals.iter().any(|v| &v.id == m)),
         };
 
         // Ask for what is missing: the large picture first, then the tiles, then the other moments.
-        if let Some(song) = &song {
+        // Not while rendering: a still takes the GPU and a CPU core from the render.
+        if let Some(song) = song.as_ref().filter(|_| !rendering) {
             let mut wanted: Vec<(String, Moment)> = Vec::new();
             if let Some(id) = &chosen {
                 wanted.push((id.clone(), self.moment));
@@ -55,7 +57,7 @@ impl App {
             if let Some(id) = &chosen {
                 wanted.extend([Moment::Calm, Moment::Groove, Moment::Drop].into_iter().map(|m| (id.clone(), m)));
             }
-            self.want_stills(song, &wanted);
+            self.want_stills(ui.ctx(), song, &wanted);
         }
 
         let hint = match (self.mode, no_selection) {
@@ -98,13 +100,13 @@ impl App {
                             let ready = path.as_ref().filter(|p| self.ready.contains(*p));
                             let selected = match self.mode {
                                 LookMode::Pick => visual.id == self.picked,
-                                LookMode::Default => visual.id == info.default,
+                                LookMode::Default => visual.id == default,
                                 LookMode::Fits => false,
                             };
                             let enabled = self.mode != LookMode::Fits && !rendering;
-                            let name = if visual.kind == "default" { format!("{} (default)", visual.title) } else { visual.title.clone() };
-                            let response = views::tile(ui, tile_w, ready.map(|p| p.as_path()), &name, selected, dim, enabled);
+                            let name = if visual.id == default { format!("{} (default)", visual.title) } else { visual.title.clone() };
                             let failed = path.as_ref().is_some_and(|p| self.failed.contains(p));
+                            let response = views::tile(ui, tile_w, ready.map(|p| p.as_path()), &name, selected, dim, enabled, !failed && !rendering);
                             let response =
                                 if failed { response.on_hover_text("This picture could not be made") } else { response.on_hover_text(&visual.title) };
                             if response.clicked() {
@@ -118,7 +120,7 @@ impl App {
         if let Some(id) = picked_now {
             match self.mode {
                 LookMode::Pick => self.picked = id,
-                LookMode::Default if id != info.default => self.set_setting(&["look", "default"], json!(id)),
+                LookMode::Default if id != default => self.set_setting(&["look", "default"], json!(id)),
                 _ => {}
             }
         }
@@ -126,21 +128,30 @@ impl App {
         // The large picture and its moment.
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let title = match (&chosen, self.mode) {
-                (Some(id), _) => info.visuals.iter().find(|v| &v.id == id).map_or(id.clone(), |v| v.title.clone()),
-                (None, _) => "Picked when the song is made".to_string(),
+            let title = match &chosen {
+                Some(id) => {
+                    let name = info.visuals.iter().find(|v| &v.id == id).map_or(id.clone(), |v| v.title.clone());
+                    format!("{name}{}", song.as_ref().map_or(String::new(), |s| format!(" on {}", s.title)))
+                }
+                None => "Picked for each song when it is made".to_string(),
             };
-            let on = song.as_ref().map_or(String::new(), |s| format!(" on {}", s.title));
-            ui.label(egui::RichText::new(format!("{title}{on}")).color(theme::TEXT));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.set_max_width(210.0);
-                views::segmented(
-                    ui,
-                    &mut self.moment,
-                    &[(Moment::Calm, "calm", "A quiet part"), (Moment::Groove, "groove", "A busy part"), (Moment::Drop, "drop", "Just after the first drop")],
-                    chosen.is_some(),
-                );
-            });
+            ui.label(egui::RichText::new(title).color(theme::TEXT));
+            // The moments only mean something when there is a picture to show them in.
+            if chosen.is_some() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.set_max_width(210.0);
+                    views::segmented(
+                        ui,
+                        &mut self.moment,
+                        &[
+                            (Moment::Calm, "calm", "A quiet part"),
+                            (Moment::Groove, "groove", "A busy part"),
+                            (Moment::Drop, "drop", "Just after the first drop"),
+                        ],
+                        true,
+                    );
+                });
+            }
         });
         let rect = ui.available_rect_before_wrap();
         let h = rect.height().min(rect.width() * 9.0 / 16.0);
@@ -150,8 +161,15 @@ impl App {
             (Some(s), Some(id)) => {
                 let path = self.still(s, id, self.moment);
                 let ready = self.ready.contains(&path).then_some(path.as_path());
-                let label = if self.failed.contains(&path) { "This picture could not be made" } else { "Making the picture" };
-                views::picture(ui, pic, ready, label, R_PANEL, if no_selection { 0.4 } else { 0.0 });
+                let failed = self.failed.contains(&path);
+                let label = if failed {
+                    "This picture could not be made"
+                } else if rendering {
+                    "Pictures are made again after the render"
+                } else {
+                    "Making the picture"
+                };
+                views::picture(ui, pic, ready, label, R_PANEL, if no_selection { 0.4 } else { 0.0 }, !failed && !rendering);
             }
             _ => {
                 ui.painter().rect_filled(pic, R_PANEL, theme::RAISED);
@@ -161,13 +179,26 @@ impl App {
         }
     }
 
-    pub fn still(&self, song: &crate::model::Song, visual: &str, moment: Moment) -> PathBuf {
-        let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
-        crate::cache::still_path(&root, &song.title, &song.file, visual, moment.word())
+    /// The version "Default" means: the one just chosen here, before the engine has answered.
+    pub fn default_look(&self, info: &crate::model::Info) -> String {
+        self.settings.pointer("/look/default").and_then(|v| v.as_str()).unwrap_or(&info.default).to_string()
     }
 
-    /// Queues the pictures not on disk yet. A song change drops what was queued for the last one.
-    fn want_stills(&mut self, song: &crate::model::Song, wanted: &[(String, Moment)]) {
+    pub fn still(&self, song: &crate::model::Song, visual: &str, moment: Moment) -> PathBuf {
+        let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
+        let setting = |path: &str| self.settings.pointer(path).map_or(String::new(), |v| v.to_string());
+        let look = format!("{}|{}|{}", setting("/look/emblem_colors"), setting("/look/circle"), song.drops.as_ref().map_or(String::new(), |d| d.to_string()));
+        crate::cache::still_path(&root, &song.title, &song.file, visual, moment.word(), &look)
+    }
+
+    /// Queues the pictures not on disk yet. A song change drops what was queued for the last one,
+    /// and the last song's pictures leave memory (each is about 2 MB of RAM and of video memory).
+    fn want_stills(&mut self, ctx: &egui::Context, song: &crate::model::Song, wanted: &[(String, Moment)]) {
+        if self.lane_song.as_deref() != Some(song.title.as_str()) {
+            for path in self.ready.drain() {
+                ctx.forget_image(&views::file_uri(&path));
+            }
+        }
         let Some(engine) = &self.engine else { return };
         let mut items = Vec::new();
         for (visual, moment) in wanted {
@@ -196,4 +227,12 @@ impl App {
         }
         engine.stills(&song.file, items);
     }
+}
+
+/// The channel look's versions in a fixed order (the first version, "emblem", is v1): choosing
+/// another default must not move the tiles under the pointer.
+pub fn channel_looks(info: &crate::model::Info) -> Vec<&Visual> {
+    let mut looks: Vec<&Visual> = info.visuals.iter().filter(|v| v.kind == "default" || v.kind == "channel").collect();
+    looks.sort_by_key(|v| if v.id == "emblem" { String::new() } else { v.id.clone() });
+    looks
 }

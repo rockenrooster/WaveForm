@@ -23,22 +23,37 @@ DEFAULTS = {
 
 
 def merge(base: dict, over: dict) -> dict:
-    """over laid on base, in place: tables key by key, everything else replaced."""
+    """over laid on base, in place: tables key by key, everything else replaced. ValueError when over puts a plain
+    value where base has a table (a hand-edited "video": "high" would break every later cfg["video"][...])."""
+    if not isinstance(over, dict):
+        raise ValueError("settings must be a table")
     for k, v in over.items():
-        if isinstance(v, dict) and isinstance(base.get(k), dict):
+        if isinstance(base.get(k), dict):
+            if not isinstance(v, dict):
+                raise ValueError(f'"{k}" must be a table')
             merge(base[k], v)
         else:
             base[k] = v
     return base
 
 
-def load(overrides: dict | None = None, root: Path | None = None) -> dict:
-    """The settings as a dict. Raises OSError / tomllib.TOMLDecodeError / ValueError (a broken user.json)."""
+def inside(path: Path, folder: Path) -> bool:
+    """path is folder or somewhere inside it (case and .. ignored, as Windows does)."""
+    p, f = (os.path.normcase(os.path.realpath(x)) for x in (path, folder))
+    return p == f or p.startswith(f.rstrip("\\/") + os.sep)
+
+
+def load(overrides: dict | None = None, root: Path | None = None, user: bool = True) -> dict:
+    """The settings as a dict (user=False: config.toml alone). Raises OSError / tomllib.TOMLDecodeError /
+    ValueError (a broken user.json, named)."""
     root = Path(root or ROOT)
     cfg = merge({k: dict(v) for k, v in DEFAULTS.items()}, tomllib.loads((root / "config.toml").read_text(encoding="utf-8")))
-    user = root / "user.json"
-    if user.is_file():
-        merge(cfg, json.loads(user.read_text(encoding="utf-8")))
+    path = root / "user.json"
+    if user and path.is_file():
+        try:
+            merge(cfg, json.loads(path.read_text(encoding="utf-8")))
+        except ValueError as e:
+            raise ValueError(f"{path} is damaged ({e}). Reset the settings, or fix or delete that file.") from None
     if overrides:
         merge(cfg, overrides)
     for k in ("songs_dir", "output_dir"):                       # "~/Videos/..." works on any machine

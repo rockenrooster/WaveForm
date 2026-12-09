@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.0.4
+
+- Videos go to your Videos folder (`Videos\WaveForm`) instead of the app's own folder; Settings → Folders changes it.
+- New looks that arrive in later updates show in Pick first; "Fits each song" uses them once they are approved.
+- Safer saving: settings and drops are written one at a time, in order, and pending changes are saved before WaveForm closes, renders or installs an update. Only settings you changed are kept, so later defaults still reach you.
+- The videos folder can no longer be the songs folder (a video named like its song would replace it). A damaged looks.json stops a render instead of being overwritten; a damaged user.json can be reset from the problem screen and is kept as user.damaged.json.
+- Render: Stop deletes the half-made video; a render that started while an update downloaded is not killed; Render waits until the last one has fully ended; the summary warns when the drive is too small.
+- Drops: an empty list now means "no drops" for that song; Listen and the song arrows no longer play or load the wrong song; a note says when Find drops is off.
+- Pictures: they follow the colour and ring settings and the song's drops, leave memory when another song is shown, pause while rendering, and a missing cover no longer keeps the window busy.
+- Smaller fixes: songs made earlier get Play and Show in folder (right-click); long titles end in an ellipsis; the list scrolls smoothly; the window fits smaller screens; Esc closes lists first; panics on very short songs are gone.
+- Releases are signed in their own step, so the signing key never meets the build tools.
+
 ## 0.1.0.3
 
 - Settings: the default look is chosen from three pictures, as the plan draws it.

@@ -23,6 +23,8 @@ pub struct Info {
     /// Kept as JSON: the app sends the whole object back on every change.
     pub settings: Value,
     pub problems: Vec<String>,
+    /// Free bytes on the videos folder's drive (0: not known).
+    pub free_bytes: f64,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -34,6 +36,8 @@ pub struct Song {
     pub video: Option<String>,
     pub look: Option<SavedLook>,
     pub seconds: f64,
+    /// The song's drop list by ear, as the engine reads it (null: the finder's). Part of a still's key.
+    pub drops: Option<Value>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -190,6 +194,8 @@ pub struct Finished {
 
 /// A render, from Render to the engine's `end` (or a stop).
 pub struct Run {
+    /// Which render this is (Msg::Render carries it).
+    pub id: u64,
     pub songs: Vec<String>,
     pub quality: String,
     pub output_dir: String,
@@ -303,6 +309,7 @@ mod tests {
     #[test]
     fn a_run_follows_the_events() {
         let mut run = Run {
+            id: 1,
             songs: vec![],
             quality: String::new(),
             output_dir: String::new(),

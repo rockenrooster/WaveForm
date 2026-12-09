@@ -14,6 +14,8 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   ffmpeg 8.0.1 (pinned by SHA-256) into `runtime\`; `installer\WaveForm.iss` installs per user. Updates are FastTaskMgr
   Rust's pattern: a signed manifest per release (`keys\update-signing-private.pem`, git-ignored; the repository secret
   holds the same key), checked with WinHTTP and Windows' own crypto.
+- Videos folder: `build.ps1` sets the installed copy's `output_dir` to `~/Videos/WaveForm` (owner's yes, 2026-12-09);
+  this folder's `config.toml` keeps `output`. Settings → Folders → Videos folder changes either (`user.json`).
 - Checks: `cd ui; cargo test` (unit tests), `cargo test -- --ignored` (renders, Stop, a failing song, through the app's
   engine link), `tests\api_test.py`, and screenshots taken with `WAVEFORM_SCREENSHOT=file.png` (see `ui\src\main.rs`).
 - Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.

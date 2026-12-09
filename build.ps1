@@ -6,10 +6,13 @@
 #   .\build.ps1 -Version 0.2.0.0      that version
 #   .\build.ps1 -NoIncrement          the version in ui\VERSION as it is
 #   .\build.ps1 -ExeOnly              WaveForm.exe only (no runtime, no installer)
+#   .\build.ps1 -SignOnly             sign artifacts\WaveForm-Setup.exe's update manifest, nothing else (the
+#                                     release workflow's own step: the key never meets the build)
 param(
     [string]$Version,
     [switch]$NoIncrement,
-    [switch]$ExeOnly
+    [switch]$ExeOnly,
+    [switch]$SignOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -71,8 +74,8 @@ function Write-SignedUpdateManifest([string]$Version, [string]$SetupPath, [strin
     }
     if ([string]::IsNullOrWhiteSpace($key)) {
         Remove-Item $ManifestPath, $SignaturePath -Force -ErrorAction SilentlyContinue
-        if ($env:GITHUB_ACTIONS -eq "true") { throw "WAVEFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM is required to sign update manifests." }
-        Write-Warning "No signing key (keys\update-signing-private.pem); skipped the signed update manifest."
+        if ($SignOnly) { throw "WAVEFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM (or keys\update-signing-private.pem) is required to sign." }
+        if ($env:GITHUB_ACTIONS -ne "true") { Write-Warning "No signing key (keys\update-signing-private.pem); skipped the signed update manifest." }
         return
     }
     $rsa = [Security.Cryptography.RSA]::Create()
@@ -93,13 +96,21 @@ if ($Version) {
     if ($Version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "Version must be x.y.z.w" }
     $newVersion = $Version
 }
-elseif ($NoIncrement -or $ExeOnly) {
+elseif ($NoIncrement -or $ExeOnly -or $SignOnly) {
     $newVersion = $current
 }
 else {
     $newVersion = "$($matches[1]).$($matches[2]).$($matches[3]).$([int]$matches[4] + 1)"
 }
 [IO.File]::WriteAllText($versionPath, "$newVersion`n")
+
+if ($SignOnly) {
+    $setup = Join-Path $root "artifacts\WaveForm-Setup.exe"
+    if (!(Test-Path $setup)) { throw "Build first: $setup is missing." }
+    Write-SignedUpdateManifest -Version $newVersion -SetupPath $setup -ManifestPath "$setup.manifest.json" -SignaturePath "$setup.manifest.sig"
+    Write-Host "Signed the update manifest for $newVersion" -ForegroundColor Green
+    return
+}
 
 # ---------------------------------------------------------------------------------- the exe
 # Cargo reads ui\.cargo\config.toml (static C runtime) and ui\rust-toolchain.toml from the current folder.
@@ -136,6 +147,12 @@ Copy-Item $builtExe $stage
 foreach ($file in "config.toml", "palettes.json", "requirements.txt", "README.md", "LICENSE", "THIRD-PARTY-NOTICES.md") {
     Copy-Item (Join-Path $root $file) $stage
 }
+# An installed copy keeps its videos in the user's Videos folder, not in the app's own folder (Settings changes it).
+$stagedConfig = Join-Path $stage "config.toml"
+$configText = [IO.File]::ReadAllText($stagedConfig)
+$installedConfig = $configText -replace '(?m)^output_dir\s*=\s*"[^"]*"', 'output_dir   = "~/Videos/WaveForm"'
+if ($installedConfig -eq $configText) { throw "config.toml has no output_dir line to set for the installed copy." }
+[IO.File]::WriteAllText($stagedConfig, $installedConfig, [Text.UTF8Encoding]::new($false))
 foreach ($dir in "stviz", "shaders", "assets") {
     Copy-Item (Join-Path $root $dir) $stage -Recurse
 }

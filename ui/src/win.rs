@@ -74,7 +74,7 @@ pub fn show_in_folder(path: &str) {
 
 /// A Job Object that kills every process in it when it is closed or killed: the engine starts
 /// ffmpeg as its own child, so killing python.exe alone would leave the encoder running.
-pub struct Job(HANDLE);
+pub struct Job(HANDLE, std::sync::atomic::AtomicBool);
 
 // A job handle may be used from any thread.
 unsafe impl Send for Job {}
@@ -86,7 +86,7 @@ impl Job {
         if handle.is_null() {
             return None;
         }
-        let job = Job(handle);
+        let job = Job(handle, std::sync::atomic::AtomicBool::new(false));
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         let ok = unsafe {
@@ -107,8 +107,14 @@ impl Job {
         unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle() as HANDLE) != 0 }
     }
 
+    /// Ends what is in the job, and anything put in it later (a Stop that comes before the process).
     pub fn kill(&self) {
+        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
         unsafe { TerminateJobObject(self.0, 1) };
+    }
+
+    pub fn killed(&self) -> bool {
+        self.1.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 

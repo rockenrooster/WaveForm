@@ -159,19 +159,27 @@ pub fn placeholder(ui: &Ui, rect: Rect, name: &str, radius: u8) {
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
 }
 
-/// A picture, or its placeholder. `dim` fades it (0 = as is).
-pub fn picture(ui: &Ui, rect: Rect, path: Option<&Path>, name: &str, radius: u8, dim: f32) {
+/// A picture, or while it is on its way (`waiting`) its shimmering placeholder, or a still blank one
+/// when none will come (no cover, a picture that failed): only waiting repaints.
+pub fn picture(ui: &Ui, rect: Rect, path: Option<&Path>, name: &str, radius: u8, dim: f32, waiting: bool) {
     match path {
         Some(path) => {
             let tint = Color32::WHITE.gamma_multiply(1.0 - dim);
             egui::Image::from_uri(file_uri(path)).corner_radius(radius).tint(tint).show_loading_spinner(false).paint_at(ui, rect);
         }
-        None => placeholder(ui, rect, name, radius),
+        None if waiting => placeholder(ui, rect, name, radius),
+        None => {
+            ui.painter().rect_filled(rect, radius, RAISED);
+            if !name.is_empty() {
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::small(), QUIET);
+            }
+        }
     }
 }
 
 /// A gallery tile: the picture (16:9) and the visual's name under it.
-pub fn tile(ui: &mut Ui, width: f32, path: Option<&Path>, name: &str, selected: bool, dim: f32, enabled: bool) -> Response {
+#[allow(clippy::too_many_arguments)]
+pub fn tile(ui: &mut Ui, width: f32, path: Option<&Path>, name: &str, selected: bool, dim: f32, enabled: bool, waiting: bool) -> Response {
     let pic_h = (width * 9.0 / 16.0).round();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, pic_h + 24.0), if enabled { Sense::click() } else { Sense::hover() });
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, name));
@@ -182,7 +190,7 @@ pub fn tile(ui: &mut Ui, width: f32, path: Option<&Path>, name: &str, selected: 
             ui.painter().rect_filled(pic.expand(k as f32 * 2.5), R_PANEL + k * 2, VIOLET.gamma_multiply(0.07 * sel / k as f32));
         }
     }
-    picture(ui, pic, path, "", R_PANEL, dim);
+    picture(ui, pic, path, "", R_PANEL, dim, waiting);
     let hovered = enabled && response.hovered();
     let stroke = if selected {
         Stroke::new(2.0, VIOLET.gamma_multiply(sel.max(0.4)))

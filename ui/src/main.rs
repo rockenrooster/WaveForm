@@ -139,6 +139,16 @@ pub struct App {
     pub installing: bool,
     pub drops: views::drops::Editor,
     screenshot: Option<(PathBuf, Instant)>,
+    /// Renders started; the last one is `run`'s id.
+    pub runs: u64,
+    /// Settings saves sent and not answered yet: an answer is shown only when it is the last.
+    settings_in_flight: usize,
+    /// Songs whose file has no cover picture (the engine said so).
+    pub no_cover: HashSet<String>,
+    /// The song list the covers were last asked for (a new folder or new songs asks again).
+    covers_for: Vec<String>,
+    /// The smallest window was fitted to the screen.
+    min_size_fitted: bool,
 }
 
 impl App {
@@ -197,6 +207,11 @@ impl App {
             installing: false,
             drops: views::drops::Editor::default(),
             screenshot: std::env::var_os("WAVEFORM_SCREENSHOT").map(|p| (PathBuf::from(p), Instant::now())),
+            runs: 0,
+            settings_in_flight: 0,
+            no_cover: HashSet::new(),
+            covers_for: Vec::new(),
+            min_size_fitted: false,
         };
         app.connect(&cc.egui_ctx);
         std::thread::spawn(cache::prune);
@@ -205,12 +220,15 @@ impl App {
 
     /// Finds the engine and asks it what there is.
     pub fn connect(&mut self, ctx: &egui::Context) {
+        if let Some(old) = self.engine.take() {
+            old.stop_all(); // nothing of the old one may run on unwatched
+        }
         self.engine = Location::find(self.engine_folder.as_deref()).map(|location| Engine::new(location, self.tx.clone(), ctx.clone()));
         self.info_error = None;
+        self.covers_for.clear();
         if let Some(engine) = &self.engine {
             self.loading = true;
             engine.info();
-            engine.covers(&cache::covers_dir());
             // Only an installed copy updates itself; a development folder is updated with git.
             if engine.location.is_bundled() && std::env::var_os("WAVEFORM_DEV").is_none() && self.updater.last_result().is_none() {
                 let updater = self.updater.clone();
@@ -229,8 +247,28 @@ impl App {
         }
     }
 
+    /// A render is on, from Render until its engine process has exited (not only until its `end`).
     pub fn rendering(&self) -> bool {
-        self.run.as_ref().is_some_and(|run| !run.ended)
+        self.run.as_ref().is_some_and(|run| !run.ended) || self.engine.as_ref().is_some_and(Engine::rendering)
+    }
+
+    /// Sends a settings change now instead of a moment later.
+    pub fn save_settings_now(&mut self) {
+        if self.settings_dirty.take().is_some()
+            && let Some(engine) = &self.engine
+        {
+            self.settings_in_flight += 1;
+            engine.save_settings(self.settings.clone());
+        }
+    }
+
+    /// Before the app closes or an update replaces the engine: every change sent and written.
+    pub fn flush_saves(&mut self) {
+        self.save_settings_now();
+        self.save_drops_now();
+        if let Some(engine) = &self.engine {
+            engine.wait_for_writes(Duration::from_secs(8));
+        }
     }
 
     /// The song the pictures show: the first selected one, else the one shown last.
@@ -248,7 +286,16 @@ impl App {
                 self.loading = false;
                 self.info_error = None;
                 let info = *info;
-                if !self.selected_on_start {
+                cache::forget_times(); // a song or shader may have changed since
+                let titles: Vec<String> = info.songs.iter().map(|s| s.title.clone()).collect();
+                if titles != self.covers_for
+                    && let Some(engine) = &self.engine
+                {
+                    engine.covers(&cache::covers_dir()); // the engine skips the ones it has made already
+                    self.covers_for = titles;
+                }
+                // "Not made" is selected on the first list that has songs (a songs folder chosen later counts).
+                if !self.selected_on_start && !info.songs.is_empty() {
                     self.selected = info.songs.iter().filter(|s| !s.done).map(|s| s.title.clone()).collect();
                     self.selected_on_start = true;
                     if std::env::var_os("WAVEFORM_AUTORENDER").is_some() {
@@ -278,22 +325,32 @@ impl App {
                 self.loading = false;
                 self.info_error = Some(message);
             }
-            Msg::Settings(Ok(settings)) => {
-                self.settings_error = None;
-                if self.settings_dirty.is_none() {
-                    self.settings = settings;
+            Msg::Settings(result) => {
+                self.settings_in_flight = self.settings_in_flight.saturating_sub(1);
+                // An older answer must not undo a newer change: only the last one in flight is shown.
+                let last = self.settings_in_flight == 0 && self.settings_dirty.is_none();
+                match result {
+                    Ok(settings) => {
+                        self.settings_error = None;
+                        if last {
+                            self.settings = settings;
+                        }
+                    }
+                    Err(message) => self.settings_error = Some(message),
                 }
-                self.refresh();
+                if last {
+                    self.refresh();
+                }
             }
-            Msg::Settings(Err(message)) => {
-                self.settings_error = Some(message);
-                self.refresh();
-            }
-            Msg::Cover { title, path } => {
-                if let Some(path) = path {
+            Msg::Cover { title, path } => match path {
+                Some(path) => {
+                    self.no_cover.remove(&title);
                     self.covers.insert(title, path);
                 }
-            }
+                None => {
+                    self.no_cover.insert(title);
+                }
+            },
             Msg::Still { out, ok } => {
                 self.pending.remove(&out);
                 if ok {
@@ -303,19 +360,33 @@ impl App {
                     self.failed.insert(out);
                 }
             }
-            Msg::Render(event) => {
-                if let Some(run) = self.run.as_mut() {
+            Msg::Render { run: id, event } => {
+                if let Some(run) = self.run.as_mut().filter(|r| r.id == id) {
                     run.apply(event);
                 }
             }
-            Msg::RenderExited { code, log } => {
-                if let Some(run) = self.run.as_mut() {
+            Msg::RenderExited { run: id, code, log } => {
+                if let Some(run) = self.run.as_mut().filter(|r| r.id == id) {
                     if !run.ended && !run.stopped && code != Some(0) && run.error.is_none() {
                         let last = log.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
                         run.error = Some(if last.is_empty() { "The engine stopped unexpectedly.".into() } else { format!("The engine stopped: {last}") });
                     }
+                    if let Some(current) = run.current.take().filter(|_| !run.ended) {
+                        // A stopped or crashed song leaves a half-written video, often GBs: the engine is gone, so remove it here.
+                        if !run.output_dir.is_empty() {
+                            let _ = std::fs::remove_file(std::path::Path::new(&run.output_dir).join(format!("{}.part.mp4", current.title)));
+                        }
+                        let message = if run.stopped { "Stopped before it was finished." } else { "Not finished: the engine stopped." };
+                        run.finished.push(model::Finished {
+                            title: current.title,
+                            path: None,
+                            seconds: 0.0,
+                            flash: 0.0,
+                            flash_over_s: 0.0,
+                            message: Some(message.into()),
+                        });
+                    }
                     run.ended = true;
-                    run.current = None;
                 }
                 self.stop_asked = false;
                 self.refresh();
@@ -335,19 +406,18 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(250));
             return;
         }
-        self.settings_dirty = None;
-        if let Some(engine) = &self.engine {
-            engine.save_settings(self.settings.clone());
-        }
+        self.save_settings_now();
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
         let typing = ctx.text_edit_focused();
+        // Esc belongs to an open list or the close dialog first: they close themselves.
+        let esc_taken = self.close_asked || egui::Popup::is_any_open(ctx);
         ctx.input_mut(|i| {
             if i.consume_key(Modifiers::COMMAND, Key::F) {
                 ctx.memory_mut(|m| m.request_focus(egui::Id::unique("song-search")));
             }
-            if i.consume_key(Modifiers::NONE, Key::Escape) {
+            if !esc_taken && i.consume_key(Modifiers::NONE, Key::Escape) {
                 if self.drops.open {
                     self.close_drops();
                 } else if self.settings_open {
@@ -506,6 +576,16 @@ impl eframe::App for App {
         self.close_guard(&ctx);
         self.take_screenshot(&ctx);
         self.finish_update(&ctx);
+        if !self.min_size_fitted
+            && let Some(monitor) = ctx.input(|i| i.viewport().monitor_size)
+        {
+            // 1180 x 760 points does not fit a 1080p screen at 150 % or a 768-pixel-high one: fit it to the screen.
+            self.min_size_fitted = true;
+            let fit = egui::vec2(1180f32.min(monitor.x - 40.0), 760f32.min(monitor.y - 100.0)).max(egui::vec2(640.0, 480.0));
+            if fit != egui::vec2(1180.0, 760.0) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(fit));
+            }
+        }
         if self.rendering() {
             ctx.request_repaint_after(Duration::from_millis(100)); // the bar eases between events
         }
@@ -514,10 +594,13 @@ impl eframe::App for App {
             self.header(ui);
             self.status_line(ui);
             let ready = self.engine.is_some() && self.info.as_ref().is_some_and(|i| i.problems.is_empty()) && self.info_error.is_none();
-            if !ready {
+            // While a render runs its panel and Stop stay, whatever a refresh says; the status line tells.
+            let render_on = self.rendering() && self.info.is_some();
+            if !ready && !render_on {
                 self.problems(ui);
                 return;
             }
+            let covered = self.settings_open || self.drops.open; // the sheet's columns take no focus under it
             egui::Panel::left("songs")
                 .exact_size(320.0)
                 .resizable(false)
@@ -536,12 +619,18 @@ impl eframe::App for App {
                 .show_separator_line(false)
                 .frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 16, top: 8, bottom: 16 }))
                 .show(ui, |ui| {
+                    if covered {
+                        ui.disable();
+                    }
                     theme::card().show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
                         self.render_panel(ui);
                     });
                 });
             egui::CentralPanel::no_frame().frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 16 })).show(ui, |ui| {
+                if covered {
+                    ui.disable();
+                }
                 theme::card().show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     self.looks(ui);
@@ -558,6 +647,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.flush_saves(); // a name typed or a drop moved just before closing is kept
         if let Some(engine) = &self.engine {
             engine.stop_all();
         }

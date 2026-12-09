@@ -44,3 +44,4 @@ jobs:
           python -m compileall -q stviz tools tests
           $env:PYTHONPATH = $PWD
           python -m stviz.analyze --selftest
+          python -c "from stviz import gl; bad = gl.check_scenes(); print(*bad or ['every scene meta is fine'], sep='\n'); raise SystemExit(bool(bad))"

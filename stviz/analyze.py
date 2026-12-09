@@ -536,7 +536,7 @@ def _drops_from(secs, hits, pl, bs, sub, air, fps, pins=None, grid="auto"):
     def real(j, b):                                              # a section of its own at drop level, the sub-bass arriving with it: not a build-up
         return b - j >= 6 * fps and m(j, min(j + 8 * fps, b)) - T >= -2.5 and F(j)["SUBa"] - F(j)["SUBb"] >= 5.0
 
-    if pins:
+    if pins is not None:                                         # [] (placed in the app): this song has no drops
         want = []
         for x in pins:
             t = float(str(x).lower().replace("soft", "").strip())

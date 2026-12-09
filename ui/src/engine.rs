@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use eframe::egui;
 use serde_json::{Value, json};
@@ -24,13 +25,35 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub enum Msg {
     Info(Result<Box<Info>, String>),
     Settings(Result<Value, String>),
-    Cover { title: String, path: Option<PathBuf> },
-    Still { out: PathBuf, ok: bool },
-    Render(Event),
-    RenderExited { code: Option<i32>, log: String },
-    Timeline { song: String, result: Result<Box<crate::model::Timeline>, String> },
-    Drops { song: String, result: Result<Value, String> },
-    Audio { result: Result<(PathBuf, f64), String> },
+    Cover {
+        title: String,
+        path: Option<PathBuf>,
+    },
+    Still {
+        out: PathBuf,
+        ok: bool,
+    },
+    /// `run` names the render the line belongs to, so a late line of an old one changes nothing.
+    Render {
+        run: u64,
+        event: Event,
+    },
+    RenderExited {
+        run: u64,
+        code: Option<i32>,
+        log: String,
+    },
+    Timeline {
+        song: String,
+        result: Result<Box<crate::model::Timeline>, String>,
+    },
+    Drops {
+        song: String,
+        result: Result<Value, String>,
+    },
+    Audio {
+        result: Result<(PathBuf, f64), String>,
+    },
 }
 
 /// Where the engine is: the folder with `stviz\`, and the Python that runs it.
@@ -98,22 +121,30 @@ impl Location {
     /// Runs one engine command to the end. Each JSON line goes to `on_line`; a line that is not
     /// JSON is logged and skipped. Returns the exit code and the end of stderr (tracebacks).
     fn run(&self, api_command: &str, request: Option<&Value>, job: &Job, on_line: &mut dyn FnMut(Value)) -> Result<(Option<i32>, String), String> {
+        if job.killed() {
+            return Ok((None, "Stopped.".into()));
+        }
         let mut child = self.command(api_command).spawn().map_err(|e| format!("The engine could not start: {e}"))?;
         job.assign(&child);
+        if job.killed() {
+            let _ = child.kill(); // stopped while it was starting
+        }
         if let Some(mut stdin) = child.stdin.take() {
             let body = request.map(Value::to_string).unwrap_or_default();
             let _ = stdin.write_all(body.as_bytes());
         }
         let stderr = child.stderr.take().map(|mut pipe| {
             std::thread::spawn(move || {
-                let mut text = String::new();
-                let _ = pipe.read_to_string(&mut text);
-                text
+                let mut bytes = Vec::new();
+                let _ = pipe.read_to_end(&mut bytes);
+                String::from_utf8_lossy(&bytes).into_owned()
             })
         });
         if let Some(stdout) = child.stdout.take() {
-            for line in BufReader::new(stdout).lines() {
+            // By bytes: a driver or ffmpeg writing a non-UTF-8 line must not end the reading (and the render with it).
+            for line in BufReader::new(stdout).split(b'\n') {
                 let Ok(line) = line else { break };
+                let line = String::from_utf8_lossy(&line);
                 if line.trim().is_empty() {
                     continue;
                 }
@@ -145,6 +176,15 @@ pub fn log(text: &str) {
     }
 }
 
+/// Waits (at most `limit`) until the writer has done every task sent before this call.
+fn wait_for(writer: &Sender<Task>, limit: Duration) -> bool {
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let marker: Task = Box::new(move || {
+        let _ = done.send(());
+    });
+    writer.send(marker).is_ok() && wait.recv_timeout(limit).is_ok()
+}
+
 /// The message the engine gives for a refused request (`{"event":"error","message":...}`).
 fn error_message(value: &Value) -> Option<String> {
     (value.get("event").and_then(Value::as_str) == Some("error"))
@@ -171,20 +211,36 @@ struct Lane {
     running: Mutex<Option<Arc<Job>>>,
 }
 
+type Task = Box<dyn FnOnce() + Send>;
+
 pub struct Engine {
     pub location: Location,
     tx: Sender<Msg>,
     ctx: egui::Context,
     render_job: Arc<Mutex<Option<Arc<Job>>>>,
     lane: Arc<Lane>,
+    /// Everything that writes user.json, and the timeline that reads it, runs here one at a time in
+    /// the order it was asked for: two saves never race, and a read sees every save before it.
+    writer: Sender<Task>,
 }
 
 impl Engine {
     pub fn new(location: Location, tx: Sender<Msg>, ctx: egui::Context) -> Engine {
         let lane = Arc::new(Lane { state: Mutex::new(LaneState::default()), wake: Condvar::new(), running: Mutex::new(None) });
-        let engine = Engine { location, tx, ctx, render_job: Arc::default(), lane };
+        let (writer, tasks) = std::sync::mpsc::channel::<Task>();
+        std::thread::spawn(move || {
+            for task in tasks {
+                task();
+            }
+        });
+        let engine = Engine { location, tx, ctx, render_job: Arc::default(), lane, writer };
         engine.start_lane();
         engine
+    }
+
+    /// Waits (at most `limit`) until every save asked for so far has been written.
+    pub fn wait_for_writes(&self, limit: Duration) -> bool {
+        wait_for(&self.writer, limit)
     }
 
     fn sender(&self) -> impl Fn(Msg) + Send + 'static {
@@ -195,7 +251,7 @@ impl Engine {
         }
     }
 
-    /// A one-shot command on its own thread.
+    /// A one-shot command on its own thread, or in the writer's line for the commands that touch user.json.
     fn call(
         &self,
         api_command: &'static str,
@@ -204,13 +260,18 @@ impl Engine {
         done: impl FnOnce(Result<(Option<i32>, String), String>) + Send + 'static,
     ) {
         let location = self.location.clone();
-        std::thread::spawn(move || {
+        let task = move || {
             let Some(job) = Job::new() else {
                 done(Err("Windows refused to make a job object for the engine.".into()));
                 return;
             };
             done(location.run(api_command, request.as_ref(), &job, &mut on_line));
-        });
+        };
+        if matches!(api_command, "settings" | "drops" | "timeline") {
+            let _ = self.writer.send(Box::new(task));
+        } else {
+            std::thread::spawn(task);
+        }
     }
 
     pub fn info(&self) {
@@ -340,32 +401,37 @@ impl Engine {
         self.render_job.lock().is_ok_and(|job| job.is_some())
     }
 
-    pub fn render(&self, job_request: Value) {
+    /// Starts render number `run`. It begins once every save asked for before it is written, so the
+    /// engine reads the settings and drops the window shows.
+    pub fn render(&self, run: u64, job_request: Value) {
         let Some(job) = Job::new().map(Arc::new) else {
-            (self.sender())(Msg::RenderExited { code: None, log: "Windows refused to make a job object for the engine.".into() });
+            (self.sender())(Msg::RenderExited { run, code: None, log: "Windows refused to make a job object for the engine.".into() });
             return;
         };
         if let Ok(mut slot) = self.render_job.lock() {
             *slot = Some(job.clone());
         }
-        let (send, location, slot) = (self.sender(), self.location.clone(), self.render_job.clone());
+        let (send, location, slot, writer) = (self.sender(), self.location.clone(), self.render_job.clone(), self.writer.clone());
         std::thread::spawn(move || {
+            wait_for(&writer, Duration::from_secs(30));
             let mut on_line = |line: Value| match serde_json::from_value::<Event>(line.clone()) {
                 Ok(event) => {
                     // Every event but progress goes to engine.log: what ran, with which look and drops.
                     if !matches!(event, Event::Progress { .. }) {
                         log(&format!("render: {line}"));
                     }
-                    send(Msg::Render(event))
+                    send(Msg::Render { run, event })
                 }
                 Err(_) => log(&format!("render: unknown line {line}")),
             };
             let outcome = location.run("render", Some(&job_request), &job, &mut on_line);
-            if let Ok(mut slot) = slot.lock() {
+            if let Ok(mut slot) = slot.lock()
+                && slot.as_ref().is_some_and(|held| Arc::ptr_eq(held, &job))
+            {
                 *slot = None;
             }
             let (code, log) = outcome.unwrap_or_else(|message| (None, message));
-            send(Msg::RenderExited { code, log });
+            send(Msg::RenderExited { run, code, log });
         });
     }
 
@@ -466,7 +532,7 @@ mod tests {
     //! copy, to prove it carries its own Python and ffmpeg); the default is this project.
     use super::*;
     use std::sync::mpsc::channel;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     fn setup(name: &str) -> (Engine, std::sync::mpsc::Receiver<Msg>, PathBuf) {
         let root = std::env::var_os("WAVEFORM_TEST_ROOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
@@ -495,7 +561,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(600);
         while Instant::now() < deadline {
             match rx.recv_timeout(Duration::from_secs(1)) {
-                Ok(Msg::Render(event)) => {
+                Ok(Msg::Render { event, .. }) => {
                     kinds.push(format!("{event:?}").split([' ', '{', '(']).next().unwrap_or("").to_string());
                     on(&event);
                 }
@@ -519,7 +585,7 @@ mod tests {
     #[ignore]
     fn renders_stops_and_renders_again() {
         let (engine, rx, dir) = setup("render");
-        engine.render(job(&dir, &["One"]));
+        engine.render(1, job(&dir, &["One"]));
         let (kinds, code) = events_until_exit(&rx, |_| {});
         eprintln!("render: {kinds:?} exit {code:?}");
         assert_eq!(code, Some(0));
@@ -529,7 +595,7 @@ mod tests {
         assert!(std::fs::metadata(dir.join("out").join("One.mp4")).unwrap().len() > 10_000);
 
         // Stop in the middle: nothing of the engine may stay behind.
-        engine.render(job(&dir, &["Two"]));
+        engine.render(1, job(&dir, &["Two"]));
         let mut stopped = false;
         let (kinds, code) = events_until_exit(&rx, |event| {
             if !stopped && matches!(event, Event::Progress { frame, .. } if *frame > 120.0) {
@@ -546,7 +612,7 @@ mod tests {
         assert!(dir.join("out").join("Two.part.mp4").exists(), "a stopped render leaves its .part.mp4");
 
         // The next render of that song works (and clears the .part.mp4).
-        engine.render(job(&dir, &["Two"]));
+        engine.render(1, job(&dir, &["Two"]));
         let (_, code) = events_until_exit(&rx, |_| {});
         assert_eq!(code, Some(0));
         assert!(dir.join("out").join("Two.mp4").exists() && !dir.join("out").join("Two.part.mp4").exists());
@@ -558,7 +624,7 @@ mod tests {
     fn a_failing_song_says_why_and_the_batch_goes_on() {
         let (engine, rx, dir) = setup("failing");
         std::fs::write(dir.join("songs").join("Broken.wav"), b"not a wave file").unwrap();
-        engine.render(job(&dir, &["Broken", "One"]));
+        engine.render(1, job(&dir, &["Broken", "One"]));
         let mut failed = None;
         let (kinds, _) = events_until_exit(&rx, |event| {
             if let Event::Failed { message, .. } = event {

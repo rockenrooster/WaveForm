@@ -147,18 +147,19 @@ impl App {
 
         Self::group(ui, "The default look");
         let current = self.get_str(&["look", "default"], "emblem");
-        let channel: Vec<(String, String)> = self
-            .info
-            .as_ref()
-            .map_or(Vec::new(), |i| i.visuals.iter().filter(|v| v.kind == "default" || v.kind == "channel").map(|v| (v.id.clone(), v.title.clone())).collect());
+        let channel: Vec<(String, String)> =
+            self.info.as_ref().map_or(Vec::new(), |i| super::looks::channel_looks(i).into_iter().map(|v| (v.id.clone(), v.title.clone())).collect());
+        let rendering = self.rendering();
         // Three tiles: each version on the song the Look column shows (the same pictures as its gallery).
         let song = self.picture_song().cloned();
         let width = ((ui.available_width() - 2.0 * theme::GRID) / 3.0).floor().clamp(60.0, 160.0);
         let mut picked = None;
         ui.horizontal(|ui| {
             for (id, title) in &channel {
-                let path = song.as_ref().map(|s| self.still(s, id, crate::Moment::Drop)).filter(|p| self.ready.contains(p));
-                let response = views::tile(ui, width, path.as_deref(), title, *id == current, 0.0, true);
+                let path = song.as_ref().map(|s| self.still(s, id, crate::Moment::Drop));
+                let waiting = !rendering && path.as_ref().is_some_and(|p| !self.failed.contains(p));
+                let path = path.filter(|p| self.ready.contains(p));
+                let response = views::tile(ui, width, path.as_deref(), title, *id == current, 0.0, true, waiting);
                 if response.on_hover_text("What \"Default\" means").clicked() && *id != current {
                     picked = Some(id.clone());
                 }
@@ -209,7 +210,8 @@ impl App {
         });
         for (name, q) in &qualities {
             let mut pick = current.clone();
-            let label = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+            let mut chars = name.chars();
+            let label = chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect());
             ui.horizontal(|ui| {
                 if ui.radio_value(&mut pick, name.clone(), label).changed() {
                     self.set_setting(&["video", "quality"], json!(name));
@@ -258,10 +260,8 @@ impl App {
         ui.add_space(14.0);
         if views::button(ui, "Reset everything to the defaults").on_hover_text("Every setting back to what config.toml says").clicked() {
             self.settings = json!({});
-            self.settings_dirty = None;
-            if let Some(engine) = &self.engine {
-                engine.save_settings(json!({}));
-            }
+            self.settings_dirty = Some(std::time::Instant::now());
+            self.save_settings_now();
         }
 
         Self::group(ui, "WaveForm");
@@ -332,7 +332,14 @@ impl App {
         type Slot = Arc<std::sync::Mutex<Option<crate::Result<std::path::PathBuf>>>>;
         let Some(slot) = ctx.data(|d| d.get_temp::<Slot>(egui::Id::unique("update-download"))) else { return };
         let Some(outcome) = slot.lock().ok().and_then(|mut s| s.take()) else { return };
+        if self.rendering() {
+            // Render is off while installing, but one that started before the download must not be killed.
+            self.installing = false;
+            self.update_error = Some("The update is downloaded; it installs when you press Install again after the render.".into());
+            return;
+        }
         match outcome.and_then(|path| {
+            self.flush_saves();
             if let Some(engine) = &self.engine {
                 engine.stop_all();
             }

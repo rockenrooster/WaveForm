@@ -24,7 +24,7 @@ and helper (`pal`, `palc`, `spec`, `specAt`, `wave`, `fbm`, `fbm3`, `tnoise`, `c
 |---|---|
 | `title` | Display name. |
 | `family` | `spectrum`, `space`, `nature`, `geometry`, `fluid`, `abstract`. The picker avoids pairing main and drop scenes of the same family. |
-| `roles` | `["main"]`, `["drop"]` or both. Drop scenes must read as *more* than a main scene. |
+| `roles` | `["main"]`, `["drop"]` or both. Drop scenes must read as *more* than a main scene. A new world starts as `["pick"]`: it is in the app's Pick gallery and can be asked for by name, but "Fits each song" never chooses it until the owner says it may and it becomes `["main"]`. Others: `optin` (the channel looks), `legacy` (retired, shown last), `circle` (ring styles). |
 | `energy` | 1 calm, 2 medium, 3 intense. A drop scene is never calmer than its main scene. |
 | `feedback` | `true` if the scene reads `u_prev`. It is then rendered with 1 sub-sample and keeps state. |
 | `demo_palette` | Palette the contact sheet uses for this scene. |
@@ -185,6 +185,27 @@ Stills lie about motion. The three defects that reached review in finished-looki
 clouds that went white for single frames) were invisible on the contact sheet and obvious in
 `strip` and `qa`. When `qa --where 3` names a moment, look at it:
 `strip <id> --song "Break The Sky" --at <t> --step 0.033 --fps 30`.
+
+## 4b. Into the app, and out to installed copies
+
+Nothing in the app needs changing for a new scene. The engine's `info` lists every visual it finds
+(`gl.manifest()`), so the scene shows up in the app's gallery as soon as the file is in
+`shaders\scenes\`. The app makes the gallery pictures through the engine, and its cache key includes
+the shader file's time, so editing a scene redraws its picture.
+
+1. Write `shaders\scenes\<id>.glsl` with `"roles": ["pick"]`. While you work, name it `_<id>.glsl` if a
+   render is running (see `CLAUDE.md`), and rename it when the render is done.
+2. Check it: section 4's list, plus
+   `python -c "from stviz import gl; print(gl.check_scenes())"` must print `[]`. CI runs the same check
+   on every push, and `tests\acceptance.py` compiles and draws every scene.
+3. Run `.\build.ps1 -ExeOnly` and look at it in `WaveForm.exe` (Look, Pick). The owner judges it there,
+   or in a whole video they ask for.
+4. When the owner asks for a release, `.\release.ps1` ships it. Installed copies get it from
+   Settings → Updates, and the installer replaces `shaders\` whole, so a removed or renamed scene
+   disappears too. Videos already made keep their look: a song's `*.look.json` names its scene, so
+   never rename or delete a scene that a sidecar uses. Retire it as `legacy` instead.
+5. When the owner approves it for automatic choice, change its role to `"main"` and give it a `mood`
+   (`docs/ART_DIRECTION.md` section 6).
 
 ## 5. Catalog (18)
 

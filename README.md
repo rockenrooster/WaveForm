@@ -19,7 +19,8 @@ when you press Install, its signature and hash are checked, and your settings, l
 
 One window: pick songs on the left, a look in the middle (Fits each song, Default, or Pick one), press Render on the
 right and watch it. **Settings** (top right) holds every option (find drops on or off, how strongly the picture reacts,
-the default look, quality, fades, folders); changes are saved at once. **Drops** (top right) shows one song on a
+the default look, quality, fades, folders); changes are saved at once. Videos go to `Videos\WaveForm` until you pick
+another folder there (a development copy uses `output\` in this folder). **Drops** (top right) shows one song on a
 timeline: place its main drops (the ring and the flash) and soft drops (the flash only) by hand, listen round each one,
 and they are used from the next render on.
 

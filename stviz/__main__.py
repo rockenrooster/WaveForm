@@ -146,6 +146,15 @@ def _preflight(cfg: dict, songs_dir: Path, quality: str) -> list[str]:
                        "then open a new window.")
     if not songs_dir.is_dir():
         bad.append(f"The songs folder does not exist: {songs_dir}\n   Set songs_dir in config.toml.")
+    elif config.inside(ROOT / cfg["output_dir"], songs_dir):              # a video named like its song would replace it
+        bad.append("The videos folder is the songs folder or inside it, and the songs folder is only read. "
+                   "Choose another videos folder (output_dir).")
+    try:                                                                   # every song's look: never rendered over blind
+        from .looks import LOOKS
+        if LOOKS.is_file() and not isinstance(json.loads(LOOKS.read_text(encoding="utf-8")), dict):
+            raise ValueError("it is not a table of looks")
+    except (OSError, ValueError) as e:
+        bad.append(f"{LOOKS} could not be read ({e}). It holds every song's look: fix it, or close what holds it.")
     if quality not in cfg["quality"]:
         bad.append(f'Unknown quality "{quality}". Choose one of: {", ".join(cfg["quality"])}.')
     man = manifest()

@@ -57,6 +57,8 @@ def _vis(eng, sc, f, i, pal):
 
 def test_scenes():
     man, pals = gl.manifest(), gl.palettes()
+    problems = gl.check_scenes()
+    assert not problems, "\n".join(problems)
     mains = [k for k, m in man.items() if "main" in m["roles"]]
     circles = [k for k, m in man.items() if "circle" in m["roles"]]
     assert len(mains) >= 12 and len(circles) >= 6 and "circle_none" in circles, \
@@ -79,7 +81,7 @@ def test_scenes():
         px = np.frombuffer(eng.frame(f, i, sc, pal=pals["static"], seed=0.5), np.uint8)
         assert px.size == 320 * 180 * 3, sid
         assert 1.0 < px.mean() < 200.0, f"{sid}: frame is black or blown out (mean {px.mean():.1f})"
-        if {"main", "optin"} & set(meta["roles"]) and not sc.feedback:
+        if {"main", "pick", "optin"} & set(meta["roles"]) and not sc.feedback:
             # alpha is disc visibility: in 0..1 everywhere
             vis = _vis(eng, sc, f, i, pals["static"])[::-1]
             assert vis.min() > -0.01 and vis.max() < 1.01, f"{sid}: alpha must be 0..1, is {vis.min():.2f}..{vis.max():.2f}"
