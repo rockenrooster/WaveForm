@@ -56,13 +56,21 @@ pub fn still_path(engine_root: &Path, song_title: &str, song_file: &str, visual:
 
 /// Deletes stills nobody looked at for 60 days (a still's file is touched when it is made).
 pub fn prune() {
-    let Ok(entries) = std::fs::read_dir(stills_dir()) else { return };
-    let old = SystemTime::now() - Duration::from_secs(60 * 24 * 3600);
-    for entry in entries.flatten() {
-        if entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old) {
-            let _ = std::fs::remove_file(entry.path());
+    // Stills after 60 days unseen; Listen's clips (1.5 MB each, quick to cut again) after 7.
+    for (dir, days) in [(stills_dir(), 60), (data_dir().join("audio"), 7)] {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        let old = SystemTime::now() - Duration::from_secs(days * 24 * 3600);
+        for entry in entries.flatten() {
+            if entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old) {
+                let _ = std::fs::remove_file(entry.path());
+            }
         }
     }
+}
+
+/// A file's modified time in seconds (remembered like the stills' keys).
+pub fn file_age(path: &str) -> u64 {
+    modified(Path::new(path))
 }
 
 #[cfg(test)]

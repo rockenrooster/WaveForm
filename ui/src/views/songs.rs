@@ -34,19 +34,17 @@ impl App {
             ui.add_space(12.0);
             views::quiet(ui, if info.songs.is_empty() { "No songs in the songs folder.".to_string() } else { format!("No song matches \"{}\".", self.search) });
         }
-        egui::ScrollArea::vertical().max_height(list_height).auto_shrink([false, false]).show_rows(ui, ROW, rows.len(), |ui, range| {
-            ui.spacing_mut().item_spacing.y = 4.0; // a row (ROW - 4) and its gap make exactly ROW, as show_rows counts
+        // show_rows adds the outer item spacing (8) to the height it is given: a row drawn ROW - 4 high plus that gap.
+        egui::ScrollArea::vertical().max_height(list_height).auto_shrink([false, false]).show_rows(ui, ROW - 4.0, rows.len(), |ui, range| {
             for &i in &rows[range] {
                 let song = &info.songs[i];
                 let selected = self.selected.contains(&song.title);
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW - 4.0), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, selected, &song.title));
-                let response = response.on_hover_text(match (selected, song.video.is_some()) {
-                    (true, true) => "Click to leave this song out (Shift+click for a range). Right-click: play its video",
-                    (true, false) => "Click to leave this song out (Shift+click for a range)",
-                    (false, true) => "Click to pick this song (Shift+click for a range). Right-click: play its video",
-                    (false, false) => "Click to pick this song (Shift+click for a range)",
-                });
+                let what = if selected { "Click to leave it out" } else { "Click to pick it" };
+                let video = if song.video.is_some() { ". Right-click: play its video" } else { "" };
+                // The full title first: the row cuts a long one.
+                let response = response.on_hover_text(format!("{}\n{what} (Shift+click for a range){video}", song.title));
                 if let Some(video) = &song.video {
                     response.context_menu(|ui| {
                         if ui.button("Play").clicked() {

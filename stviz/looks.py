@@ -24,12 +24,12 @@ from __future__ import annotations
 
 import json
 import math
-import os
+import time
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import gl
+from . import config, gl
 
 
 @dataclass
@@ -216,20 +216,25 @@ def remember(look: Look, title: str, path=None) -> None:
     but a video folder gets emptied: on 2026-12-08 all of output/ went during a render, and with the
     sidecars went every song's scene, ring and seed (a --keep-look render then picked new ones)."""
     path = Path(path or LOOKS)
-    try:
-        book = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        book = {}
-    except (OSError, ValueError) as e:                 # never write over every other song's look
-        raise ValueError(f"{path} could not be read ({e}); it holds every song's look, so it was left as it is. "
-                         "Fix it or close what holds it, then render again.") from None
+    for attempt in range(20):                          # another engine process may be replacing it this moment
+        try:
+            book = json.loads(path.read_text(encoding="utf-8"))
+            break
+        except FileNotFoundError:
+            book = {}
+            break
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+        except (OSError, ValueError) as e:             # never write over every other song's look
+            raise ValueError(f"{path} could not be read ({e}); it holds every song's look, so it was left as it is. "
+                             "Fix it or close what holds it, then render again.") from None
     if not isinstance(book, dict):
         raise ValueError(f"{path} is not a table of looks; it was left as it is.")
     book[title] = {"main": look.main, "drop": look.drop, "circle": look.circle, "palette": look.palette,
                    "seed": look.seed, "mood": look.mood}
-    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(dict(sorted(book.items())), indent=1), encoding="utf-8")
-    tmp.replace(path)
+    config.write_atomic(path, json.dumps(dict(sorted(book.items())), indent=1))
 
 
 def recall(title: str, path=None) -> Look | None:
@@ -249,4 +254,4 @@ def load_state(path) -> dict:
 
 
 def save_state(path, state: dict) -> None:
-    Path(path).write_text(json.dumps(state), encoding="utf-8")
+    config.write_atomic(path, json.dumps(state))

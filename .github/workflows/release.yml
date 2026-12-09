@@ -2,6 +2,10 @@ name: Release
 
 # Releases are tagged v<x.y.z.w> by release.ps1. The installer is built here from the tag, with the engine's own Python
 # and ffmpeg (pinned in build.ps1), and published with its signed update manifest, which installed copies check.
+#
+# Two jobs on two machines: "build" runs every compiler, package and build script and never has the signing key or a
+# token that can write; "publish" starts from a fresh checkout, takes only the installer from it, signs the manifest,
+# checks the signature with the key the app trusts, and publishes.
 on:
   push:
     tags:
@@ -14,26 +18,26 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  INPUT_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
-  release:
+  build:
     runs-on: windows-latest
     steps:
-      # Actions are pinned to the commits of their v7 tags. No token is left in .git/config while code builds.
+      # Actions are pinned to the commits of their major tags. No token is left in .git/config while code builds.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          ref: ${{ env.INPUT_TAG }}
           persist-credentials: false
 
       - name: Resolve version
         shell: pwsh
-        env:
-          INPUT_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           $tag = $env:INPUT_TAG
           if ($tag -notmatch '^v(\d+\.\d+\.\d+\.\d+)$') { throw "Tag must look like v0.1.0.0" }
-          "TAG=$tag" >> $env:GITHUB_ENV
           "VERSION=$($matches[1])" >> $env:GITHUB_ENV
 
       - name: Install Rust
@@ -47,6 +51,18 @@ jobs:
         with:
           python-version: "3.14"
 
+      # What CI checks, again here: a release must not wait on CI or ship what it would have stopped.
+      - name: The engine, its analysis and every scene's meta
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check -q -r requirements.txt
+          python -m compileall -q stviz tools tests
+          $env:PYTHONPATH = $PWD
+          python -m stviz.analyze --selftest
+          if ($LASTEXITCODE -ne 0) { throw "analysis self-test failed" }
+          python -c "from stviz import gl; bad = gl.check_scenes(); print(*bad or ['every scene meta is fine'], sep='\n'); raise SystemExit(bool(bad))"
+          if ($LASTEXITCODE -ne 0) { throw "a scene's meta is broken" }
+
       - name: Inno Setup
         shell: pwsh
         run: |
@@ -57,11 +73,44 @@ jobs:
         working-directory: ui
         run: cargo test --locked
 
-      # Built without the signing key: no build script, package or compiler ever sees it.
       - name: Build the installer
         shell: pwsh
         run: .\build.ps1 -Version $env:VERSION -NoIncrement
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: installer
+          path: |
+            artifacts/WaveForm-Setup.exe
+            artifacts/WaveForm-Setup.exe.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.INPUT_TAG }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: installer
+          path: artifacts
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          $tag = $env:INPUT_TAG
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+\.\d+)$') { throw "Tag must look like v0.1.0.0" }
+          "TAG=$tag" >> $env:GITHUB_ENV
+          "VERSION=$($matches[1])" >> $env:GITHUB_ENV
+
+      # Only PowerShell from this fresh checkout runs with the key: it hashes the installer, signs the manifest and
+      # verifies the signature with the public key compiled into the app (a wrong secret stops the release here).
       - name: Sign the update manifest
         shell: pwsh
         env:

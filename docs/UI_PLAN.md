@@ -55,7 +55,7 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 null: `main`, `circle`, `palette`, `seed`), `drops` (the owner's list for the song or null).
 `info.songs[].seconds`: the song's length (ffprobe, cached in `.cache/durations.json`). `info.estimate{quality}`:
 `mb_per_s` and `render_x` (render seconds per second of music), for the summary before a render.
-`info.visuals[]`: `id`, `title`, `kind` (`default`, `channel`, `world`, `legacy`), `family`, `rings`, `energy`.
+`info.visuals[]`: `id`, `title`, `kind` (`default`, `channel`, `world`, `pick`: new, shown in Pick only until approved, `legacy`), `family`, `rings`, `energy`.
 They come sorted: the default, the other channel looks (default_v2, default_v3), the worlds, legacy last.
 `info.problems[]`: plain sentences (ffmpeg missing, songs folder gone, no OpenGL). Not empty = nothing can render.
 
@@ -117,7 +117,7 @@ If the app needs something the engine does not say, add it to `stviz/api.py`, it
       src/theme.rs       every colour, size and radius in one place
       src/views/         songs.rs  looks.rs  run.rs  settings.rs  problems.rs
       src/cache.rs       pictures on disk: covers and look stills, keyed and aged
-      assets/            the window icon (from ..\assets\emblem.png), fonts if any are bundled
+      assets/            the app icon (icon.png, WaveForm.ico; tools\app_icon.py draws them, not the channel emblem), fonts if any are bundled
 
 - The UI thread never waits for the engine. `engine.rs` owns the process and a thread per pipe; it sends typed
   messages over a channel and asks egui for a repaint. One render process at a time; `still` and `covers`

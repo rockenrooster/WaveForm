@@ -87,6 +87,24 @@ function Write-SignedUpdateManifest([string]$Version, [string]$SetupPath, [strin
     finally {
         $rsa.Dispose()
     }
+
+    # The key the installed copies trust is the one compiled into the app: a manifest it would refuse is not published.
+    $source = Get-Content (Join-Path $ui "src\update\mod.rs") -Raw
+    $match = [regex]::Match($source, 'PUBLIC_KEY_PEM: &str = "(-----BEGIN PUBLIC KEY-----[^"]+-----END PUBLIC KEY-----)"')
+    if (!$match.Success) { throw "PUBLIC_KEY_PEM not found in ui\src\update\mod.rs." }
+    $public = [Security.Cryptography.RSA]::Create()
+    try {
+        $public.ImportFromPem($match.Groups[1].Value)
+        $ok = $public.VerifyData([IO.File]::ReadAllBytes($ManifestPath), [IO.File]::ReadAllBytes($SignaturePath),
+            [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    }
+    finally {
+        $public.Dispose()
+    }
+    if (!$ok) {
+        Remove-Item $ManifestPath, $SignaturePath -Force -ErrorAction SilentlyContinue
+        throw "The signing key is not the one the app trusts (ui\src\update\mod.rs): installed copies would refuse this update."
+    }
 }
 
 # ---------------------------------------------------------------------------------- version

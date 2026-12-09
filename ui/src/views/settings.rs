@@ -258,10 +258,26 @@ impl App {
         }
 
         ui.add_space(14.0);
-        if views::button(ui, "Reset everything to the defaults").on_hover_text("Every setting back to what config.toml says").clicked() {
-            self.settings = json!({});
-            self.settings_dirty = Some(std::time::Instant::now());
-            self.save_settings_now();
+        // Two steps: it takes the folders, the reactions, the quality and the artist name back at once.
+        let asked_id = egui::Id::unique("reset-asked");
+        let asked = ui.ctx().data(|d| d.get_temp::<bool>(asked_id)).unwrap_or(false);
+        if !asked {
+            if views::button(ui, "Reset everything to the defaults").on_hover_text("Every setting back to what config.toml says").clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(asked_id, true));
+            }
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                views::quiet(ui, "Every setting, folders included, back to the defaults?");
+                if ui.add(egui::Button::new(RichText::new("Reset").color(theme::ERROR))).clicked() {
+                    self.settings = json!({});
+                    self.settings_dirty = Some(std::time::Instant::now());
+                    self.save_settings_now();
+                    ui.ctx().data_mut(|d| d.insert_temp(asked_id, false));
+                }
+                if views::button(ui, "Keep them").clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp(asked_id, false));
+                }
+            });
         }
 
         Self::group(ui, "WaveForm");

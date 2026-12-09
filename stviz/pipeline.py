@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import cover
+from .config import write_atomic
 from .analyze import Features, analyze, drop_mix
 from .encode import open_encoder
 from .gl import Engine, cover_px, hex_to_linear, palettes, song_gain, song_soft
@@ -89,11 +90,11 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
             keep = {k: v for k, v in json.loads(side.read_text(encoding="utf-8")).items() if k == "measures"}
         except (OSError, ValueError, AttributeError):
             keep = {}
-        side.write_text(json.dumps(
+        write_atomic(side, json.dumps(                      # the song's look: never half a file after a crash
             {**keep, "main": look.main, "drop": look.drop, "circle": circle.id, "palette": look.palette, "colors": colors,
              "seed": look.seed, "mood": look.mood,
              "drops": [list(d) for d in f.drops], "duration": f.duration, "quality": cfg["video"]["quality"],
-             "flash": stats["flash"], "flash_over_s": stats["flash_over_s"]}), encoding="utf-8")
+             "flash": stats["flash"], "flash_over_s": stats["flash_over_s"]}))
         return stats
     finally:
         if enc is not None and enc.poll() is None:

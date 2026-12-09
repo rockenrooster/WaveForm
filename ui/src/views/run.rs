@@ -83,7 +83,10 @@ impl App {
         } else {
             let label = if self.stop_asked { "Stop the render?" } else { "Stop" };
             if views::primary_button(ui, label, true, true).on_hover_text("Stop after asking once; the song in progress is not saved").clicked() {
-                if self.stop_asked {
+                // The second click of a double-click is not the answer to the question it raised.
+                let considered = self.stop_asked_at.is_some_and(|at| at.elapsed() > std::time::Duration::from_millis(500));
+                if self.stop_asked && !considered {
+                } else if self.stop_asked {
                     if let Some(run) = self.run.as_mut() {
                         run.stopped = true;
                     }
@@ -93,6 +96,7 @@ impl App {
                     self.stop_asked = false;
                 } else {
                     self.stop_asked = true;
+                    self.stop_asked_at = Some(std::time::Instant::now());
                 }
             }
             if self.stop_asked && views::button(ui, "Keep going").clicked() {
@@ -101,16 +105,14 @@ impl App {
         }
 
         ui.add_space(12.0);
-        if let Some(run) = self.run.as_ref() {
-            self.run_view(ui, run);
-        }
+        // How it ended goes above the list of finished songs, which takes the rest of the column.
         if let Some(run) = self.run.as_ref().filter(|r| r.ended) {
-            ui.add_space(4.0);
-            let words = match (run.stopped || run.error.is_some(), run.rendered, run.failed) {
-                (true, r, _) => format!("Stopped. {r} made."),
-                (false, 1, 0) => format!("Done. 1 video in {}", run.output_dir),
-                (false, r, 0) => format!("Done. {r} videos in {}", run.output_dir),
-                (false, r, f) => format!("Done. {r} made, {f} failed."),
+            let words = match (run.stopped, run.error.is_some(), run.rendered, run.failed) {
+                (true, _, r, _) => format!("Stopped. {r} made."),
+                (false, true, r, _) => format!("Ended with an error. {r} made."),
+                (false, false, 1, 0) => format!("Done. 1 video in {}", run.output_dir),
+                (false, false, r, 0) => format!("Done. {r} videos in {}", run.output_dir),
+                (false, false, r, f) => format!("Done. {r} made, {f} failed."),
             };
             ui.horizontal_wrapped(|ui| {
                 views::quiet(ui, words);
@@ -119,9 +121,20 @@ impl App {
                 ui.label(RichText::new(error).font(theme::small()).color(ERROR));
             }
             let folder = run.output_dir.clone();
-            if !folder.is_empty() && views::button(ui, "Open folder").clicked() {
-                win::open(&folder);
-            }
+            ui.horizontal(|ui| {
+                if !folder.is_empty() && views::button(ui, "Open folder").clicked() {
+                    win::open(&folder);
+                }
+                if (run.error.is_some() || run.failed > 0)
+                    && views::button(ui, "Open log").on_hover_text("The engine's own account of what went wrong").clicked()
+                {
+                    win::open(&crate::cache::data_dir().join("engine.log").to_string_lossy());
+                }
+            });
+            ui.add_space(8.0);
+        }
+        if let Some(run) = self.run.as_ref() {
+            self.run_view(ui, run);
         }
     }
 
@@ -135,6 +148,8 @@ impl App {
         self.save_settings_now();
         self.save_drops_now();
         let Some(engine) = &self.engine else { return };
+        engine.stop_stills(); // the render needs the GPU; the pictures are asked for again after it
+        self.pending.clear();
         let look = match self.mode {
             LookMode::Fits => "random".to_string(),
             LookMode::Default => "default".to_string(),
@@ -163,12 +178,11 @@ impl App {
             lengths: info.songs.iter().map(|s| (s.title.clone(), s.seconds)).collect(),
             video_fps,
         });
-        self.expanded = None;
     }
 
     fn run_view(&self, ui: &mut egui::Ui, run: &Run) {
         if let Some(current) = &run.current {
-            ui.label(RichText::new(&current.title).font(theme::semibold(15.0)).color(TEXT));
+            ui.add(egui::Label::new(RichText::new(&current.title).font(theme::semibold(15.0)).color(TEXT)).truncate());
             match &current.look {
                 None => {
                     views::quiet(ui, "Listening to the song");
@@ -203,12 +217,13 @@ impl App {
         }
         egui::ScrollArea::vertical().id_salt("finished").auto_shrink([false, true]).show(ui, |ui| {
             for (i, done) in run.finished.iter().enumerate().rev() {
-                self.finished_row(ui, i, done);
+                self.finished_row(ui, (run.id, i), done);
             }
         });
     }
 
-    fn finished_row(&self, ui: &mut egui::Ui, i: usize, done: &crate::model::Finished) {
+    /// `key`: the render and the row, so a row of the next render does not open as this one was left.
+    fn finished_row(&self, ui: &mut egui::Ui, key: (u64, usize), done: &crate::model::Finished) {
         let ok = done.path.is_some();
         // A dot: quiet when made, amber when it flashes too much, red when it failed.
         let color = if !ok {
@@ -218,13 +233,17 @@ impl App {
         } else {
             theme::CYAN.gamma_multiply(0.8)
         };
-        let id = egui::Id::unique(("finished", i));
+        let id = egui::Id::unique(("finished", key));
         let open = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         let response = ui
             .horizontal(|ui| {
                 let (dot, _) = ui.allocate_exact_size(egui::Vec2::new(10.0, 16.0), egui::Sense::hover());
                 ui.painter().circle_filled(dot.center(), 4.0, color);
-                ui.label(RichText::new(&done.title).color(TEXT));
+                // A long title is cut, not the time beside it.
+                let room = ui.available_width() - if ok { 52.0 } else { 0.0 };
+                ui.allocate_ui_with_layout(egui::Vec2::new(room.max(40.0), 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(&done.title).color(TEXT)).truncate()).on_hover_text(&done.title);
+                });
                 if ok {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         views::quiet(ui, clock(done.seconds)).on_hover_text("How long it took to make");

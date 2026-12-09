@@ -133,7 +133,6 @@ pub struct App {
     pub failed: HashSet<PathBuf>,
     pub still_song: Option<String>,
     pub lane_song: Option<String>,
-    pub expanded: Option<usize>,
     pub updater: Arc<update::UpdateService>,
     pub update_error: Option<String>,
     pub installing: bool,
@@ -149,6 +148,11 @@ pub struct App {
     covers_for: Vec<String>,
     /// The smallest window was fitted to the screen.
     min_size_fitted: bool,
+    /// The window title as last set, and the last render whose end was announced.
+    shown_title: String,
+    announced: u64,
+    /// The first click on Stop, which asks; a second one within moments of it is a double-click, not a yes.
+    pub stop_asked_at: Option<Instant>,
 }
 
 impl App {
@@ -201,7 +205,6 @@ impl App {
             failed: HashSet::new(),
             still_song: None,
             lane_song: None,
-            expanded: None,
             updater,
             update_error: None,
             installing: false,
@@ -212,6 +215,9 @@ impl App {
             no_cover: HashSet::new(),
             covers_for: Vec::new(),
             min_size_fitted: false,
+            shown_title: PRODUCT_NAME.to_string(),
+            announced: 0,
+            stop_asked_at: None,
         };
         app.connect(&cc.egui_ctx);
         std::thread::spawn(cache::prune);
@@ -221,7 +227,7 @@ impl App {
     /// Finds the engine and asks it what there is.
     pub fn connect(&mut self, ctx: &egui::Context) {
         if let Some(old) = self.engine.take() {
-            old.stop_all(); // nothing of the old one may run on unwatched
+            old.shut_down(); // nothing of the old one may run on unwatched, its threads included
         }
         self.engine = Location::find(self.engine_folder.as_deref()).map(|location| Engine::new(location, self.tx.clone(), ctx.clone()));
         self.info_error = None;
@@ -252,6 +258,11 @@ impl App {
         self.run.as_ref().is_some_and(|run| !run.ended) || self.engine.as_ref().is_some_and(Engine::rendering)
     }
 
+    /// No settings change is waiting to be sent or written.
+    pub fn settings_settled(&self) -> bool {
+        self.settings_dirty.is_none() && self.settings_in_flight == 0
+    }
+
     /// Sends a settings change now instead of a moment later.
     pub fn save_settings_now(&mut self) {
         if self.settings_dirty.take().is_some()
@@ -280,7 +291,7 @@ impl App {
             .or_else(|| self.still_song.as_ref().and_then(|t| info.songs.iter().find(|s| &s.title == t)))
     }
 
-    fn handle(&mut self, msg: Msg) {
+    fn handle(&mut self, ctx: &egui::Context, msg: Msg) {
         match msg {
             Msg::Info(Ok(info)) => {
                 self.loading = false;
@@ -310,8 +321,8 @@ impl App {
                 } else {
                     self.selected.retain(|t| info.songs.iter().any(|s| &s.title == t));
                 }
-                if self.settings_dirty.is_none() {
-                    self.settings = info.settings.clone();
+                if self.settings_dirty.is_none() && self.settings_in_flight == 0 {
+                    self.settings = info.settings.clone(); // not while a save is out: this info may predate it
                 }
                 for song in &info.songs {
                     let path = cache::cover_path(&song.title);
@@ -344,6 +355,8 @@ impl App {
             }
             Msg::Cover { title, path } => match path {
                 Some(path) => {
+                    // The same file may hold a new cover now: let egui read it again.
+                    ctx.forget_image(&views::file_uri(&path));
                     self.no_cover.remove(&title);
                     self.covers.insert(title, path);
                 }
@@ -393,7 +406,7 @@ impl App {
             }
             Msg::Timeline { song, result } => self.timeline_arrived(song, result),
             Msg::Drops { song, result } => self.drops_saved(song, result),
-            Msg::Audio { result } => self.audio_arrived(result),
+            Msg::Audio { out, result } => self.audio_arrived(out, result),
         }
     }
 
@@ -413,29 +426,54 @@ impl App {
         let typing = ctx.text_edit_focused();
         // Esc belongs to an open list or the close dialog first: they close themselves.
         let esc_taken = self.close_asked || egui::Popup::is_any_open(ctx);
-        ctx.input_mut(|i| {
-            if i.consume_key(Modifiers::COMMAND, Key::F) {
-                ctx.memory_mut(|m| m.request_focus(egui::Id::unique("song-search")));
-            }
-            if !esc_taken && i.consume_key(Modifiers::NONE, Key::Escape) {
-                if self.drops.open {
-                    self.close_drops();
-                } else if self.settings_open {
-                    self.settings_open = false;
-                } else if typing {
-                    ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique("song-search")));
-                }
-            }
-            if !typing
-                && !self.settings_open
-                && !self.drops.open
-                && i.consume_key(Modifiers::COMMAND, Key::A)
-                && let Some(info) = &self.info
-            {
-                let needle = self.search.to_lowercase();
-                self.selected.extend(info.songs.iter().filter(|s| s.title.to_lowercase().contains(&needle)).map(|s| s.title.clone()));
-            }
+        let sheet = self.settings_open || self.drops.open;
+        // Only read keys inside input_mut: egui's context lock is not re-entrant, so memory_mut in
+        // there would hang the window for good.
+        let (find, esc, all) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::COMMAND, Key::F),
+                !esc_taken && i.consume_key(Modifiers::NONE, Key::Escape),
+                !typing && !sheet && i.consume_key(Modifiers::COMMAND, Key::A),
+            )
         });
+        let search = egui::Id::unique("song-search");
+        if find {
+            ctx.memory_mut(|m| m.request_focus(search));
+        }
+        if esc {
+            if self.drops.open {
+                self.close_drops();
+            } else if self.settings_open {
+                self.settings_open = false;
+            } else if typing {
+                ctx.memory_mut(|m| m.surrender_focus(search));
+            }
+        }
+        if all && let Some(info) = &self.info {
+            let needle = self.search.to_lowercase();
+            self.selected.extend(info.songs.iter().filter(|s| s.title.to_lowercase().contains(&needle)).map(|s| s.title.clone()));
+        }
+    }
+
+    /// While a batch renders (hours, often behind other windows) the title and the taskbar say how far it is,
+    /// and the taskbar button asks for attention when it ends.
+    fn window_title(&mut self, ctx: &egui::Context) {
+        let title = match self.run.as_ref() {
+            Some(run) if !run.ended => match &run.current {
+                Some(c) if c.frames > 0.0 => format!("{:.0} % · {} of {} · {PRODUCT_NAME}", c.frame / c.frames * 100.0, c.index, c.of),
+                Some(c) => format!("{} of {} · {PRODUCT_NAME}", c.index, c.of),
+                None => format!("Rendering · {PRODUCT_NAME}"),
+            },
+            _ => PRODUCT_NAME.to_string(),
+        };
+        if title != self.shown_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.shown_title = title;
+        }
+        if let Some(run) = self.run.as_ref().filter(|r| r.ended && r.id != self.announced) {
+            self.announced = run.id;
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+        }
     }
 
     fn take_screenshot(&mut self, ctx: &egui::Context) {
@@ -568,7 +606,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         while let Ok(msg) = self.rx.try_recv() {
-            self.handle(msg);
+            self.handle(&ctx, msg);
         }
         self.keys(&ctx);
         self.save_settings_when_settled(&ctx);
@@ -579,16 +617,24 @@ impl eframe::App for App {
         if !self.min_size_fitted
             && let Some(monitor) = ctx.input(|i| i.viewport().monitor_size)
         {
-            // 1180 x 760 points does not fit a 1080p screen at 150 % or a 768-pixel-high one: fit it to the screen.
+            // 1180 x 760 points does not fit a 1080p screen at 150 % or a 768-pixel-high one: fit the smallest size,
+            // and the window itself, to the screen above the taskbar.
             self.min_size_fitted = true;
-            let fit = egui::vec2(1180f32.min(monitor.x - 40.0), 760f32.min(monitor.y - 100.0)).max(egui::vec2(640.0, 480.0));
+            let room = (monitor - egui::vec2(40.0, 100.0)).max(egui::vec2(640.0, 480.0));
+            let fit = egui::vec2(1180.0, 760.0).min(room);
             if fit != egui::vec2(1180.0, 760.0) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(fit));
+            }
+            if let Some(inner) = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size())
+                && (inner.x > room.x || inner.y > room.y)
+            {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(inner.min(room)));
             }
         }
         if self.rendering() {
             ctx.request_repaint_after(Duration::from_millis(100)); // the bar eases between events
         }
+        self.window_title(&ctx);
 
         egui::CentralPanel::no_frame().frame(egui::Frame::new().fill(theme::BG)).show(ui, |ui| {
             self.header(ui);
@@ -649,7 +695,20 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.flush_saves(); // a name typed or a drop moved just before closing is kept
         if let Some(engine) = &self.engine {
-            engine.stop_all();
+            engine.shut_down();
+        }
+        // "Stop and close": the song in progress leaves a half-written video, often GBs. ffmpeg lets go of it a
+        // moment after it is killed.
+        if let Some(run) = self.run.as_ref().filter(|r| !r.ended && !r.output_dir.is_empty())
+            && let Some(current) = &run.current
+        {
+            let part = std::path::Path::new(&run.output_dir).join(format!("{}.part.mp4", current.title));
+            for _ in 0..20 {
+                if std::fs::remove_file(&part).is_ok() || !part.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
     }
 
@@ -663,7 +722,7 @@ fn main() -> eframe::Result {
     if std::env::args().any(|a| a == "--self-check") {
         std::process::exit(if update::crypto::self_test() && update::Version::parse(VERSION).is_some() { 0 } else { 1 });
     }
-    if !win::single_instance(PRODUCT_NAME) {
+    if !win::single_instance() {
         return Ok(());
     }
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();

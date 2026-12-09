@@ -31,25 +31,31 @@ impl App {
                     for line in &lines {
                         ui.label(RichText::new(line).color(theme::QUIET));
                     }
+                    // A folder chosen here that the engine refused says why here (Settings is not open now).
+                    if let Some(error) = &self.settings_error {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(error).color(theme::ERROR));
+                    }
                     if self.loading {
                         ui.add_space(12.0);
                         ui.spinner();
                         return;
                     }
                     ui.add_space(16.0);
-                    ui.horizontal(|ui| {
-                        let songs_missing =
-                            self.info.as_ref().is_some_and(|i| i.problems.iter().any(|p| p.contains("songs folder") || p.starts_with("No songs")));
-                        let settings_damaged = self.info_error.as_ref().is_some_and(|e| e.contains("user.json"));
-                        let width = if self.engine.is_none() || songs_missing || settings_damaged { 330.0 } else { 120.0 };
-                        ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+                    let problems: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.problems.clone());
+                    let songs_missing = problems.iter().any(|p| p.contains("songs folder does not exist") || p.starts_with("No songs"));
+                    let videos_wrong = problems.iter().any(|p| p.contains("videos folder"));
+                    let settings_damaged = self.info_error.as_ref().is_some_and(|e| e.contains("user.json"));
+                    // Some problems come from a setting (a quality an update renamed, a folder): the defaults are a way out.
+                    let settings_way_out = self.engine.is_some() && (settings_damaged || !problems.is_empty());
+                    ui.horizontal_wrapped(|ui| {
                         if views::button(ui, "Try again").clicked() {
                             let ctx = ui.ctx().clone();
                             self.connect(&ctx);
                         }
-                        if settings_damaged
+                        if settings_way_out
                             && views::button(ui, "Reset the settings")
-                                .on_hover_text("Every setting back to the defaults. The damaged file is kept as user.damaged.json.")
+                                .on_hover_text("Every setting back to the defaults. A damaged settings file is kept beside it as user.damaged-<date>.json.")
                                 .clicked()
                         {
                             self.loading = true;
@@ -70,6 +76,15 @@ impl App {
                             && let Some(folder) = rfd::FileDialog::new().set_title("The folder with the songs").pick_folder()
                         {
                             self.set_setting(&["songs_dir"], json!(folder.display().to_string()));
+                        }
+                        if videos_wrong
+                            && views::button(ui, "Choose the videos folder…").clicked()
+                            && let Some(folder) = rfd::FileDialog::new().set_title("Where the videos go").pick_folder()
+                        {
+                            self.set_setting(&["output_dir"], json!(folder.display().to_string()));
+                        }
+                        if views::button(ui, "Open log").on_hover_text("The engine's own account, for when the words above are not enough").clicked() {
+                            crate::win::open(&crate::cache::data_dir().join("engine.log").to_string_lossy());
                         }
                     });
                 });

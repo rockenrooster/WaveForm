@@ -248,11 +248,12 @@ def _engine(a, res="1280x720") -> Engine:
 
 def _save(img: Image.Image, out: Path) -> None:
     out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
+    buf = io.BytesIO()                                   # whole or not at all: the app counts a file there as a picture
     if out.suffix.lower() in (".jpg", ".jpeg"):
-        img.convert("RGB").save(out, quality=90)
+        img.convert("RGB").save(buf, "JPEG", quality=90)
     else:
-        img.save(out)
+        img.save(buf, Image.registered_extensions().get(out.suffix.lower(), "PNG"))
+    config.write_atomic(out, buf.getvalue())
     print(out)
 
 

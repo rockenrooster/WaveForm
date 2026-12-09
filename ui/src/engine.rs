@@ -51,7 +51,9 @@ pub enum Msg {
         song: String,
         result: Result<Value, String>,
     },
+    /// `out` is the clip that was asked for, so a late answer for another one is told apart.
     Audio {
+        out: PathBuf,
         result: Result<(PathBuf, f64), String>,
     },
 }
@@ -200,6 +202,8 @@ pub struct StillItem {
 
 #[derive(Default)]
 struct LaneState {
+    /// The engine is being dropped: the lane's thread ends.
+    stopped: bool,
     generation: u64,
     song: String,
     queue: Vec<StillItem>,
@@ -267,8 +271,16 @@ impl Engine {
             };
             done(location.run(api_command, request.as_ref(), &job, &mut on_line));
         };
-        if matches!(api_command, "settings" | "drops" | "timeline") {
+        if matches!(api_command, "settings" | "drops") {
             let _ = self.writer.send(Box::new(task));
+        } else if api_command == "timeline" {
+            // It reads user.json, so it waits for the saves asked for before it; but a first analysis takes 10 to
+            // 20 s, so it runs beside the writer, not in it, and never holds up a save.
+            let writer = self.writer.clone();
+            std::thread::spawn(move || {
+                wait_for(&writer, Duration::from_secs(30));
+                task();
+            });
         } else {
             std::thread::spawn(task);
         }
@@ -374,7 +386,9 @@ impl Engine {
 
     /// A stretch of the song as a WAV file, to listen to.
     pub fn audio(&self, song: &str, start: f64, seconds: f64, out: &Path) {
+        let asked = out.to_path_buf();
         self.ask("audio", json!({"song": song, "start": start, "seconds": seconds, "out": out}), move |result| Msg::Audio {
+            out: asked,
             result: result
                 .map(|v| (PathBuf::from(v.get("path").and_then(Value::as_str).unwrap_or_default()), v.get("start").and_then(Value::as_f64).unwrap_or(start))),
         });
@@ -446,6 +460,11 @@ impl Engine {
     /// Ends everything the app started (before an update installs over the engine).
     pub fn stop_all(&self) {
         self.stop();
+        self.stop_stills();
+    }
+
+    /// Drops the pictures queued and the batch in progress (a render needs the GPU).
+    pub fn stop_stills(&self) {
         if let Ok(mut state) = self.lane.state.lock() {
             state.queue.clear();
             state.generation += 1;
@@ -453,6 +472,15 @@ impl Engine {
         if let Some(job) = self.lane.running.lock().ok().and_then(|slot| slot.clone()) {
             job.kill();
         }
+    }
+
+    /// stop_all, and the picture lane's thread ends: for an engine that is replaced or closed.
+    pub fn shut_down(&self) {
+        self.stop_all();
+        if let Ok(mut state) = self.lane.state.lock() {
+            state.stopped = true;
+        }
+        self.lane.wake.notify_all();
     }
 
     /// Asks for pictures of one song. Another song than last time drops the queue and the batch
@@ -481,9 +509,12 @@ impl Engine {
             loop {
                 let (generation, song, items) = {
                     let Ok(mut state) = lane.state.lock() else { return };
-                    while state.queue.is_empty() {
+                    while state.queue.is_empty() && !state.stopped {
                         let Ok(next) = lane.wake.wait(state) else { return };
                         state = next;
+                    }
+                    if state.stopped {
+                        return;
                     }
                     (state.generation, state.song.clone(), std::mem::take(&mut state.queue))
                 };

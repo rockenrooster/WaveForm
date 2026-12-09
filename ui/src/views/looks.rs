@@ -34,7 +34,8 @@ impl App {
         let default = self.default_look(&info);
         let shown: Vec<&Visual> = match self.mode {
             LookMode::Default => channel_looks(&info),
-            LookMode::Fits => info.visuals.iter().filter(|v| v.kind != "legacy").collect(),
+            // What "Fits each song" can choose from: not the retired ones, nor new ones not approved yet ("pick").
+            LookMode::Fits => info.visuals.iter().filter(|v| v.kind != "legacy" && v.kind != "pick").collect(),
             LookMode::Pick => info.visuals.iter().collect(),
         };
         if self.mode == LookMode::Pick && !info.visuals.iter().any(|v| v.id == self.picked) {
@@ -47,8 +48,9 @@ impl App {
         };
 
         // Ask for what is missing: the large picture first, then the tiles, then the other moments.
-        // Not while rendering: a still takes the GPU and a CPU core from the render.
-        if let Some(song) = song.as_ref().filter(|_| !rendering) {
+        // Not while rendering: a still takes the GPU and a CPU core from the render. Nor while a settings change
+        // is on its way to user.json: the engine would draw the old one under the new one's name.
+        if let Some(song) = song.as_ref().filter(|_| !rendering && self.settings_settled()) {
             let mut wanted: Vec<(String, Moment)> = Vec::new();
             if let Some(id) = &chosen {
                 wanted.push((id.clone(), self.moment));
@@ -104,9 +106,16 @@ impl App {
                                 LookMode::Fits => false,
                             };
                             let enabled = self.mode != LookMode::Fits && !rendering;
-                            let name = if visual.id == default { format!("{} (default)", visual.title) } else { visual.title.clone() };
+                            let name = if visual.id == default {
+                                format!("{} (default)", visual.title)
+                            } else if visual.kind == "pick" {
+                                format!("{} (new)", visual.title)
+                            } else {
+                                visual.title.clone()
+                            };
                             let failed = path.as_ref().is_some_and(|p| self.failed.contains(p));
-                            let response = views::tile(ui, tile_w, ready.map(|p| p.as_path()), &name, selected, dim, enabled, !failed && !rendering);
+                            let waiting = song.is_some() && !failed && !rendering; // no song: no picture is coming
+                            let response = views::tile(ui, tile_w, ready.map(|p| p.as_path()), &name, selected, dim, enabled, waiting);
                             let response =
                                 if failed { response.on_hover_text("This picture could not be made") } else { response.on_hover_text(&visual.title) };
                             if response.clicked() {
@@ -135,7 +144,11 @@ impl App {
                 }
                 None => "Picked for each song when it is made".to_string(),
             };
-            ui.label(egui::RichText::new(title).color(theme::TEXT));
+            // A long song title is cut here, not the moments beside it.
+            let room = ui.available_width() - if chosen.is_some() { 220.0 } else { 0.0 };
+            ui.allocate_ui_with_layout(egui::Vec2::new(room.max(60.0), 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(&title).color(theme::TEXT)).truncate()).on_hover_text(&title);
+            });
             // The moments only mean something when there is a picture to show them in.
             if chosen.is_some() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -187,7 +200,13 @@ impl App {
     pub fn still(&self, song: &crate::model::Song, visual: &str, moment: Moment) -> PathBuf {
         let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
         let setting = |path: &str| self.settings.pointer(path).map_or(String::new(), |v| v.to_string());
-        let look = format!("{}|{}|{}", setting("/look/emblem_colors"), setting("/look/circle"), song.drops.as_ref().map_or(String::new(), |d| d.to_string()));
+        let look = format!(
+            "{}|{}|{}|{}",
+            setting("/look/emblem_colors"),
+            setting("/look/circle"),
+            setting("/timing/drops"),
+            song.drops.as_ref().map_or(String::new(), |d| d.to_string())
+        );
         crate::cache::still_path(&root, &song.title, &song.file, visual, moment.word(), &look)
     }
 

@@ -94,7 +94,14 @@ def check_scenes() -> list[str]:
             if missing:
                 bad.append(f"{p.stem}: meta lacks {', '.join(missing)}")
                 continue
-            if not meta["roles"] or not set(meta["roles"]) <= ROLES:
+            # The app reads title and family as text and energy as a number: another type empties its whole list.
+            wrong = [k for k in ("title", "family", "demo_palette") if not isinstance(meta[k], str) or not meta[k]]
+            if not isinstance(meta["energy"], (int, float)) or isinstance(meta["energy"], bool):
+                wrong.append("energy")
+            if wrong:
+                bad.append(f"{p.stem}: meta {', '.join(wrong)} must be text (energy: a number 1 to 3)")
+                continue
+            if not isinstance(meta["roles"], list) or not meta["roles"] or not set(meta["roles"]) <= ROLES:
                 bad.append(f"{p.stem}: roles {meta['roles']} must be some of {', '.join(sorted(ROLES))}")
             if meta["demo_palette"] not in pals:
                 bad.append(f"{p.stem}: demo_palette {meta['demo_palette']!r} is not in palettes.json")

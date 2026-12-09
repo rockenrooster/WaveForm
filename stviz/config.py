@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import tomllib
 from pathlib import Path
 
@@ -32,9 +33,41 @@ def merge(base: dict, over: dict) -> dict:
             if not isinstance(v, dict):
                 raise ValueError(f'"{k}" must be a table')
             merge(base[k], v)
+        elif k in base and isinstance(v, dict):                  # "songs_dir": {} is as wrong the other way round
+            raise ValueError(f'"{k}" must not be a table')
         else:
             base[k] = v
     return base
+
+
+def replace(src, dst, tries: int = 20) -> None:
+    """os.replace, tried again for a moment while Windows refuses it because another process has dst open
+    (every engine command reads user.json; info reads looks.json)."""
+    for k in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if k == tries - 1:
+                raise
+            time.sleep(0.05)
+
+
+def write_atomic(path, data) -> None:
+    """path written whole or not at all: a temp file beside it, on disk, then renamed over it. A crash, a killed
+    process or two writers at once never leave half a file (user.json, looks.json, a sidecar, a picture)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data.encode("utf-8") if isinstance(data, str) else data)
+            f.flush()
+            os.fsync(f.fileno())
+        replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def inside(path: Path, folder: Path) -> bool:

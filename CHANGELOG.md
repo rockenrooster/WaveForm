@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0.5
+
+- WaveForm has its own icon (a waveform cut through a disc) instead of the channel's emblem.
+- Fixed: Ctrl+F (and Esc in the search box) froze the window; Remove on the last drop closed the app.
+- Saving: opening a song's drops no longer holds up saves; a slider moved just after another no longer jumps back; settings you chose stay chosen when a later default happens to match them; settings, looks and pictures are written whole even when another part of the app is reading them.
+- Render: the end line and Open folder stay above the list of finished songs; "Ended with an error" when it was not stopped, with Open log; Stop needs a real second click; Stop and close removes the half-made video; pictures stop for the render; the window title shows the progress and the taskbar flashes when it ends.
+- Drops: Ctrl+Z undoes the last change; Listen plays the drop asked for, and a replaced song's clips are made again; an empty list in config.toml means no drops here too; moving drops updates the drop pictures.
+- Looks: new looks are marked (new) and stay out of "Fits each song" until approved; pictures follow the colour, ring and drops settings after they are saved; long titles are cut with their full name on hover.
+- The problem screen shows why a chosen folder was refused, and offers Reset the settings, Choose the videos folder and Open log; Reset in Settings asks first; a second WaveForm brings the first forward even while it renders; the window fits small screens on start.
+- Releases: built and signed on separate machines, checked against the key the app trusts, after the engine and scene checks; release.ps1 stops on new files (use -AllowNew) and on commits with a private email.
+
 ## 0.1.0.4
 
 - Videos go to your Videos folder (`Videos\WaveForm`) instead of the app's own folder; Settings → Folders changes it.

@@ -154,8 +154,7 @@ def _durations(songs: list) -> dict:
         new[key] = old[key] if key in old else round(_duration(s), 2)
     if new != old:
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(new), encoding="utf-8")
+            config.write_atomic(path, json.dumps(new))
         except OSError:                                              # a folder that is not writable: no cache, same answer
             pass
     return {s: new[f"{s}|{s.stat().st_size}|{int(s.stat().st_mtime)}"] for s in songs}
@@ -171,7 +170,10 @@ def info() -> int:
     from .__main__ import MB_PER_S
     cfg = config.load()
     songs_dir, out_dir, songs, done, preflight, saved_look = _world(cfg)
-    secs = _durations(songs) if songs else {}
+    try:
+        secs = _durations(songs) if songs else {}
+    except OSError:                                                  # no ffprobe: the preflight below says so in words
+        secs = {}
     with quiet():
         problems = preflight(cfg, songs_dir, cfg["video"]["quality"])
     if not problems and not songs:
@@ -180,10 +182,12 @@ def info() -> int:
     visuals = []
     for vid in looks.visuals(man):
         m = man[vid]
-        kind = "default" if vid == default else "channel" if "optin" in m["roles"] else "legacy" if "legacy" in m["roles"] else "world"
+        roles = m["roles"]
+        kind = ("default" if vid == default else "channel" if "optin" in roles else "legacy" if "legacy" in roles
+                else "world" if "main" in roles else "pick")             # pick: new, not chosen by "Fits each song" yet
         visuals.append({"id": vid, "title": m.get("title", vid), "kind": kind, "family": m.get("family", ""),
                         "rings": gl.disc_spec(m)[1], "energy": m.get("energy", 2)})
-    order = {"default": 0, "channel": 1, "world": 2, "legacy": 3}
+    order = {"default": 0, "channel": 1, "world": 2, "pick": 3, "legacy": 4}
     visuals.sort(key=lambda v: (order[v["kind"]], v["id"]))
     rows = []
     for s in songs:
@@ -294,7 +298,9 @@ def covers(req: dict) -> int:
             if not out.exists() or out.stat().st_mtime < s.stat().st_mtime:
                 with quiet():
                     img = cover.square(cover.load(str(s))).convert("RGB").resize((size, size))
-                img.save(out, quality=88)
+                buf = io.BytesIO()                                   # whole or not at all: a killed run leaves no half cover
+                img.save(buf, "JPEG", quality=88)
+                config.write_atomic(out, buf.getvalue())
             say({"title": s.stem, "path": str(out)})
             n += 1
         except Exception:                                        # no cover in the file, or one that cannot be read
@@ -306,14 +312,23 @@ def covers(req: dict) -> int:
 def settings(given: dict) -> int:
     """Save the app's settings: user.json in the project folder holds exactly what was given (checked).
     An empty object puts everything back to config.toml."""
-    from . import gl
+    from . import gl, looks
     path = gl.ROOT / "user.json"
     base = config.load(user=False)
-    new = _changed(clean(given), _settings(base))                # only what differs: a later default still reaches you
+    old = _user()
+    # Only what differs from config.toml, so a later default still reaches you; but a value you chose stays
+    # chosen even when it equals today's default.
+    new = _changed(clean(given), _settings(base), old)
     merged = config.load(new, user=False)
     if config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
         raise ValueError("The videos folder cannot be the songs folder or inside it: the songs folder is only read.")
-    drops = _user().get("drops")                                  # the drops placed in the app are not settings: they stay
+    quality = merged["video"]["quality"]
+    if quality not in merged["quality"]:
+        raise ValueError(f'There is no quality called "{quality}". Choose one of: {", ".join(merged["quality"])}.')
+    default = merged["look"].get("default", "emblem")
+    if default not in looks.visuals():
+        raise ValueError(f'There is no look called "{default}" for "Default".')
+    drops = old.get("drops")                                      # the drops placed in the app are not settings: they stay
     if drops:
         new["drops"] = drops
     _write_user(new)
@@ -321,14 +336,17 @@ def settings(given: dict) -> int:
     return 0
 
 
-def _changed(new: dict, base: dict) -> dict:
-    """new without the values config.toml already gives them."""
+def _changed(new: dict, base: dict, kept: dict | None = None) -> dict:
+    """new without the values config.toml already gives them, except those user.json (kept) already holds."""
+    kept = kept if isinstance(kept, dict) else {}
     out = {}
     for k, v in new.items():
         b = base.get(k)
         if isinstance(v, dict):
-            if sub := _changed(v, b if isinstance(b, dict) else {}):
+            if sub := _changed(v, b if isinstance(b, dict) else {}, kept.get(k)):
                 out[k] = sub
+        elif k in kept:
+            out[k] = v
         elif k in ("songs_dir", "output_dir") and isinstance(b, str):
             if os.path.normcase(os.path.normpath(os.path.expanduser(v))) != os.path.normcase(b):
                 out[k] = v
@@ -338,7 +356,9 @@ def _changed(new: dict, base: dict) -> dict:
 
 
 def _user() -> dict:
-    """user.json as a table; {} when there is none. A damaged one is kept as user.damaged.json, not lost."""
+    """user.json as a table; {} when there is none. A damaged one is kept beside it as user.damaged-<time>.json,
+    not lost. One that cannot be read just now (held by another program) raises OSError: it is not damaged."""
+    import time
     from . import gl
     path = gl.ROOT / "user.json"
     try:
@@ -347,10 +367,10 @@ def _user() -> dict:
         return data
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError):
+    except ValueError:
         pass
     try:
-        os.replace(path, path.with_name("user.damaged.json"))
+        os.replace(path, path.with_name(time.strftime("user.damaged-%Y%m%d-%H%M%S.json")))
     except OSError:
         pass
     return {}
@@ -359,13 +379,7 @@ def _user() -> dict:
 def _write_user(data: dict) -> None:
     """user.json written whole or not at all: a crash or two saves at once never leave half a file."""
     from . import gl
-    path = gl.ROOT / "user.json"
-    tmp = path.with_name(f"user.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(data, indent=1, ensure_ascii=False))
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    config.write_atomic(gl.ROOT / "user.json", json.dumps(data, indent=1, ensure_ascii=False))
 
 
 def _drop_entry(x, seconds: float):
@@ -451,10 +465,13 @@ def audio(req: dict) -> int:
     out = Path(req["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
     start, dur = max(0.0, float(req.get("start", 0.0))), max(0.5, min(60.0, float(req.get("seconds", 10.0))))
+    part = out.with_name(f"{out.stem}.{os.getpid()}.part.wav")          # a killed cut leaves no half clip under the name
     r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(song), "-vn",
-                        "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(out)], capture_output=True, text=True)
+                        "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(part)], capture_output=True, text=True)
     if r.returncode != 0:
+        part.unlink(missing_ok=True)
         raise OSError(f"ffmpeg could not cut the song: {r.stderr.strip()[-300:]}")
+    config.replace(part, out)
     say({"path": str(out), "start": start, "seconds": dur})
     return 0
 

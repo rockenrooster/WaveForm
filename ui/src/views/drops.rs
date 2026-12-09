@@ -70,15 +70,21 @@ pub struct Editor {
     pub fetching_audio: bool,
     /// The clip Listen waits for.
     awaiting: Option<PathBuf>,
+    /// The lists saved before, for Ctrl+Z; `saved` is the last one sent.
+    history: Vec<Vec<Mark>>,
+    saved: Vec<Mark>,
+    undoing: bool,
 }
 
 impl Editor {
     fn set_timeline(&mut self, timeline: Timeline) {
-        // An empty list placed here means "no drops"; an empty one anywhere else means nothing.
-        let mine = timeline.source.as_deref() == Some("app");
-        let pinned = timeline.pinned.as_deref().map(parse).filter(|m| !m.is_empty() || mine);
+        // A list by ear, from here or config.toml, is used as it is; an empty one means "no drops" (the engine
+        // reads it so too).
+        let pinned = timeline.pinned.as_deref().map(parse);
         self.unsaved_found = pinned.is_none();
         self.marks = pinned.unwrap_or_else(|| timeline.found.iter().map(|f| Mark { t: f.t, main: f.main }).collect());
+        self.saved = self.marks.clone();
+        self.history.clear();
         self.selected = None;
         self.view = Some((0.0, timeline.seconds.max(1.0)));
         self.timeline = Some(timeline);
@@ -103,6 +109,16 @@ impl Editor {
         self.sort();
         self.unsaved_found = false;
         self.dirty = Some(Instant::now());
+    }
+
+    /// Ctrl+Z: back to the list saved before the last change (and saved again).
+    fn undo(&mut self) {
+        if let Some(previous) = self.history.pop() {
+            self.marks = previous;
+            self.selected = None;
+            self.undoing = true;
+            self.changed();
+        }
     }
 }
 
@@ -155,6 +171,7 @@ impl App {
         match result {
             Ok(answer) => {
                 self.drops.error = None;
+                self.refresh(); // the song's list is part of its pictures' key: the "drop" moment follows it
                 if let Some(tl) = self.drops.timeline.as_mut() {
                     tl.pinned = answer.get("pinned").and_then(Value::as_array).cloned();
                     tl.source = answer.get("source").and_then(Value::as_str).map(str::to_string);
@@ -171,12 +188,15 @@ impl App {
         }
     }
 
-    pub fn audio_arrived(&mut self, result: Result<(PathBuf, f64), String>) {
-        // Only the clip still waited for plays: not one asked for before Stop, another song or a closed sheet.
-        let Some(wanted) = self.drops.awaiting.take() else { return };
+    pub fn audio_arrived(&mut self, asked: PathBuf, result: Result<(PathBuf, f64), String>) {
+        // Only the clip still waited for plays: not one asked for before Stop, another drop or song, or a closed sheet.
+        if self.drops.awaiting.as_ref() != Some(&asked) {
+            return;
+        }
+        self.drops.awaiting = None;
         self.drops.fetching_audio = false;
         match result {
-            Ok((path, start)) if path == wanted && self.drops.open => {
+            Ok((path, start)) if self.drops.open => {
                 win::play_wav(&path);
                 self.drops.playing = Some((start, Instant::now()));
             }
@@ -190,6 +210,14 @@ impl App {
         if self.drops.dirty.take().is_none() {
             return;
         }
+        let d = &mut self.drops;
+        if !std::mem::take(&mut d.undoing) && d.saved != d.marks {
+            d.history.push(std::mem::replace(&mut d.saved, d.marks.clone()));
+            if d.history.len() > 30 {
+                d.history.remove(0);
+            }
+        }
+        d.saved = d.marks.clone();
         if let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) {
             engine.save_drops(song, Some(self.drops.marks.iter().map(|m| m.entry()).collect()));
         }
@@ -209,7 +237,9 @@ impl App {
         let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) else { return };
         win::stop_sound();
         let start = (t - LEAD_S).max(0.0);
-        let key = format!("{song}-{:.2}", start).replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
+        // The song file's age is in the name: a replaced master is not heard through an old clip.
+        let age = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| &s.title == song)).map_or(0, |s| crate::cache::file_age(&s.file));
+        let key = format!("{song}-{age}-{:.2}", start).replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
         let out = crate::cache::data_dir().join("audio").join(format!("{key}.wav"));
         if out.is_file() {
             win::play_wav(&out);
@@ -369,7 +399,8 @@ impl App {
                     self.drops.selected = None;
                     self.drops.changed();
                 }
-                if let Some(i) = sel {
+                // Not after Remove just took it: the index may now be past the end.
+                if let Some(i) = sel.filter(|&i| i < self.drops.marks.len()) {
                     let mut t = self.drops.marks[i].t;
                     let response = ui.add(
                         egui::DragValue::new(&mut t)
@@ -638,15 +669,20 @@ impl App {
 
         // Keys, while the sheet is open and no text is being typed.
         if !ui.ctx().text_edit_focused() {
-            let (space, delete, left, right, shift) = ui.input(|i| {
+            let (space, delete, left, right, shift, undo) = ui.input(|i| {
                 (
                     i.key_pressed(egui::Key::Space),
                     i.key_pressed(egui::Key::Delete),
                     i.key_pressed(egui::Key::ArrowLeft),
                     i.key_pressed(egui::Key::ArrowRight),
                     i.modifiers.shift,
+                    i.modifiers.command && i.key_pressed(egui::Key::Z),
                 )
             });
+            if undo {
+                self.save_drops_now(); // the change in hand becomes one step to undo
+                self.drops.undo();
+            }
             if space {
                 if self.drops.playing.is_some() || self.drops.fetching_audio {
                     self.stop_playing();
@@ -662,7 +698,7 @@ impl App {
                     self.drops.changed();
                 } else if left || right {
                     let step = if shift { 0.1 } else { 0.01 } * if left { -1.0 } else { 1.0 };
-                    self.drops.marks[i].t = (self.drops.marks[i].t + step).clamp(0.05, total - 0.05);
+                    self.drops.marks[i].t = (self.drops.marks[i].t + step).min(total - 0.05).max(0.05);
                     self.drops.changed();
                 }
             }
