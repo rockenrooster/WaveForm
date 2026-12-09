@@ -65,13 +65,16 @@ impl App {
                             self.connect(&ctx);
                         }
                         if songs_missing
-                            && views::button(ui, "Choose the songs folder…").clicked()
+                            && views::button(ui, "Choose where songs come from…").clicked()
                             && let Some(folder) = rfd::FileDialog::new().set_parent(frame).set_title("The folder with the songs").pick_folder()
                         {
                             self.set_setting(&["songs_dir"], json!(folder.display().to_string()));
                         }
+                        if songs_missing {
+                            views::quiet(ui, "or drop songs or a folder on this window");
+                        }
                         if videos_wrong
-                            && views::button(ui, "Choose the videos folder…").clicked()
+                            && views::button(ui, "Choose where videos go…").clicked()
                             && let Some(folder) = rfd::FileDialog::new().set_parent(frame).set_title("Where the videos go").pick_folder()
                         {
                             self.set_setting(&["output_dir"], json!(folder.display().to_string()));
@@ -79,22 +82,9 @@ impl App {
                         if views::button(ui, "Open log").on_hover_text("The engine's own account, for when the words above are not enough").clicked() {
                             crate::win::open(&crate::cache::data_dir().join("engine.log").to_string_lossy());
                         }
-                        // A release that broke something is fixed by the next one: it must be reachable from here.
-                        if let Some(result) = self.updater.last_result().filter(|r| r.can_download) {
-                            let label =
-                                if self.installing { "Installing the update…".to_string() } else { format!("Install {}", result.latest_version_text) };
-                            if ui
-                                .add_enabled(!self.installing, egui::Button::new(label))
-                                .on_hover_text("Downloads the signed installer, closes WaveForm and installs it; your settings, looks and videos stay")
-                                .clicked()
-                            {
-                                self.install_update(ui.ctx());
-                            }
-                        }
+                        // An update (the way out of a release that broke something) is offered by the banner above,
+                        // which shows on this view too.
                     });
-                    if let Some(error) = &self.update_error {
-                        ui.label(RichText::new(error).font(theme::small()).color(theme::ERROR));
-                    }
                 });
             });
         });

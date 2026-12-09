@@ -92,6 +92,17 @@ pub enum Redo {
     Keep,
 }
 
+impl Redo {
+    /// As the engine's render job says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Redo::Skip => "skip",
+            Redo::New => "new",
+            Redo::Keep => "keep",
+        }
+    }
+}
+
 /// What the app keeps between starts (eframe's storage; the engine's settings live in user.json).
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -101,7 +112,10 @@ struct Saved {
     picked: String,
     moment: Moment,
     // Not what to do with songs already made: every start is "Skip them", so a "Make again" chosen once does not
-    // replace finished videos in a later session unasked.
+    // replace finished videos in a later session unasked. A song queued with it keeps it: the queue says so.
+    /// The render queue (JSON), the song that was being made first: it is there again after a close or a crash, and
+    /// waits for Render.
+    queue: String,
 }
 
 pub struct App {
@@ -121,6 +135,14 @@ pub struct App {
     pub moment: Moment,
     pub redo: Redo,
     pub run: Option<Run>,
+    /// Songs waiting to be made, each with what was chosen for it when it was added.
+    pub queue: Vec<model::Queued>,
+    /// The queued song the engine is making now (back to the front of the queue if it is stopped).
+    pub in_progress: Option<model::Queued>,
+    /// Songs just dropped on the window: selected once the engine lists them.
+    pub select_when_listed: Vec<String>,
+    /// A short word in the status line (what a drop did), and since when.
+    pub notice: Option<(String, Instant)>,
     pub stop_asked: bool,
     pub close_asked: bool,
     pub closing: bool,
@@ -161,6 +183,10 @@ pub struct App {
     pub absent: HashSet<PathBuf>,
     was_focused: bool,
     last_focus_refresh: Option<Instant>,
+    /// The update "Later" was chosen for (the banner stays hidden for it until the next start).
+    pub update_later: Option<String>,
+    /// When to look for an update next (an installed copy: soon after start, then every 6 hours while it runs).
+    next_update_check: Option<Instant>,
 }
 
 impl App {
@@ -200,6 +226,10 @@ impl App {
             moment: saved.moment,
             redo: Redo::Skip,
             run: None,
+            queue: serde_json::from_str(&saved.queue).unwrap_or_default(),
+            in_progress: None,
+            select_when_listed: Vec::new(),
+            notice: None,
             stop_asked: false,
             close_asked: false,
             closing: false,
@@ -230,7 +260,14 @@ impl App {
             absent: HashSet::new(),
             was_focused: true,
             last_focus_refresh: None,
+            update_later: None,
+            next_update_check: None,
         };
+        // A development aid (WAVEFORM_FAKE_UPDATE=0.9.9.9): an update "found", to look at the banner. Installing it
+        // fails safely: there is nothing to download.
+        if let Some(version) = std::env::var("WAVEFORM_FAKE_UPDATE").ok().and_then(|v| update::Version::parse(&v)) {
+            app.updater.pretend_update(version);
+        }
         app.connect(&cc.egui_ctx);
         std::thread::spawn(cache::prune);
         app
@@ -253,12 +290,8 @@ impl App {
             self.loading = true;
             engine.info(self.saves_sent);
             // Only an installed copy updates itself; a development folder is updated with git.
-            if engine.location.is_bundled() && std::env::var_os("WAVEFORM_DEV").is_none() && self.updater.last_result().is_none() {
-                let updater = self.updater.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(3));
-                    updater.check();
-                });
+            if engine.location.is_bundled() && std::env::var_os("WAVEFORM_DEV").is_none() && self.next_update_check.is_none() {
+                self.next_update_check = Some(Instant::now() + Duration::from_secs(3));
             }
         }
     }
@@ -326,12 +359,15 @@ impl App {
                 }
                 // "Not made" is selected on the first list that has songs (a songs folder chosen later counts).
                 if !self.selected_on_start && !info.songs.is_empty() {
-                    self.selected = info.songs.iter().filter(|s| !s.done).map(|s| s.title.clone()).collect();
+                    // Not the ones waiting in a queue kept from last time: they have their choices already.
+                    let queued = |s: &&model::Song| self.queue.iter().any(|q| q.title == s.title);
+                    self.selected = info.songs.iter().filter(|s| !s.done && !queued(s)).map(|s| s.title.clone()).collect();
                     self.selected_on_start = true;
                     if std::env::var_os("WAVEFORM_AUTORENDER").is_some() {
                         // A development aid: render what is selected at once (used with a test folder).
-                        let songs = self.selected.iter().cloned().collect();
-                        self.start_render(&info, songs);
+                        let songs: Vec<String> = self.selected.iter().cloned().collect();
+                        self.add_to_queue(&info, &songs);
+                        self.start_render(&info);
                     }
                     if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "drops") {
                         self.info = Some(info.clone());
@@ -343,6 +379,15 @@ impl App {
                 // Not while a save is out, and not from a read of user.json older than the last save sent.
                 if self.settings_settled() && saves == self.saves_sent {
                     self.settings = info.settings.clone();
+                    // Songs just dropped are listed now (or never will be): they become the selection.
+                    if !self.select_when_listed.is_empty() {
+                        let found: BTreeSet<String> =
+                            std::mem::take(&mut self.select_when_listed).into_iter().filter(|t| info.songs.iter().any(|s| &s.title == t)).collect();
+                        if let Some(first) = found.iter().next() {
+                            self.still_song = Some(first.clone());
+                            self.selected = found;
+                        }
+                    }
                 }
                 for song in &info.songs {
                     let path = cache::cover_path(&song.title);
@@ -351,6 +396,11 @@ impl App {
                     }
                 }
                 self.info = Some(info);
+                // A development aid (WAVEFORM_DROP=file;folder): those dropped on the window, once.
+                static DROP_AID: std::sync::Once = std::sync::Once::new();
+                if let Some(paths) = std::env::var_os("WAVEFORM_DROP") {
+                    DROP_AID.call_once(|| self.add_dropped(std::env::split_paths(&paths).collect()));
+                }
             }
             Msg::Info { result: Err(message), .. } => {
                 self.loading = false;
@@ -399,12 +449,15 @@ impl App {
                 }
             }
             Msg::RenderExited { run: id, code, log } => {
-                if let Some(run) = self.run.as_mut().filter(|r| r.id == id) {
-                    if !run.ended && !run.stopped && code != Some(0) && run.error.is_none() {
+                let Some(run) = self.run.as_mut().filter(|r| r.id == id) else { return };
+                // The engine said `end` (a song that failed is in the list with its reason; the queue goes on).
+                let finished_well = run.job_done && !run.stopped && run.error.is_none();
+                {
+                    if !run.job_done && !run.stopped && code != Some(0) && run.error.is_none() {
                         let last = log.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
                         run.error = Some(if last.is_empty() { "The engine stopped unexpectedly.".into() } else { format!("The engine stopped: {last}") });
                     }
-                    if let Some(current) = run.current.take().filter(|_| !run.ended) {
+                    if let Some(current) = run.current.take().filter(|_| !run.job_done) {
                         // A stopped or crashed song leaves a half-written video, often GBs: the engine is gone, so remove it here.
                         if !run.output_dir.is_empty() {
                             let _ = std::fs::remove_file(std::path::Path::new(&run.output_dir).join(format!("{}.part.mp4", current.title)));
@@ -419,12 +472,22 @@ impl App {
                             message: Some(message.into()),
                         });
                     }
+                }
+                let item = self.in_progress.take();
+                if finished_well && self.start_next() {
+                    self.refresh(); // the song just made shows as made
+                    return;
+                }
+                // Stopped or broken: the song that was not finished waits at the front again.
+                if !finished_well && let Some(item) = item {
+                    self.queue.insert(0, item);
+                }
+                if let Some(run) = self.run.as_mut() {
                     run.ended = true;
                 }
                 self.stop_asked = false;
-                // Pictures cut short when the render began came back as failed: they are asked for again now.
+                // Pictures that failed or were not asked for meanwhile are asked for again.
                 self.failed.clear();
-                self.pending.clear();
                 self.absent.clear();
                 self.refresh();
             }
@@ -491,11 +554,13 @@ impl App {
     /// and the taskbar button asks for attention when it ends.
     fn window_title(&mut self, ctx: &egui::Context) {
         let title = match self.run.as_ref() {
-            Some(run) if !run.ended => match &run.current {
-                Some(c) if c.frames > 0.0 => format!("{:.0} % · {} of {} · {PRODUCT_NAME}", c.frame / c.frames * 100.0, c.index, c.of),
-                Some(c) => format!("{} of {} · {PRODUCT_NAME}", c.index, c.of),
-                None => format!("Rendering · {PRODUCT_NAME}"),
-            },
+            Some(run) if !run.ended => {
+                let (at, of) = self.place_in_run(run);
+                match &run.current {
+                    Some(c) if c.frames > 0.0 => format!("{:.0} % · {at} of {of} · {PRODUCT_NAME}", c.frame / c.frames * 100.0),
+                    _ => format!("{at} of {of} · {PRODUCT_NAME}"),
+                }
+            }
             _ => PRODUCT_NAME.to_string(),
         };
         if title != self.shown_title {
@@ -581,6 +646,24 @@ impl App {
         self.was_focused = focused;
     }
 
+    /// An installed copy looks for an update soon after it starts, then every 6 hours while it stays open (a batch
+    /// can run all night): a release made meanwhile shows in the banner without a restart.
+    fn check_for_updates(&mut self, ctx: &egui::Context) {
+        let Some(due) = self.next_update_check else { return };
+        let now = Instant::now();
+        if now < due {
+            ctx.request_repaint_after(due - now);
+            return;
+        }
+        self.next_update_check = Some(now + Duration::from_secs(6 * 3600));
+        if !self.installing {
+            let updater = self.updater.clone();
+            std::thread::spawn(move || {
+                updater.check();
+            });
+        }
+    }
+
     fn close_guard(&mut self, ctx: &egui::Context) {
         if !self.close_asked {
             return;
@@ -589,7 +672,7 @@ impl App {
             ui.set_width(380.0);
             ui.label(egui::RichText::new("A render is running").font(theme::semibold(17.0)));
             ui.add_space(4.0);
-            ui.label("Closing stops it. The song in progress is not saved; finished videos stay.");
+            ui.label("Closing stops it. The song in progress is not saved; finished videos stay, and the queue is there next time.");
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 if ui.button("Keep rendering").clicked() {
@@ -651,10 +734,10 @@ impl App {
             ui.horizontal_centered(|ui| {
                 let state = match (&self.engine, &self.info, &self.run) {
                     (None, _, _) => "Engine not found".to_string(),
-                    (_, _, Some(run)) if !run.ended => match &run.current {
-                        Some(c) => format!("Rendering {} of {}", c.index, c.of),
-                        None => "Rendering".to_string(),
-                    },
+                    (_, _, Some(run)) if !run.ended => {
+                        let (at, of) = self.place_in_run(run);
+                        format!("Rendering {at} of {of}")
+                    }
                     (_, None, _) => "Starting the engine".to_string(),
                     (_, Some(info), _) if !info.problems.is_empty() => "Engine not ready".to_string(),
                     _ => "Engine ready".to_string(),
@@ -662,13 +745,22 @@ impl App {
                 let mut line = state;
                 if let Some(info) = &self.info {
                     let made = info.songs.iter().filter(|s| s.done).count();
-                    line += &format!("  ·  {made} of {} made  ·  Output: {}", info.songs.len(), info.output_dir);
+                    line += &format!("  ·  {made} of {} made  ·  Videos go to {}", info.songs.len(), info.output_dir);
                 }
-                views::quiet(ui, line);
+                // What a drop just did, for a few seconds.
+                match self.notice.as_ref().filter(|(_, at)| at.elapsed() < Duration::from_secs(10)) {
+                    Some((text, at)) => {
+                        ui.label(egui::RichText::new(text).font(theme::small()).color(theme::CYAN));
+                        ui.ctx().request_repaint_after(Duration::from_secs(10).saturating_sub(at.elapsed()));
+                    }
+                    None => {
+                        views::quiet(ui, line);
+                    }
+                }
                 if let Some(info) = &self.info {
                     let folder = info.output_dir.clone();
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if views::button(ui, "Open folder").on_hover_text("Open the videos folder").clicked() {
+                        if views::bright_button(ui, "Open folder").on_hover_text("Open the videos folder").clicked() {
                             let _ = std::fs::create_dir_all(&folder);
                             win::open(&folder);
                         }
@@ -692,6 +784,8 @@ impl eframe::App for App {
         self.finish_update(ctx);
         self.fit_window(ctx);
         self.refresh_on_focus(ctx);
+        self.take_dropped_files(ctx);
+        self.check_for_updates(ctx);
         if self.rendering() {
             ctx.request_repaint_after(Duration::from_millis(100)); // the bar eases between events
         }
@@ -703,9 +797,11 @@ impl eframe::App for App {
         self.keys(&ctx);
         self.close_guard(&ctx);
         self.take_screenshot(&ctx);
+        views::songs::drop_overlay(&ctx);
 
         egui::CentralPanel::no_frame().frame(egui::Frame::new().fill(theme::BG)).show(ui, |ui| {
             self.header(ui);
+            self.update_banner(ui);
             self.status_line(ui);
             let ready = self.engine.is_some() && self.info.as_ref().is_some_and(|i| i.problems.is_empty()) && self.info_error.is_none();
             // While a render runs its panel and Stop stay, whatever a refresh says; the status line tells.
@@ -738,7 +834,7 @@ impl eframe::App for App {
                     }
                     theme::card().show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        self.render_panel(ui);
+                        self.render_panel(ui, frame);
                     });
                 });
             egui::CentralPanel::no_frame().frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 16 })).show(ui, |ui| {
@@ -756,7 +852,14 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        let saved = Saved { engine_folder: self.engine_folder.clone(), mode: self.mode, picked: self.picked.clone(), moment: self.moment };
+        let queue: Vec<&model::Queued> = self.in_progress.iter().chain(self.queue.iter()).collect();
+        let saved = Saved {
+            engine_folder: self.engine_folder.clone(),
+            mode: self.mode,
+            picked: self.picked.clone(),
+            moment: self.moment,
+            queue: serde_json::to_string(&queue).unwrap_or_default(),
+        };
         eframe::set_value(storage, eframe::APP_KEY, &saved);
     }
 
@@ -793,7 +896,9 @@ fn main() -> eframe::Result {
     if std::env::args().any(|a| a == "--self-check") {
         std::process::exit(if update::crypto::self_test() && update::Version::parse(VERSION).is_some() { 0 } else { 1 });
     }
-    if !win::single_instance() {
+    // A screenshot run (a development aid) runs beside an open WaveForm and keeps its window state elsewhere.
+    let screenshot_run = std::env::var_os("WAVEFORM_SCREENSHOT").is_some();
+    if !screenshot_run && !win::single_instance() {
         return Ok(());
     }
     say_why_on_failure();
@@ -810,6 +915,7 @@ fn main() -> eframe::Result {
             .with_min_inner_size([1180.0, 760.0])
             .with_icon(Arc::new(icon)),
         persist_window: std::env::var_os("WAVEFORM_ZOOM").is_none(),
+        persistence_path: screenshot_run.then(|| std::env::temp_dir().join("WaveForm-screenshot").join("app.ron")),
         centered: true,
         ..Default::default()
     };

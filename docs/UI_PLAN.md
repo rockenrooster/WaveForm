@@ -101,8 +101,9 @@ The settings object (all optional; anything else is refused with a sentence that
      "title":  {"show": "intro", "artist": "StaticTrapeze"}}
 
 `settings` replaces `user.json` with exactly what it is given, so always send the whole object the app holds. An
-empty object puts everything back to `config.toml`. `timing.drops: false` is the owner's "turn off drop
-detection": no ring, no flash, no build-up; kicks still show. `react` values are multipliers from 0 to 2.
+empty object puts everything back to `config.toml`. `timing.drops: false` turns off drop
+detection for every song (the app no longer offers it: drops are per song in the Drops sheet; it only offers to
+turn it back on). `react` values are multipliers from 0 to 2.
 
 If the app needs something the engine does not say, add it to `stviz/api.py`, its docstring, this section and
 `tests/api_test.py` together. Do not read the engine's files (`looks.json`, sidecars, `config.toml`) from Rust.
@@ -179,17 +180,32 @@ whole batch; under it the finished songs, newest first, each with its duration, 
 and on click: Play (the system's player) and Show in folder. Failed songs show the engine's message.
 When everything is done: a quiet "Done. 3 videos in ...\output" and Open folder. No modal dialogs for success.
 
+The Render column also holds the two settings a render is usually started with: Quality (Draft / Standard / High, each
+with its size and frame rate from `info.qualities` on hover; `video.quality`) and where the videos go (Change…;
+`output_dir`). Its rows stay in place while a render runs, so Render and Stop do not move.
+
+The render queue: Add to the queue keeps each song with the look, redo, quality and the settings object of that
+moment (`model::Queued`, folders left out); Render makes one engine `render` job per song with those as the job's
+`look`, `redo`, `quality` and `settings`, in turn, and songs added meanwhile follow. Stop puts the unfinished song
+back at the front. The queue is kept in the app's saved state (`Saved.queue`). The Look column and its pictures stay
+usable during a render.
+
+Songs and folders dropped on the window are added to the setting `added_songs` (a list of song files, read where
+they are); `info` lists them beside the songs folder's with `"added": true` (the folder's song wins a shared title;
+a file in the videos folder is left out), and a songs folder that does not exist is then no problem. Right-click
+takes one off the list; Settings takes them all off.
+
+Drops are on or off per song, in the Drops sheet ("Drops in this song"): off saves an empty list for the song.
+
 **Settings** (a sheet that slides over the right two columns; changes are saved at once, no OK button):
 
 | Group | Control | Setting |
 |---|---|---|
-| The music | Find drops (toggle). Help: "Off: no drop ring, flash or build-up. Kicks still show." | `timing.drops` |
 | Reactions | Camera movement, Kick brightness, Drop flash: three sliders 0 to 200 %, a mark at 100 %, double click resets | `react.camera`, `react.kick_light`, `react.flash` |
 | The default look | which version "Default" means (three tiles); its colours: From each cover / The channel's own | `look.default`, `look.emblem_colors` |
 | The picture | Ring round the cover (toggle); Title card: at the start / always / never; artist name | `look.circle`, `title.show`, `title.artist` |
-| Quality | Draft / Standard / High, each with its size and frame rate from `info.qualities` | `video.quality` |
 | Start and end | Fade in, Fade out (seconds); Cut the silent tail (toggle) | `timing.fade_in`, `timing.fade_out`, `timing.trim_silence` |
-| Folders | Songs folder, Videos folder, each with Browse and Open | `songs_dir`, `output_dir` |
+| Songs and videos | Songs come from, Videos go to, each with Change… and Open; the songs dropped on the window, with Take them off the list | `songs_dir`, `output_dir`, `added_songs` |
 | | Reset everything to the defaults | `settings {}` |
 
 **Problems.** When `info.problems` is not empty the window shows only that: each sentence, as the engine wrote

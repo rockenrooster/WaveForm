@@ -57,6 +57,21 @@ with tempfile.TemporaryDirectory() as d:
     code, out, err = call("still", {"song": str(d / "songs" / "Api Test.wav"), "width": 320, "height": 180, "items": items})
     print("stills: exit", code, [(o["look"], o["at"], bool(o["path"])) for o in out])
     assert code == 0 and len(out) == 3 and out[0]["path"] and out[1]["path"] is None and out[2]["path"], err[-800:]
+    # Songs added from anywhere (dropped on the app) are listed beside the songs folder's and only read; one in the
+    # videos folder is left out (its video would be written over it); a songs folder that does not exist is then no
+    # problem. In the copy's user.json, put back afterwards.
+    shutil.copy2(d / "songs" / "Api Test.wav", d / "Elsewhere Song.wav")
+    shutil.copy2(d / "songs" / "Api Test.wav", d / "out" / "In Videos.wav")
+    code, out, err = call("settings", {"songs_dir": str(d / "no such folder"), "output_dir": str(d / "out"),
+                                       "added_songs": [str(d / "Elsewhere Song.wav"), str(d / "out" / "In Videos.wav"), str(d / "gone.wav")]})
+    assert code == 0, (out, err[-800:])
+    code, out, err = call("info")
+    added = [(s["title"], s["added"]) for s in out[0]["songs"]]
+    print("added songs:", added, "| problems", out[0]["problems"])
+    assert code == 0 and added == [("Elsewhere Song", True)] and not out[0]["problems"], (added, out[0]["problems"], err[-800:])
+    code, out, _ = call("settings", {"added_songs": "not a list"})
+    assert code == 2, out
+    call("settings", {})
 # The drop timeline, on a real song (read only); saving drops goes to the copy's user.json.
 USER = ROOT / "user.json"
 if True:

@@ -14,15 +14,18 @@ Turns each song into a 2560x1440 60 fps music-visualizer video for YouTube.
 **Install:** download `WaveForm-Setup.exe` from the latest release
 (<https://github.com/rockenrooster/WaveForm/releases/latest>) and run it. It installs for your user only (no administrator
 rights) into `%LOCALAPPDATA%\Programs\WaveForm`, with everything it needs: the engine, its own Python and its own ffmpeg.
-Nothing else has to be installed. It checks for updates itself (Settings, at the bottom): an update is downloaded only
-when you press Install, its signature and hash are checked, and your settings, looks, drops and videos stay.
+Nothing else has to be installed. It checks for updates itself: when one is out, a banner offers Install now (it is
+downloaded only then, its signature and hash are checked, WaveForm closes, installs it and opens again), and your
+settings, looks, drops and videos stay.
 
 One window: pick songs on the left, a look in the middle (Fits each song, Default, or Pick one), press Render on the
-right and watch it. **Settings** (top right) holds every option (find drops on or off, how strongly the picture reacts,
-the default look, quality, fades, folders); changes are saved at once. Videos go to `Videos\WaveForm` until you pick
+right and watch it; the quality and the videos folder are there too. Add to the queue keeps each song with the
+look and settings chosen for it, so you can set up the next song while one is made. Drop songs or a folder on the
+window to add them to the list: they are only read where they are. **Settings** (top right) holds the rest (how
+strongly the picture reacts, the default look, fades, folders); changes are saved at once. Videos go to `Videos\WaveForm` until you pick
 another folder there (a development copy uses `output\` in this folder). **Drops** (top right) shows one song on a
 timeline: place its main drops (the ring and the flash) and soft drops (the flash only) by hand, listen round each one,
-and they are used from the next render on.
+or switch drops off for that song; they are used from the next render on.
 
 From this folder (a development copy): `.\build.ps1 -ExeOnly` builds `WaveForm.exe` here, beside the engine, and it uses
 `.venv`. `.\build.ps1` also builds the installer; `.\release.ps1` publishes a release (see `CLAUDE.md`).

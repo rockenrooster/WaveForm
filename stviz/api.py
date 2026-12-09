@@ -47,6 +47,7 @@ API = 1
 SETTINGS = {
     ("songs_dir",): (str, None),
     ("output_dir",): (str, None),
+    ("added_songs",): (list, None),                          # song files from anywhere, only read (dropped on the app)
     ("video", "quality"): (str, None),
     ("timing", "drops"): (bool, None),                       # false: no drop finding (no ring, no flash, no build-up)
     ("timing", "fade_in"): (float, (0.0, 10.0)),
@@ -94,6 +95,8 @@ def clean(given: dict) -> dict:
                 typ, check = SETTINGS[p]
                 if typ is float and isinstance(v, (int, float)) and not isinstance(v, bool):
                     v = float(v)
+                if typ is list and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+                    raise ValueError(f'"{".".join(p)}" must be a list of file paths')
                 if not isinstance(v, typ) or (typ is not bool and isinstance(v, bool)):
                     raise ValueError(f'"{".".join(p)}" must be {"a number" if typ is float else "true or false" if typ is bool else "text"}')
                 if isinstance(check, tuple) and typ is float and not check[0] <= v <= check[1]:
@@ -131,10 +134,23 @@ def _world(cfg: dict):
     from .__main__ import EXTS, _preflight, _saved_look
     from . import gl
     songs_dir, out_dir = Path(cfg["songs_dir"]), gl.ROOT / cfg["output_dir"]
-    songs = sorted((p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS),
-                   key=lambda p: p.name.lower()) if songs_dir.is_dir() else []
+    songs = [p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS] if songs_dir.is_dir() else []
+    # Songs added from anywhere (dropped on the app), only read like the folder's. A title the folder has already
+    # stays the folder's; a file in the videos folder is left out (its video would be written over it).
+    have = {s.stem.lower() for s in songs}
+    for name in cfg.get("added_songs") or []:
+        p = Path(os.path.expanduser(str(name)))
+        if p.is_file() and p.suffix.lower() in EXTS and p.stem.lower() not in have and not config.inside(p, out_dir):
+            songs.append(p)
+            have.add(p.stem.lower())
+    songs.sort(key=lambda p: p.name.lower())
     done = {s for s in songs if (out_dir / (s.stem + ".mp4")).exists()}
     return songs_dir, out_dir, songs, done, _preflight, _saved_look
+
+
+def _has_added(songs: list, songs_dir: Path) -> bool:
+    """Some songs come from elsewhere (added_songs): then a songs folder that does not exist is no problem."""
+    return any(s.parent != songs_dir for s in songs)
 
 
 def _durations(songs: list) -> dict:
@@ -189,7 +205,7 @@ def info() -> int:
     except OSError:                                                  # no ffprobe: the preflight below says so in words
         secs = {}
     with quiet():
-        problems = preflight(cfg, songs_dir, cfg["video"]["quality"])
+        problems = preflight(cfg, songs_dir, cfg["video"]["quality"], _has_added(songs, songs_dir))
     if not problems and not songs:
         problems.append(f"No songs in {songs_dir}")
     man, default = gl.manifest(), cfg["look"].get("default", "emblem")
@@ -207,7 +223,7 @@ def info() -> int:
     for s in songs:
         out = out_dir / (s.stem + ".mp4")
         lk = saved_look(out)
-        rows.append({"title": s.stem, "file": str(s), "done": s in done, "video": str(out) if s in done else None,
+        rows.append({"title": s.stem, "file": str(s), "added": s.parent != songs_dir, "done": s in done, "video": str(out) if s in done else None,
                      "look": None if lk is None else {"main": lk.main, "circle": lk.circle, "palette": lk.palette, "seed": lk.seed},
                      "drops": cfg.get("drops", {}).get(s.stem), "seconds": secs.get(s, 180.0)})
     estimate = {}
@@ -234,7 +250,7 @@ def render(job: dict) -> int:
     songs_dir, out_dir, songs, done, preflight, _ = _world(cfg)
     quality = job.get("quality") or cfg["video"]["quality"]
     with quiet():
-        problems = preflight(cfg, songs_dir, quality)
+        problems = preflight(cfg, songs_dir, quality, _has_added(songs, songs_dir))
     if problems or not songs:
         say({"event": "error", "message": "\n".join(problems) or f"No songs in {songs_dir}"})
         return 1

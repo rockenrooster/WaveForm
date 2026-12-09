@@ -47,7 +47,7 @@ impl App {
         get(&self.settings, path).and_then(Value::as_f64).unwrap_or(default)
     }
 
-    fn get_str(&self, path: &[&str], default: &str) -> String {
+    pub fn get_str(&self, path: &[&str], default: &str) -> String {
         get(&self.settings, path).and_then(Value::as_str).unwrap_or(default).to_string()
     }
 
@@ -137,10 +137,8 @@ impl App {
         }
     }
 
+    // The quality and the videos folder are in the Render column (run.rs render_settings), drops per song in Drops.
     fn settings_left(&mut self, ui: &mut egui::Ui) {
-        Self::group(ui, "The music");
-        self.switch_row(ui, "Find drops", "Off: no drop ring, flash or build-up. Kicks still show.", &["timing", "drops"], true);
-
         Self::group(ui, "Reactions");
         self.percent_slider(ui, "Camera movement", "The zoom on kicks and on a drop.", &["react", "camera"]);
         self.percent_slider(ui, "Kick brightness", "How much brighter a kick makes the picture.", &["react", "kick_light"]);
@@ -150,7 +148,6 @@ impl App {
         let current = self.get_str(&["look", "default"], "emblem");
         let channel: Vec<(String, String)> =
             self.info.as_ref().map_or(Vec::new(), |i| super::looks::channel_looks(i).into_iter().map(|v| (v.id.clone(), v.title.clone())).collect());
-        let rendering = self.rendering();
         // Three tiles: each version on the song the Look column shows (the same pictures as its gallery).
         let song = self.picture_song().cloned();
         let width = ((ui.available_width() - 2.0 * theme::GRID) / 3.0).floor().clamp(60.0, 160.0);
@@ -158,7 +155,7 @@ impl App {
         ui.horizontal(|ui| {
             for (id, title) in &channel {
                 let path = song.as_ref().map(|s| self.still(s, id, crate::Moment::Drop));
-                let waiting = !rendering && path.as_ref().is_some_and(|p| !self.failed.contains(p));
+                let waiting = path.as_ref().is_some_and(|p| !self.failed.contains(p));
                 let path = path.filter(|p| self.ready.contains(p));
                 let response = views::tile(ui, width, path.as_deref(), title, *id == current, 0.0, true, waiting);
                 if response.on_hover_text("What \"Default\" means").clicked() && *id != current {
@@ -202,26 +199,6 @@ impl App {
     }
 
     fn settings_right(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
-        Self::group(ui, "Quality");
-        let current = self.get_str(&["video", "quality"], "high");
-        let qualities: Vec<(String, crate::model::Quality)> = self.info.as_ref().map_or(Vec::new(), |i| {
-            let mut q: Vec<_> = i.qualities.iter().map(|(k, v)| (k.clone(), *v)).collect();
-            q.sort_by_key(|(_, v)| (v.width as u64 * v.height as u64 * v.fps as u64, v.samples));
-            q
-        });
-        for (name, q) in &qualities {
-            let mut pick = current.clone();
-            let mut chars = name.chars();
-            let label = chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect());
-            ui.horizontal(|ui| {
-                if ui.radio_value(&mut pick, name.clone(), label).changed() {
-                    self.set_setting(&["video", "quality"], json!(name));
-                }
-                let smooth = if q.samples > 1 { format!(", {}× smoothing", q.samples) } else { String::new() };
-                views::quiet(ui, format!("{} × {}, {} fps{smooth}", q.width, q.height, q.fps));
-            });
-        }
-
         Self::group(ui, "Start and end");
         for (label, path) in [("Fade in", ["timing", "fade_in"]), ("Fade out", ["timing", "fade_out"])] {
             let mut v = self.get_f64(&path, 0.0);
@@ -234,17 +211,24 @@ impl App {
         }
         self.switch_row(ui, "Cut the silent tail", "", &["timing", "trim_silence"], true);
 
-        Self::group(ui, "Folders");
-        for (label, key, writes) in [("Songs folder", "songs_dir", false), ("Videos folder", "output_dir", true)] {
+        Self::group(ui, "Songs and videos");
+        let rendering = self.rendering();
+        for (label, help, key, writes) in [
+            ("Songs come from", "The folder WaveForm lists songs from. It is only read: nothing in it is changed.", "songs_dir", false),
+            ("Videos go to", "Each video is named after its song.", "output_dir", true),
+        ] {
             let shown = match (key, &self.info) {
                 ("output_dir", Some(info)) => info.output_dir.clone(),
                 ("songs_dir", Some(info)) => info.songs_dir.clone(),
                 _ => self.get_str(&[key], ""),
             };
-            ui.label(RichText::new(label).color(TEXT));
-            views::quiet(ui, &shown).on_hover_text(&shown);
+            ui.label(RichText::new(label).color(TEXT)).on_hover_text(help);
+            ui.add(egui::Label::new(RichText::new(&shown).font(theme::small()).color(QUIET)).truncate()).on_hover_text(&shown);
             ui.horizontal(|ui| {
-                if views::button(ui, "Browse…").clicked()
+                // The videos folder stays put while a render writes into it.
+                let can = !(writes && rendering);
+                let browse = ui.add_enabled_ui(can, |ui| views::button(ui, "Change…").on_disabled_hover_text("After the render")).inner;
+                if browse.clicked()
                     && let Some(folder) = rfd::FileDialog::new().set_parent(window).set_directory(&shown).pick_folder()
                 {
                     self.set_setting(&[key], json!(folder.display().to_string()));
@@ -256,6 +240,28 @@ impl App {
                     win::open(&shown);
                 }
             });
+        }
+
+        // Songs dropped on the window, from other folders.
+        let added: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.songs.iter().filter(|s| s.added).map(|s| s.file.clone()).collect());
+        if !added.is_empty() {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let words = if added.len() == 1 {
+                    "1 more song, dropped on the window".to_string()
+                } else {
+                    format!("{} more songs, dropped on the window", added.len())
+                };
+                ui.label(RichText::new(words).color(TEXT)).on_hover_text(added.join(
+                    "
+",
+                ));
+                if views::button(ui, "Take them off the list").on_hover_text("The files stay where they are").clicked() {
+                    self.take_off_list(&added);
+                }
+            });
+        } else {
+            views::quiet(ui, "Songs from other folders: drop them on the window.");
         }
 
         ui.add_space(14.0);
@@ -322,6 +328,58 @@ impl App {
                     self.install_update(ui.ctx());
                 }
             }
+        });
+    }
+
+    /// The update banner under the header, on every view: hard to miss, one click to install. WaveForm closes, the
+    /// installer runs without a question (only its progress shows) and opens WaveForm again. "Later" hides it until
+    /// the next start.
+    pub fn update_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(result) = self.updater.last_result().filter(|r| r.can_download) else { return };
+        let version = result.latest_version_text.clone();
+        if !self.installing && self.update_later.as_deref() == Some(version.as_str()) {
+            return;
+        }
+        let fill = theme::BG.lerp_to_gamma(theme::VIOLET, 0.16);
+        egui::Panel::top("update-banner").exact_size(52.0).frame(egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(16, 0))).show(ui, |ui| {
+            let edge = ui.max_rect();
+            ui.painter().hline(edge.x_range(), edge.bottom(), egui::Stroke::new(1.0, theme::VIOLET.gamma_multiply(0.5)));
+            ui.horizontal_centered(|ui| {
+                let (dot, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 5.0, theme::CYAN);
+                ui.add_space(4.0);
+                if self.installing {
+                    let pct = self.updater.download_progress();
+                    ui.label(RichText::new(format!("Downloading WaveForm {version}")).font(theme::semibold(theme::BODY)).color(TEXT));
+                    ui.allocate_ui(Vec2::new(220.0, 10.0), |ui| views::progress_bar(ui, (pct / 100.0) as f32));
+                    views::quiet(ui, format!("{pct:.0} %  ·  WaveForm closes, updates itself and opens again"));
+                    return;
+                }
+                ui.label(RichText::new(format!("WaveForm {version} is ready")).font(theme::semibold(theme::BODY)).color(TEXT));
+                match &self.update_error {
+                    Some(error) => ui.label(RichText::new(error).font(theme::small()).color(theme::ERROR)),
+                    None => views::quiet(ui, "Install now: WaveForm closes, updates itself and opens again."),
+                };
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let rendering = self.rendering();
+                    let install = views::accent_button(ui, "Install now", !rendering)
+                        .on_hover_text(
+                            "Downloads the signed update, closes WaveForm, installs it and opens it again. Your settings, looks, drops and videos stay.",
+                        )
+                        .on_disabled_hover_text("After the render: finish or stop it first.");
+                    if install.clicked() && !rendering {
+                        self.install_update(ui.ctx());
+                    }
+                    if views::button(ui, "Later").on_hover_text("Hide this until WaveForm starts again").clicked() {
+                        self.update_later = Some(version.clone());
+                    }
+                    if let Some(url) = &result.release_url
+                        && views::button(ui, "What's new").on_hover_text("The release notes, in your browser").clicked()
+                    {
+                        win::open(url);
+                    }
+                });
+            });
         });
     }
 

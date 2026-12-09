@@ -32,6 +32,8 @@ pub struct Info {
 pub struct Song {
     pub title: String,
     pub file: String,
+    /// Added from another folder (dropped on the window), not in the songs folder.
+    pub added: bool,
     pub done: bool,
     pub video: Option<String>,
     pub look: Option<SavedLook>,
@@ -192,18 +194,43 @@ pub struct Finished {
     pub message: Option<String>,
 }
 
-/// A render, from Render to the engine's `end` (or a stop).
+/// A song waiting in the render queue, with everything chosen for it when it was added: the look, what to do if it is
+/// made already, the quality and the settings (reactions, title card, ring, fades). Changes made after it was added go
+/// to the songs added after them. Its drops are its own anyway (saved per song); the folders are the app's.
+#[derive(Clone, Debug, serde::Serialize, Deserialize)]
+pub struct Queued {
+    pub title: String,
+    /// "random" (fits its mood, or the look the song keeps), "default", or a visual id.
+    pub look: String,
+    /// The look as the queue shows it.
+    pub look_words: String,
+    pub redo: crate::Redo,
+    pub quality: String,
+    /// The settings object as it was (stviz.api SETTINGS), without the folders.
+    pub settings: Value,
+}
+
+impl Queued {
+    /// The engine job that makes it.
+    pub fn job(&self) -> Value {
+        serde_json::json!({"songs": [self.title], "look": self.look, "redo": self.redo.word(), "quality": self.quality, "settings": self.settings})
+    }
+}
+
+/// A render, from Render until the queue is empty (or a stop): one engine job per song.
 pub struct Run {
-    /// Which render this is (Msg::Render carries it).
+    /// The engine job in progress (Msg::Render carries it).
     pub id: u64,
-    pub songs: Vec<String>,
     pub quality: String,
     pub output_dir: String,
     pub current: Option<Current>,
     pub finished: Vec<Finished>,
     pub rendered: usize,
     pub failed: usize,
+    /// The whole run is over (the queue went empty, or it was stopped or broke).
     pub ended: bool,
+    /// The engine said `end` for the job in progress.
+    pub job_done: bool,
     pub stopped: bool,
     pub error: Option<String>,
     /// Seconds of music per song, for the time left in the batch.
@@ -214,8 +241,7 @@ pub struct Run {
 impl Run {
     pub fn apply(&mut self, event: Event) {
         match event {
-            Event::Plan { songs, quality, output_dir, .. } => {
-                self.songs = songs;
+            Event::Plan { quality, output_dir, .. } => {
                 self.quality = quality;
                 self.output_dir = output_dir;
             }
@@ -244,9 +270,8 @@ impl Run {
                 self.failed += 1;
                 self.current = None;
             }
-            Event::End { rendered, failed } => {
-                (self.rendered, self.failed, self.ended, self.current) = (rendered, failed, true, None);
-            }
+            // One job of the queue: its songs were counted as they were done or failed.
+            Event::End { .. } => (self.job_done, self.current) = (true, None),
             Event::Error { message } => {
                 self.error = Some(message);
             }
@@ -254,16 +279,15 @@ impl Run {
         }
     }
 
-    /// Seconds left for the song in progress and for the whole batch, once the engine says.
-    pub fn time_left(&self) -> Option<(f64, f64)> {
+    /// Seconds left for the song in progress and for it and the songs `waiting` after it, once the engine says.
+    pub fn time_left(&self, waiting: &[&str]) -> Option<(f64, f64)> {
         let current = self.current.as_ref()?;
         if current.fps <= 0.0 {
             return None;
         }
         let song = (current.eta_s - current.at.elapsed().as_secs_f64()).max(0.0);
         // The songs after this one, at the speed this one renders, plus the analysis of each.
-        let rest: f64 =
-            self.songs.iter().skip(current.index).map(|t| self.lengths.get(t).copied().unwrap_or(180.0) * self.video_fps / current.fps + 15.0).sum();
+        let rest: f64 = waiting.iter().map(|t| self.lengths.get(*t).copied().unwrap_or(180.0) * self.video_fps / current.fps + 15.0).sum();
         Some((song, song + rest))
     }
 }
@@ -310,7 +334,6 @@ mod tests {
     fn a_run_follows_the_events() {
         let mut run = Run {
             id: 1,
-            songs: vec![],
             quality: String::new(),
             output_dir: String::new(),
             current: None,
@@ -318,6 +341,7 @@ mod tests {
             rendered: 0,
             failed: 0,
             ended: false,
+            job_done: false,
             stopped: false,
             error: None,
             lengths: [("A".to_string(), 100.0), ("B".to_string(), 200.0)].into(),
@@ -331,11 +355,29 @@ mod tests {
         ] {
             run.apply(serde_json::from_str(line).unwrap());
         }
-        let (song, all) = run.time_left().unwrap();
+        let (song, all) = run.time_left(&["B"]).unwrap();
         assert!((song - 190.0).abs() < 1.0 && (all - (190.0 + 200.0 * 60.0 / 30.0 + 15.0)).abs() < 1.0, "{song} {all}");
         run.apply(serde_json::from_str(r#"{"event":"failed","index":1,"title":"A","message":"no"}"#).unwrap());
         run.apply(serde_json::from_str(r#"{"event":"end","rendered":0,"skipped":0,"failed":1,"checks":0,"seconds":1}"#).unwrap());
-        assert!(run.ended && run.failed == 1 && run.finished[0].message.as_deref() == Some("no"));
+        assert!(run.job_done && !run.ended && run.failed == 1 && run.finished[0].message.as_deref() == Some("no"));
+    }
+
+    #[test]
+    fn a_queued_song_keeps_its_own_choices() {
+        let settings = serde_json::json!({"react": {"flash": 0.5}, "title": {"show": "off"}});
+        let queued = Queued {
+            title: "A".into(),
+            look: "ocean".into(),
+            look_words: "Ocean".into(),
+            redo: crate::Redo::New,
+            quality: "draft".into(),
+            settings: settings.clone(),
+        };
+        let job = queued.job();
+        assert_eq!(job, serde_json::json!({"songs": ["A"], "look": "ocean", "redo": "new", "quality": "draft", "settings": settings}));
+        // Kept across a restart (main.rs Saved.queue).
+        let back: Vec<Queued> = serde_json::from_str(&serde_json::to_string(&[&queued]).unwrap()).unwrap();
+        assert_eq!(back[0].job(), job);
     }
 
     #[test]

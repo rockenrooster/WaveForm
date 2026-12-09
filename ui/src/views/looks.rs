@@ -23,8 +23,7 @@ impl App {
             (LookMode::Default, "Default", "The channel look, in the version set in Settings"),
             (LookMode::Pick, "Pick", "One look for every song selected"),
         ];
-        let rendering = self.rendering();
-        views::segmented(ui, &mut self.mode, &options, !rendering);
+        views::segmented(ui, &mut self.mode, &options, true);
         ui.add_space(4.0);
 
         let song = self.picture_song().cloned();
@@ -48,10 +47,11 @@ impl App {
             LookMode::Fits => song.as_ref().and_then(|s| s.look.as_ref()).map(|l| l.main.clone()).filter(|m| info.visuals.iter().any(|v| &v.id == m)),
         };
 
-        // Ask for what is missing: the large picture first, then the tiles, then the other moments. Not while
-        // rendering (a still takes the GPU and a CPU core from the render), nor while a settings change is on its way
-        // to user.json (the engine would draw the old one under the new one's name); the ones on disk show anyway.
-        let ask = !rendering && self.settings_settled();
+        // Ask for what is missing: the large picture first, then the tiles, then the other moments. Also while a render
+        // runs (the next song of the queue is set up meanwhile; a picture takes the GPU for a second or two), but not
+        // while a settings change is on its way to user.json (the engine would draw the old one under the new one's
+        // name); the ones on disk show anyway.
+        let ask = self.settings_settled();
         if let Some(song) = &song {
             let mut wanted: Vec<(String, Moment)> = Vec::new();
             if let Some(id) = &chosen {
@@ -107,7 +107,7 @@ impl App {
                                 LookMode::Default => visual.id == default,
                                 LookMode::Fits => false,
                             };
-                            let enabled = self.mode != LookMode::Fits && !rendering;
+                            let enabled = self.mode != LookMode::Fits;
                             let name = if visual.id == default {
                                 format!("{} (default)", visual.title)
                             } else if visual.kind == "pick" {
@@ -116,7 +116,7 @@ impl App {
                                 visual.title.clone()
                             };
                             let failed = path.as_ref().is_some_and(|p| self.failed.contains(p));
-                            let waiting = song.is_some() && !failed && !rendering; // no song: no picture is coming
+                            let waiting = song.is_some() && !failed; // no song: no picture is coming
                             let response = views::tile(ui, tile_w, ready.map(|p| p.as_path()), &name, selected, dim, enabled, waiting);
                             let response =
                                 if failed { response.on_hover_text("This picture could not be made") } else { response.on_hover_text(&visual.title) };
@@ -177,14 +177,8 @@ impl App {
                 let path = self.still(s, id, self.moment);
                 let ready = self.ready.contains(&path).then_some(path.as_path());
                 let failed = self.failed.contains(&path);
-                let label = if failed {
-                    "This picture could not be made"
-                } else if rendering {
-                    "Pictures are made again after the render"
-                } else {
-                    "Making the picture"
-                };
-                views::picture(ui, pic, ready, label, R_PANEL, if no_selection { 0.4 } else { 0.0 }, !failed && !rendering);
+                let label = if failed { "This picture could not be made" } else { "Making the picture" };
+                views::picture(ui, pic, ready, label, R_PANEL, if no_selection { 0.4 } else { 0.0 }, !failed);
             }
             _ => {
                 ui.painter().rect_filled(pic, R_PANEL, theme::RAISED);
@@ -213,7 +207,7 @@ impl App {
         crate::cache::still_path(&root, &song.title, &song.file, visual, moment.word(), &look)
     }
 
-    /// The pictures wanted now: the ones on disk are shown, the others are queued (when `ask`: not while rendering or
+    /// The pictures wanted now: the ones on disk are shown, the others are queued (when `ask`: not
     /// while a settings change is unsaved). Pictures no longer wanted, of another song or under a key a setting or
     /// the song's drops changed, leave memory and the queue: each is about 2 MB of RAM and of video memory.
     fn want_stills(&mut self, ctx: &egui::Context, song: &crate::model::Song, wanted: &[(String, Moment)], ask: bool) {

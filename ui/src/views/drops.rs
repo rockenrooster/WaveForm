@@ -78,6 +78,8 @@ pub struct Editor {
     forgotten: Option<Vec<Mark>>,
     /// "Forget my list" was clicked once: the second click forgets.
     forget_asked: bool,
+    /// Drops were switched off here while a list placed in the app was in force: switching on brings it back.
+    off_restores: bool,
     /// A list was open when this frame began: the click that closes it is not a click on the timeline.
     popup_was_open: bool,
 }
@@ -92,6 +94,7 @@ impl Editor {
         self.saved = self.marks.clone();
         self.history.clear();
         self.forget_asked = false;
+        self.off_restores = false;
         self.selected = None;
         self.view = Some((0.0, timeline.seconds.max(1.0)));
         self.timeline = Some(timeline);
@@ -339,12 +342,19 @@ impl App {
             },
         };
         views::quiet(ui, source);
+        // The switch for every song that Settings had: drops are set per song here now, so it is only shown when an
+        // older copy left it off.
         if self.settings.pointer("/timing/drops") == Some(&Value::Bool(false)) {
-            ui.label(
-                RichText::new("Find drops is off in Settings: no song gets drops, these included, until it is on again.")
-                    .font(theme::small())
-                    .color(theme::CAUTION),
-            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Drops are off for every song (a setting of an earlier WaveForm).").font(theme::small()).color(theme::CAUTION));
+                if views::button(ui, "Turn them on").on_hover_text("Each song then has the drops shown here").clicked() {
+                    self.set_setting(&["timing", "drops"], json!(true));
+                }
+            });
+        }
+        if self.drops.timeline.is_some() {
+            ui.add_space(6.0);
+            self.song_drops_switch(ui);
         }
         if let Some(error) = &self.drops.error {
             ui.label(RichText::new(error).font(theme::small()).color(theme::ERROR));
@@ -384,6 +394,50 @@ impl App {
                 legend(ui, QUIET, "Found by the finder");
             });
         });
+    }
+
+    /// Drops on or off for this one song. Off saves an empty list (no drop ring, flash or build-up; kicks still show).
+    /// On brings back the list it had before it was switched off here, else config.toml's list or the finder's.
+    fn song_drops_switch(&mut self, ui: &mut egui::Ui) {
+        let mut on = !self.drops.marks.is_empty();
+        let off_text = if self.drops.unsaved_found {
+            "The finder found no drop in this song. Click the timeline to place one."
+        } else {
+            "None: no drop ring, flash or build-up in this song; kicks still show. Click the timeline to place one."
+        };
+        let count = self.drops.marks.len();
+        let on_text = if count == 1 { "1 drop, shown below.".to_string() } else { format!("{count} drops, shown below.") };
+        ui.horizontal(|ui| {
+            if views::toggle(ui, &mut on, "Drops in this song").on_hover_text("Off: this song has no drops. On: its list comes back").changed() {
+                self.set_song_drops(on);
+            }
+            ui.label(RichText::new("Drops in this song").color(TEXT));
+            ui.add_space(8.0);
+            views::quiet(ui, if on { on_text.as_str() } else { off_text });
+        });
+    }
+
+    fn set_song_drops(&mut self, on: bool) {
+        self.drops.forget_asked = false;
+        if !on {
+            let mine = !self.drops.unsaved_found && self.drops.timeline.as_ref().is_some_and(|tl| tl.source.as_deref() == Some("app"));
+            self.drops.off_restores = mine;
+            self.drops.marks.clear();
+            self.drops.selected = None;
+            self.drops.changed();
+            self.save_drops_now(); // the list it had goes on the history: Ctrl+Z, or the switch, brings it back
+            return;
+        }
+        self.save_drops_now();
+        if std::mem::take(&mut self.drops.off_restores) && self.drops.history.last().is_some_and(|list| !list.is_empty()) {
+            self.drops.undo();
+            self.save_drops_now();
+        } else if let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) {
+            // Let go of the empty list, as "Forget my list" does: config.toml's list or the finder's is used again.
+            self.drops.dirty = None;
+            self.drops.forgotten = None;
+            engine.save_drops(song, None);
+        }
     }
 
     pub fn close_drops(&mut self) {

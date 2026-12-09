@@ -137,15 +137,17 @@ def _progress():
 
 # ------------------------------------------------------------------------------------ checks
 
-def _preflight(cfg: dict, songs_dir: Path, quality: str) -> list[str]:
-    """Everything that would otherwise fail later with a traceback, in plain words."""
+def _preflight(cfg: dict, songs_dir: Path, quality: str, songs_elsewhere: bool = False) -> list[str]:
+    """Everything that would otherwise fail later with a traceback, in plain words. songs_elsewhere: there are songs
+    added from other folders (the app), so a songs folder that does not exist is no problem."""
     bad = []
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             bad.append(f"{tool} was not found. Install ffmpeg (for example: winget install Gyan.FFmpeg), "
                        "then open a new window.")
     if not songs_dir.is_dir():
-        bad.append(f"The songs folder does not exist: {songs_dir}\n   Set songs_dir in config.toml.")
+        if not songs_elsewhere:
+            bad.append(f"The songs folder does not exist: {songs_dir}\n   Set songs_dir in config.toml.")
     elif config.inside(ROOT / cfg["output_dir"], songs_dir):              # a video named like its song would replace it
         bad.append("The videos folder is the songs folder or inside it, and the songs folder is only read. "
                    "Choose another videos folder (output_dir).")

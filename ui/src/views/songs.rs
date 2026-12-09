@@ -1,6 +1,11 @@
-//! Songs: one row per song (cover, title, a quiet line), search, selection, All / Not made / None.
+//! Songs: one row per song (cover, title, a quiet line), search, selection, All / Not made / None. Songs and
+//! folders dropped on the window join the list.
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use serde_json::{Value, json};
 
 use crate::App;
 use crate::theme::{self, HAIRLINE, HOVER, PRESSED, QUIET, R_CONTROL, RAISED, TEXT, VIOLET};
@@ -30,9 +35,11 @@ impl App {
         let footer = 76.0;
         let list_height = (ui.available_height() - footer).max(ROW * 2.0);
         let mut clicked: Option<(usize, bool)> = None;
+        let mut take_off: Option<String> = None;
         if rows.is_empty() {
             ui.add_space(12.0);
-            views::quiet(ui, if info.songs.is_empty() { "No songs in the songs folder.".to_string() } else { format!("No song matches \"{}\".", self.search) });
+            let empty = "No songs yet: drop songs or a folder on this window, or choose where songs come from in Settings.";
+            views::quiet(ui, if info.songs.is_empty() { empty.to_string() } else { format!("No song matches \"{}\".", self.search) });
         }
         // show_rows adds the outer item spacing (8) to the height it is given: a row drawn ROW - 4 high plus that gap.
         egui::ScrollArea::vertical().max_height(list_height).auto_shrink([false, false]).show_rows(ui, ROW - 4.0, rows.len(), |ui, range| {
@@ -42,16 +49,27 @@ impl App {
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW - 4.0), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, selected, &song.title));
                 let what = if selected { "Click to leave it out" } else { "Click to pick it" };
-                let video = if song.video.is_some() { ". Right-click: play its video" } else { "" };
+                let right = match (song.video.is_some(), song.added) {
+                    (true, true) => ". Right-click: play its video, or take it off the list",
+                    (true, false) => ". Right-click: play its video",
+                    (false, true) => ". Right-click: take it off the list",
+                    (false, false) => "",
+                };
+                let from = if song.added { format!("\nAdded from {}", song.file) } else { String::new() };
                 // The full title first: the row cuts a long one.
-                let response = response.on_hover_text(format!("{}\n{what} (Shift+click for a range){video}", song.title));
-                if let Some(video) = &song.video {
+                let response = response.on_hover_text(format!("{}{from}\n{what} (Shift+click for a range){right}", song.title));
+                if song.video.is_some() || song.added {
                     response.context_menu(|ui| {
-                        if ui.button("Play").clicked() {
-                            crate::win::open(video);
+                        if let Some(video) = &song.video {
+                            if ui.button("Play").clicked() {
+                                crate::win::open(video);
+                            }
+                            if ui.button("Show in folder").clicked() {
+                                crate::win::show_in_folder(video);
+                            }
                         }
-                        if ui.button("Show in folder").clicked() {
-                            crate::win::show_in_folder(video);
+                        if song.added && ui.button("Take it off the list").on_hover_text("The file stays where it is").clicked() {
+                            take_off = Some(song.file.clone());
                         }
                     });
                 }
@@ -98,8 +116,15 @@ impl App {
                     (false, Some(look)) => format!("not made yet · keeps {}", look.main),
                     (false, None) => "not made yet".to_string(),
                 };
+                // Being made, or waiting in the queue with its own choices: said first, in the accent colour.
+                let making = self.in_progress.as_ref().filter(|q| q.title == song.title && self.rendering());
+                let (line, color) = match (making, self.queue.iter().find(|q| q.title == song.title)) {
+                    (Some(q), _) => (format!("being made · {}", q.look_words), theme::CYAN),
+                    (None, Some(q)) => (format!("in the queue · {} · {}", q.look_words, q.quality), theme::CYAN),
+                    _ => (line, QUIET),
+                };
                 let line = elide(ui, &line, max_w);
-                painter.text(Pos2::new(text_left, rect.center().y + 10.0), Align2::LEFT_CENTER, line, theme::small(), QUIET);
+                painter.text(Pos2::new(text_left, rect.center().y + 10.0), Align2::LEFT_CENTER, line, theme::small(), color);
                 if response.clicked() {
                     clicked = Some((i, ui.input(|inp| inp.modifiers.shift)));
                 }
@@ -107,6 +132,9 @@ impl App {
         });
         if let Some((i, shift)) = clicked {
             self.click_song(i, shift, &rows);
+        }
+        if let Some(file) = take_off {
+            self.take_off_list(&[file]);
         }
 
         ui.add_space(8.0);
@@ -175,4 +203,127 @@ pub fn elide_in(ui: &egui::Ui, text: &str, width: f32, font: egui::FontId) -> St
         }
     }
     String::new()
+}
+
+/// The kinds of song file the engine reads (stviz/__main__.py EXTS).
+const SONG_TYPES: [&str; 5] = ["flac", "m4a", "mp3", "mp4", "wav"];
+
+impl App {
+    /// Files and folders dropped on the window (on any view).
+    pub fn take_dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+        if !dropped.is_empty() {
+            self.add_dropped(dropped);
+        }
+    }
+
+    /// Songs dropped on the window, and the songs in dropped folders (not in their subfolders), join the list: the
+    /// setting "added_songs", read where they are and never written to. They become the selection, ready to be set
+    /// up and queued. A song in the list already is selected too; the status line says what happened.
+    pub fn add_dropped(&mut self, paths: Vec<PathBuf>) {
+        let Some(info) = self.info.as_ref() else {
+            self.notice = Some(("Wait for the engine, then drop them again.".into(), Instant::now()));
+            return;
+        };
+        let mut files = Vec::new();
+        for path in paths {
+            if path.is_dir() {
+                let mut inside: Vec<PathBuf> = std::fs::read_dir(&path).map_or(Vec::new(), |d| d.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect());
+                inside.sort();
+                files.extend(inside);
+            } else {
+                files.push(path);
+            }
+        }
+        let is_song = |p: &Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| SONG_TYPES.contains(&e.to_lowercase().as_str()));
+        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+        let videos = lower(Path::new(&info.output_dir));
+        let mut list: Vec<String> = self
+            .settings
+            .get("added_songs")
+            .and_then(Value::as_array)
+            .map_or(Vec::new(), |a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
+        let (mut added, mut listed, mut not_songs, mut in_videos) = (0, 0, 0, 0);
+        let mut select = Vec::new();
+        for file in files {
+            let title = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if !is_song(&file) {
+                not_songs += 1;
+            } else if lower(&file).starts_with(&videos) {
+                in_videos += 1; // its video would be written over it
+            } else if let Some(song) = info.songs.iter().find(|s| s.title.to_lowercase() == title.to_lowercase()) {
+                listed += 1;
+                select.push(song.title.clone());
+            } else {
+                added += 1;
+                list.push(file.display().to_string());
+                select.push(title);
+            }
+        }
+        let mut words = Vec::new();
+        match added {
+            0 => {}
+            1 => words.push("1 song added".to_string()),
+            n => words.push(format!("{n} songs added")),
+        }
+        if listed > 0 {
+            words.push(format!("{listed} in the list already"));
+        }
+        if not_songs > 0 {
+            words.push(format!("{not_songs} not a song ({})", SONG_TYPES.map(|t| format!(".{t}")).join(" ")));
+        }
+        if in_videos > 0 {
+            words.push(format!("{in_videos} left out: in the videos folder"));
+        }
+        if words.is_empty() {
+            words.push("No songs in what was dropped".into());
+        }
+        self.notice = Some((words.join(" · "), Instant::now()));
+        if added > 0 {
+            self.set_setting(&["added_songs"], json!(list));
+            self.save_settings_now();
+            self.select_when_listed = select; // once the engine lists them
+        } else if !select.is_empty() {
+            self.still_song = select.first().cloned();
+            self.selected = select.into_iter().collect();
+        }
+    }
+
+    /// Takes added songs off the list (the files stay) and out of the queue.
+    pub fn take_off_list(&mut self, files: &[String]) {
+        let mut list: Vec<String> = self
+            .settings
+            .get("added_songs")
+            .and_then(Value::as_array)
+            .map_or(Vec::new(), |a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
+        let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b) || Path::new(a) == Path::new(b);
+        list.retain(|kept| !files.iter().any(|f| same(kept, f)));
+        if let Some(info) = &self.info {
+            let titles: Vec<String> = info.songs.iter().filter(|s| files.iter().any(|f| same(&s.file, f))).map(|s| s.title.clone()).collect();
+            self.queue.retain(|q| !titles.contains(&q.title));
+            self.selected.retain(|t| !titles.contains(t));
+        }
+        self.set_setting(&["added_songs"], json!(list));
+        self.save_settings_now();
+    }
+}
+
+/// While files are dragged over the window: a veil and what a drop does.
+pub fn drop_overlay(ctx: &egui::Context) {
+    if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop-veil")));
+    let screen = ctx.content_rect();
+    painter.rect_filled(screen, 0, theme::BG.gamma_multiply(0.85));
+    let card = Rect::from_center_size(screen.center(), Vec2::new(520.0, 150.0));
+    painter.rect(card, theme::R_PANEL, theme::PANEL, Stroke::new(2.0, theme::CYAN), StrokeKind::Inside);
+    painter.text(card.center() - Vec2::new(0.0, 16.0), Align2::CENTER_CENTER, "Drop songs or a folder to add them", theme::semibold(20.0), TEXT);
+    painter.text(
+        card.center() + Vec2::new(0.0, 20.0),
+        Align2::CENTER_CENTER,
+        "They join the Songs list and are only read where they are.",
+        theme::small(),
+        QUIET,
+    );
 }

@@ -1,8 +1,8 @@
 /* meta
 {"title": "Default v3", "family": "channel", "roles": ["optin"], "energy": 2, "mood": [0.5, 0.5], "demo_palette": "static",
- "disc_art": "emblem", "disc": [0.0, 0.0, 0.285], "rings": ["none"], "hit_soft": 0.75, "kick_light": 1.0,
- "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.28, "rim": 0.0, "pulse": 1.7},
- "post": {"bloom": 0.72, "threshold": 0.85, "vignette": 0.55}}
+ "disc_art": "emblem", "disc": [0.0, 0.0, 0.38], "rings": ["none"], "hit_soft": 0.75, "kick_light": 1.0,
+ "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.28, "rim": 0.0},
+ "post": {"bloom": 0.72, "threshold": 0.85, "vignette": 0.65}}
 */
 // default_v3 -- the classic round visualizer, done as well as this engine can: the look a music channel is known
 // by. (The owner: "a very very nice high quality visualization similar to the signature NoCopyrightSounds one ...
@@ -19,7 +19,9 @@
 //   rounded box in a drop; and the bare bands with the bass at the bottom, which hung two tails off the emblem.)
 //   A field of soft dots streams out of the centre at the viewer: slow when the song idles, faster as it
 //   fills, a push on every kick. Near ones are large and out of focus.
-//   The cover far out of focus as the backdrop: its colours, none of its lines.
+//   The cover and the disc are laid out as in Default and Default v2 (the owner: "for Default v3 we should be using
+//   the same cover art layout sizing and such as default v1 and v2"): the emblem's disc at 0.38, the cover as the
+//   backdrop at 0.95 of the frame, a little soft, its edges dissolving into the dark. back() is theirs line for line.
 //   The song's clock is a hairline along the bottom edge that fills from left to right.
 //
 // Never picked by itself (role "optin"): python -m stviz --look default_v3, d3 in the menu.
@@ -76,21 +78,34 @@ vec3 dots(vec2 p, float lift){
     return acc;
 }
 
+// The backdrop at p, as Default and Default v2 have it (emblem.glsl): rgb, and in a how much of it shows there. The
+// cover at 0.95 of the frame, its edges dissolving over a border nearly half the frame's half height wide. Never at
+// rest: a long breath of size, a slow sway, a touch nearer when the song is loud. The border goes with it.
+vec4 back(vec2 p, float lod){
+    float asp = u_res.x / u_res.y;
+    float z = 0.95 * (1.0 + 0.010 * sin(u_time * 0.045 + TAU * u_seed) + 0.012 * u_energy + 0.004 * u_bass);
+    vec2 sway = 0.008 * vec2(sin(u_time * 0.031 + 4.0 * u_seed), cos(u_time * 0.023 + 9.0 * u_seed));
+    vec2 c = (p - sway) / z;                                    // the cover's own space: its edges at |c.x| = asp, |c.y| = 1
+    vec2 e = vec2(asp, 1.0) - abs(c);                            // how far inside each edge
+    float m = smoothstep(0.0, 0.52, e.x) * smoothstep(0.0, 0.44, e.y);
+    return vec4(art_soft(c / vec2(2.0 * asp, 2.0) + 0.5, lod), m * m * (3.0 - 2.0 * m));
+}
+
 vec4 scene(vec2 p, vec2 uv){
     vec2 d = p - u_disc.xy;
     float r = length(d), R = u_disc.z, k = ring_k(), asp = u_res.x / u_res.y;
-    float open = sat(0.25 + 0.75 * u_energy + 0.30 * u_drop);
+    float open = sat(0.20 + 0.80 * u_energy + 0.30 * u_drop);
 
-    // ---- the backdrop: the cover far out of focus, slowly breathing, dark at the edges
-    float zb = 1.06 + 0.012 * sin(u_time * 0.05 + TAU * u_seed) - 0.010 * u_bass * (0.3 + 0.7 * u_big);   // it leans in a hair with the bass
-    vec2 sway = 0.010 * vec2(sin(u_time * 0.037 + 5.0 * u_seed), cos(u_time * 0.029 + 2.0 * u_seed));
-    vec2 q = (p - sway) / zb / vec2(2.0 * asp, 2.0) + 0.5;
-    vec3 bg = art_cap(art_soft(q, 3.4) * art_gain(0.030), 0.16);
-    bg = mix(vec3(luma(bg)), bg, 1.15);                                                // its colour kept, even pushed: it has no lines left to carry it
-    bg *= (0.50 + 0.55 * open) * (1.0 + 0.05 * u_kick * u_big) * (1.0 - 0.25 * u_build);
-    vec3 col = bg + C_BG * 0.30;
+    // ---- the backdrop: the cover, a little soft and dim, as in Default and Default v2. Loud passages open it up.
+    vec4 bk = back(p, mix(1.1, 0.9, open));
+    vec3 bg = art_cap(bk.rgb * art_gain(0.022), 0.12);
+    bg = mix(vec3(luma(bg)), bg, 0.88);                                             // a touch of its colour given up: it is the backdrop
+    bg *= (0.60 + 0.60 * open) * (1.0 + 0.07 * u_kick * u_big) * (1.0 - 0.25 * u_build);
+    bg *= bk.a;                                                                     // the soft border
+    bg *= mix(1.0, 0.55, smoothstep(0.70, 2.0, length(p * vec2(0.78, 1.0))));      // the corners fall away a little more,
+    bg *= mix(0.50, 1.0, smoothstep(R * 1.2, R * 3.0, r));                          // and so does the pool the figure stands in
+    vec3 col = bg + C_BG * 0.35;
     col += mix(C_LOW, C_MID, 0.5) * exp(-r * r / 0.55) * (0.05 + 0.10 * u_bass + 0.10 * u_drop);   // a pool of light the figure stands in
-    col *= mix(1.0, 0.50, smoothstep(0.75, 2.05, length(p * vec2(0.80, 1.0))));
 
     // ---- the dots, behind the figure
     col += dots(p, (0.45 + 0.75 * open) * (1.0 + 0.35 * u_kick * u_big)) * smoothstep(R * 0.9, R * 1.6, r);
@@ -98,7 +113,9 @@ vec4 scene(vec2 p, vec2 uv){
     // ---- the spectrum: four outlines, the far ones first. Each is filled from the disc out to its line.
     // f is 0 at the top of the figure (bass) and 1 at its bottom (treble), the same down both sides.
     float f = abs(atan(d.x, d.y)) / PI;
-    float H = (0.270 + 0.065 * u_drop) * k * (1.0 - 0.30 * u_build);
+    // The cover sits as large as in Default and Default v2 (meta "disc"); the outlines keep the height they had
+    // round the smaller disc this look started with, so a drop still stays inside the frame.
+    float H = (0.203 + 0.049 * u_drop) * k * (1.0 - 0.30 * u_build);
     float glowSum = 0.0;
     for (int L = 3; L >= 0; L--){
         float fl = float(L);

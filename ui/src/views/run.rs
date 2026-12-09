@@ -1,5 +1,6 @@
-//! Render: a summary in words, what to do with songs already made, the Render button; while it
-//! runs, the song in progress and the finished ones, newest first.
+//! Render: the quality and the videos folder, a summary in words, what to do with songs already made, Add to the
+//! queue and Render; the queue, each song with what was chosen for it; while it runs, the song in progress and the
+//! finished ones, newest first.
 
 use eframe::egui::{self, Color32, RichText};
 use serde_json::json;
@@ -10,79 +11,115 @@ use crate::views;
 use crate::{App, LookMode, Redo, win};
 
 impl App {
-    pub fn render_panel(&mut self, ui: &mut egui::Ui) {
+    /// The column keeps the same rows whether a render runs or not (the settings, two lines of summary, the "already
+    /// made" choice, the buttons), so nothing jumps when one starts or ends. Songs can be added to the queue while it
+    /// runs: each keeps what was chosen for it when it was added. `window`: the parent of the folder dialog.
+    pub fn render_panel(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
         let Some(info) = self.info.clone() else { return };
         theme::column_label(ui, "RENDER");
-        let quality = info.quality.clone();
+        let rendering = self.rendering();
+        self.render_settings(ui, &info, window, !self.installing, !rendering && !self.installing);
+        ui.add_space(14.0);
+
+        // The quality just picked, before the engine has answered with it.
+        let quality = self.get_str(&["video", "quality"], &info.quality);
         let chosen: Vec<&crate::model::Song> = info.songs.iter().filter(|s| self.selected.contains(&s.title)).collect();
         let made = chosen.iter().filter(|s| s.done).count();
-        let rendering = self.rendering();
+        let redo = self.redo_in_force();
+        let to_make: Vec<String> = chosen.iter().filter(|s| !s.done || redo != Redo::Skip).map(|s| s.title.clone()).collect();
+        let n = to_make.len();
+        let songs = |n: usize| if n == 1 { "1 song".to_string() } else { format!("{n} songs") };
+        let title = |text: String| RichText::new(text).font(theme::semibold(16.0)).color(TEXT);
+        // What a list of songs takes, each at its own quality.
+        let estimate = |list: &[(&str, &str)]| {
+            let (mut minutes, mut need) = (0.0, 0.0);
+            for (song, quality) in list {
+                let seconds = info.songs.iter().find(|s| s.title == *song).map_or(180.0, |s| s.seconds);
+                let est = info.estimate.get(*quality).copied().unwrap_or_default();
+                minutes += seconds * est.render_x + 15.0;
+                need += seconds * est.mb_per_s;
+            }
+            (minutes, need)
+        };
+        match self.run.as_ref().filter(|_| rendering) {
+            Some(run) => {
+                let (at, of) = self.place_in_run(run);
+                ui.label(title(format!("Making {at} of {of}")));
+                views::quiet(
+                    ui,
+                    if self.queue.is_empty() { "Add songs as you go: they are made after this one." } else { "Add more as you go: they are made in turn." },
+                );
+            }
+            None => {
+                let list: Vec<(&str, &str)> = if self.queue.is_empty() {
+                    to_make.iter().map(|t| (t.as_str(), quality.as_str())).collect()
+                } else {
+                    self.queue.iter().map(|q| (q.title.as_str(), q.quality.as_str())).collect()
+                };
+                if list.is_empty() {
+                    ui.label(title("Nothing to make".into()));
+                    views::quiet(ui, if chosen.is_empty() { "Pick songs on the left." } else { "Every song selected is made already." });
+                } else {
+                    let words = if self.queue.is_empty() { format!("{}, {quality} quality", songs(n)) } else { format!("Queue: {}", songs(list.len())) };
+                    ui.label(title(words));
+                    let (minutes, need) = estimate(&list);
+                    views::quiet(ui, format!("about {}, {}", size_words(need), duration_words(minutes)));
+                    if info.free_bytes > 0.0 && need * 1_048_576.0 > info.free_bytes {
+                        ui.label(
+                            RichText::new(format!("Only {} free on that drive: not all of them will fit.", size_words(info.free_bytes / 1_048_576.0)))
+                                .font(theme::small())
+                                .color(CAUTION),
+                        );
+                    }
+                }
+            }
+        }
 
+        ui.add_space(8.0);
+        self.redo_row(ui, made, redo, true);
+        ui.add_space(8.0);
+        let can_add = n > 0 && self.engine.is_some() && !self.installing;
+        // Songs in the queue already take the choices made now in place of theirs.
+        let all_queued = n > 0 && to_make.iter().all(|t| self.queue.iter().any(|q| &q.title == t));
+        let label = match (all_queued, n) {
+            (true, 1) => "Update it in the queue".to_string(),
+            (true, _) => format!("Update {n} songs in the queue"),
+            (false, 2..) => format!("Add {n} songs to the queue"),
+            _ => "Add to the queue".to_string(),
+        };
+        let add = ui.add_enabled(can_add, egui::Button::new(RichText::new(label).color(TEXT)).min_size(egui::Vec2::new(ui.available_width(), 32.0)));
+        if add
+            .on_hover_text("Each song keeps the look, quality and settings chosen now (its drops are its own) and leaves the selection: pick the next song, change what it needs and add it.")
+            .on_disabled_hover_text("Pick songs that need a video first")
+            .clicked()
+            && can_add
+        {
+            self.add_to_queue(&info, &to_make);
+        }
+        ui.add_space(8.0);
         if !rendering {
-            let redo = self.redo_in_force();
-            let to_make: Vec<&&crate::model::Song> = chosen.iter().filter(|s| !s.done || redo != Redo::Skip).collect();
-            let est = info.estimate.get(&quality).copied().unwrap_or_default();
-            let seconds: f64 = to_make.iter().map(|s| s.seconds).sum();
-            let n = to_make.len();
-            ui.label(
-                RichText::new(match n {
-                    0 => "Nothing to make".to_string(),
-                    1 => format!("1 song, {quality} quality"),
-                    _ => format!("{n} songs, {quality} quality"),
-                })
-                .font(theme::semibold(16.0))
-                .color(TEXT),
-            );
-            if n > 0 {
-                let minutes = seconds * est.render_x + 15.0 * n as f64;
-                let need = seconds * est.mb_per_s;
-                views::quiet(ui, format!("about {}, {}", size_words(need), duration_words(minutes)));
-                if info.free_bytes > 0.0 && need * 1_048_576.0 > info.free_bytes {
-                    ui.label(
-                        RichText::new(format!("Only {} free on that drive: not all of them will fit.", size_words(info.free_bytes / 1_048_576.0)))
-                            .font(theme::small())
-                            .color(CAUTION),
-                    );
-                }
-            } else if chosen.is_empty() {
-                views::quiet(ui, "Pick songs on the left.");
-            } else {
-                views::quiet(ui, "Every song selected is made already.");
-            }
-
-            if made > 0 {
-                ui.add_space(8.0);
-                ui.label(RichText::new(format!("Already made: {made}")).color(TEXT));
-                let keep_ok = self.mode == LookMode::Fits;
-                // What is shown is what will be done; the choice itself is kept for "Fits each song".
-                let mut shown = redo;
-                ui.radio_value(&mut shown, Redo::Skip, "Skip them").on_hover_text("Leave their videos as they are");
-                ui.radio_value(&mut shown, Redo::New, "Make again, new look").on_hover_text("Make them again; the look is picked again");
-                ui.add_enabled_ui(keep_ok, |ui| {
-                    ui.radio_value(&mut shown, Redo::Keep, "Make again, same look")
-                        .on_hover_text("Make them again with the world, ring and seed they have, on today's engine")
-                        .on_disabled_hover_text("Only with \"Fits each song\": another look was asked for");
-                });
-                if shown != redo {
-                    self.redo = shown;
-                }
-            }
-            ui.add_space(12.0);
-            let can = n > 0 && self.engine.is_some() && !self.installing;
-            let response = views::primary_button(ui, "Render", can, false);
+            let can = (n > 0 || !self.queue.is_empty()) && self.engine.is_some() && !self.installing;
+            let words = if self.queue.is_empty() { "Render" } else { "Render the queue" };
+            let response = views::primary_button(ui, words, can, false);
             let response = if can {
-                response.on_hover_text("Start making the videos")
+                response.on_hover_text(if self.queue.is_empty() { "Make the songs selected now" } else { "Make the songs in the queue, in turn" })
             } else if self.installing {
                 response.on_hover_text("An update is being installed")
             } else {
                 response.on_hover_text("Pick songs that need a video first")
             };
             if response.clicked() && can {
-                self.start_render(&info, to_make.iter().map(|s| s.title.clone()).collect());
+                if self.queue.is_empty() {
+                    self.add_to_queue(&info, &to_make);
+                }
+                self.start_render(&info);
             }
         } else {
             let label = if self.stop_asked { "Stop the render?" } else { "Stop" };
-            if views::primary_button(ui, label, true, true).on_hover_text("Stop after asking once; the song in progress is not saved").clicked() {
+            if views::primary_button(ui, label, true, true)
+                .on_hover_text("Stop after asking once; the song in progress is not saved and waits at the front of the queue")
+                .clicked()
+            {
                 // The second click of a double-click is not the answer to the question it raised.
                 let considered = self.stop_asked_at.is_some_and(|at| at.elapsed() > std::time::Duration::from_millis(500));
                 if self.stop_asked && !considered {
@@ -105,6 +142,7 @@ impl App {
         }
 
         ui.add_space(12.0);
+        self.queue_list(ui);
         // How it ended goes above the list of finished songs, which takes the rest of the column.
         if let Some(run) = self.run.as_ref().filter(|r| r.ended) {
             let words = match (run.stopped, run.error.is_some(), run.rendered, run.failed) {
@@ -122,7 +160,7 @@ impl App {
             }
             let folder = run.output_dir.clone();
             ui.horizontal(|ui| {
-                if !folder.is_empty() && views::button(ui, "Open folder").clicked() {
+                if !folder.is_empty() && views::bright_button(ui, "Open folder").on_hover_text("Open the folder the videos are in").clicked() {
                     win::open(&folder);
                 }
                 if (run.error.is_some() || run.failed > 0)
@@ -138,34 +176,178 @@ impl App {
         }
     }
 
-    /// "Same look" only goes with "Fits each song" (the engine refuses a look with keep).
-    fn redo_in_force(&self) -> Redo {
-        if self.mode != LookMode::Fits && self.redo == Redo::Keep { Redo::New } else { self.redo }
+    /// The songs waiting, in the order they are made, each with what was chosen for it. × takes one out.
+    fn queue_list(&mut self, ui: &mut egui::Ui) {
+        if self.queue.is_empty() {
+            return;
+        }
+        let mut clear = false;
+        ui.horizontal(|ui| {
+            views::quiet(ui, if self.rendering() { "Next" } else { "In the queue" });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Two steps: each song's choices go with it.
+                let asked_id = egui::Id::unique("clear-queue-asked");
+                let asked = ui.ctx().data(|d| d.get_temp::<bool>(asked_id)).unwrap_or(false);
+                let label = if asked { "Clear the queue?" } else { "Clear…" };
+                let response = views::button(ui, label).on_hover_text("Take every song out of the queue");
+                if response.clicked() {
+                    clear = asked;
+                    ui.ctx().data_mut(|d| d.insert_temp(asked_id, !asked));
+                } else if asked && response.clicked_elsewhere() {
+                    ui.ctx().data_mut(|d| d.insert_temp(asked_id, false));
+                }
+            });
+        });
+        if clear {
+            self.queue.clear();
+            return;
+        }
+        let mut remove = None;
+        egui::ScrollArea::vertical().id_salt("queue").max_height(180.0).auto_shrink([false, true]).show(ui, |ui| {
+            for (i, item) in self.queue.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let room = (ui.available_width() - 34.0).max(60.0);
+                    ui.allocate_ui_with_layout(egui::Vec2::new(room, 34.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
+                        let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
+                        let again = if made && item.redo != Redo::Skip { " · its video made again" } else { "" };
+                        let detail = format!("{} · {}{again}", item.look_words, item.quality);
+                        ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
+                    });
+                    if views::button(ui, "×").on_hover_text("Take it out of the queue").clicked() {
+                        remove = Some(i);
+                    }
+                });
+            }
+        });
+        if let Some(i) = remove {
+            self.queue.remove(i);
+        }
+        ui.add_space(10.0);
     }
 
-    pub fn start_render(&mut self, info: &crate::model::Info, songs: Vec<String>) {
-        // A change made a moment ago goes out first; the engine starts once it is written.
-        self.save_settings_now();
-        self.save_drops_now();
-        let Some(engine) = &self.engine else { return };
-        engine.stop_stills(); // the render needs the GPU; the pictures are asked for again after it
-        self.pending.clear();
+    /// Puts songs in the queue with the look, "already made" choice, quality and settings chosen now. A song that is
+    /// in it already takes the new choices in its place.
+    pub fn add_to_queue(&mut self, info: &crate::model::Info, titles: &[String]) {
         let look = match self.mode {
             LookMode::Fits => "random".to_string(),
             LookMode::Default => "default".to_string(),
             LookMode::Pick => self.picked.clone(),
         };
-        let redo = match self.redo_in_force() {
-            Redo::Skip => "skip",
-            Redo::New => "new",
-            Redo::Keep => "keep",
+        let name = |id: &str| info.visuals.iter().find(|v| v.id == id).map_or(id.to_string(), |v| v.title.clone());
+        let redo = self.redo_in_force();
+        let quality = self.get_str(&["video", "quality"], &info.quality);
+        let mut settings = self.settings.clone();
+        if let Some(map) = settings.as_object_mut() {
+            // Where songs come from and videos go is the app's, not the song's.
+            for key in ["songs_dir", "output_dir", "added_songs"] {
+                map.remove(key);
+            }
+        }
+        let default = self.default_look(info);
+        for title in titles {
+            let song = info.songs.iter().find(|s| &s.title == title);
+            let look_words = match self.mode {
+                // A saved look is kept unless a made song is made again with a new one.
+                LookMode::Fits => match song.and_then(|s| s.look.as_ref().map(|l| (s.done, l))) {
+                    Some((done, l)) if !(done && redo == Redo::New) => format!("keeps {}", l.words()),
+                    _ => "fits its mood".to_string(),
+                },
+                LookMode::Default => format!("{} (default)", name(&default)),
+                LookMode::Pick => name(&self.picked),
+            };
+            let item =
+                crate::model::Queued { title: title.clone(), look: look.clone(), look_words, redo, quality: quality.clone(), settings: settings.clone() };
+            match self.queue.iter_mut().find(|q| q.title == *title) {
+                Some(queued) => *queued = item,
+                None => self.queue.push(item),
+            }
+            // Out of the selection: a click on the next song picks only that one, and this one keeps its choices.
+            self.selected.remove(title);
+        }
+    }
+
+    /// The settings a render is usually started with: the quality and where the videos go. The rest is in Settings.
+    /// The quality can be changed during a render (it goes with the songs added after); the folder cannot.
+    fn render_settings(&mut self, ui: &mut egui::Ui, info: &crate::model::Info, window: &eframe::Frame, quality_on: bool, folder_on: bool) {
+        let mut qualities: Vec<(&String, &crate::model::Quality)> = info.qualities.iter().collect();
+        qualities.sort_by_key(|(_, q)| (q.width as u64 * q.height as u64 * q.fps as u64, q.samples));
+        let labels: Vec<(String, String)> = qualities
+            .iter()
+            .map(|(name, q)| {
+                let mut chars = name.chars();
+                let label = chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect());
+                let smooth = if q.samples > 1 { format!(", {}× smoothing", q.samples) } else { String::new() };
+                (label, format!("{} × {}, {} fps{smooth}", q.width, q.height, q.fps))
+            })
+            .collect();
+        let current = self.get_str(&["video", "quality"], &info.quality);
+        let mut index = qualities.iter().position(|(name, _)| **name == current).unwrap_or(usize::MAX);
+        let options: Vec<(usize, &str, &str)> = labels.iter().enumerate().map(|(i, (label, tip))| (i, label.as_str(), tip.as_str())).collect();
+        views::quiet(ui, "Quality");
+        if views::segmented(ui, &mut index, &options, quality_on)
+            && let Some((name, _)) = qualities.get(index)
+        {
+            self.set_setting(&["video", "quality"], json!(name));
+        }
+        ui.add_space(8.0);
+        views::quiet(ui, "Videos go to");
+        let folder = info.output_dir.clone();
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let change = ui
+                    .add_enabled_ui(folder_on, |ui| {
+                        views::button(ui, "Change…").on_hover_text("Pick the folder the videos are made in").on_disabled_hover_text("After the render")
+                    })
+                    .inner;
+                if change.clicked()
+                    && let Some(picked) = rfd::FileDialog::new().set_parent(window).set_directory(&folder).pick_folder()
+                {
+                    self.set_setting(&["output_dir"], json!(picked.display().to_string()));
+                }
+                ui.add(egui::Label::new(RichText::new(&folder).color(TEXT)).truncate()).on_hover_text(&folder);
+            });
+        });
+    }
+
+    /// What to do with songs that have a video already: one row that is always there (greyed when there are none).
+    fn redo_row(&mut self, ui: &mut egui::Ui, made: usize, redo: Redo, enabled: bool) {
+        let words = |r: Redo| match r {
+            Redo::Skip => "Skip them",
+            Redo::New => "Make again, new look",
+            Redo::Keep => "Make again, same look",
         };
-        self.runs += 1;
-        engine.render(self.runs, json!({"songs": songs, "look": look, "redo": redo}));
-        let video_fps = info.qualities.get(&info.quality).map_or(60.0, |q| q.fps as f64);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(if made > 0 { format!("Already made: {made}") } else { "Already made: none".into() }).color(TEXT));
+            ui.add_enabled_ui(enabled && made > 0, |ui| {
+                // What is shown is what will be done; the choice itself is kept for "Fits each song".
+                let mut shown = redo;
+                egui::ComboBox::from_id_salt("redo").selected_text(words(redo)).width(ui.available_width()).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut shown, Redo::Skip, words(Redo::Skip)).on_hover_text("Leave their videos as they are");
+                    ui.selectable_value(&mut shown, Redo::New, words(Redo::New)).on_hover_text("Make them again; the look is picked again");
+                    ui.add_enabled_ui(self.mode == LookMode::Fits, |ui| {
+                        ui.selectable_value(&mut shown, Redo::Keep, words(Redo::Keep))
+                            .on_hover_text("Make them again with the world, ring and seed they have, on today's engine")
+                            .on_disabled_hover_text("Only with \"Fits each song\": another look was asked for");
+                    });
+                });
+                if shown != redo {
+                    self.redo = shown;
+                }
+            });
+        });
+    }
+
+    /// "Same look" only goes with "Fits each song" (the engine refuses a look with keep).
+    fn redo_in_force(&self) -> Redo {
+        if self.mode != LookMode::Fits && self.redo == Redo::Keep { Redo::New } else { self.redo }
+    }
+
+    /// Starts making the queue, a song at a time.
+    pub fn start_render(&mut self, info: &crate::model::Info) {
         self.run = Some(Run {
-            id: self.runs,
-            songs,
+            id: 0,
             quality: info.quality.clone(),
             output_dir: info.output_dir.clone(),
             current: None,
@@ -173,11 +355,72 @@ impl App {
             rendered: 0,
             failed: 0,
             ended: false,
+            job_done: false,
             stopped: false,
             error: None,
             lengths: info.songs.iter().map(|s| (s.title.clone(), s.seconds)).collect(),
-            video_fps,
+            video_fps: 60.0,
         });
+        // Nothing could start (every song in it is gone): the run ends at once and says why for each.
+        if !self.start_next()
+            && let Some(run) = self.run.as_mut()
+        {
+            run.ended = true;
+        }
+    }
+
+    /// The next song of the queue, as its own engine job with its own choices. False when the queue is empty.
+    pub fn start_next(&mut self) -> bool {
+        if self.queue.is_empty() || self.engine.is_none() {
+            return false;
+        }
+        // A change made a moment ago goes out first (the next song's drops too); the engine starts once it is written.
+        self.save_settings_now();
+        self.save_drops_now();
+        let mut item = self.queue.remove(0);
+        // A song kept in the queue across a restart or an update may be gone, or its look: it is listed as not made
+        // and the next one starts (one song must not stop the whole queue).
+        let why = self.info.as_ref().and_then(|info| {
+            if !info.songs.iter().any(|s| s.title == item.title) {
+                Some("Not in the list any more: gone from its folder, or taken off the list.".to_string())
+            } else if !matches!(item.look.as_str(), "random" | "default") && !info.visuals.iter().any(|v| v.id == item.look) {
+                Some(format!("Its look ({}) is not in this version of WaveForm: add it again with another.", item.look_words))
+            } else {
+                None
+            }
+        });
+        if let Some(message) = why {
+            if let Some(run) = self.run.as_mut() {
+                run.finished.push(crate::model::Finished {
+                    title: item.title,
+                    path: None,
+                    seconds: 0.0,
+                    flash: 0.0,
+                    flash_over_s: 0.0,
+                    message: Some(message),
+                });
+                run.failed += 1;
+            }
+            return self.start_next();
+        }
+        // Only the settings this version knows (one a later version let go would make the engine refuse the job).
+        keep_known(&mut item.settings, &self.settings);
+        self.runs += 1;
+        if let Some(engine) = &self.engine {
+            engine.render(self.runs, item.job());
+        }
+        let fps = self.info.as_ref().and_then(|i| i.qualities.get(&item.quality)).map_or(60.0, |q| q.fps as f64);
+        if let Some(run) = self.run.as_mut() {
+            (run.id, run.job_done, run.current, run.video_fps) = (self.runs, false, None, fps);
+        }
+        self.in_progress = Some(item);
+        true
+    }
+
+    /// Which song of the run is being made, and of how many (the ones made, this one and the queue).
+    pub fn place_in_run(&self, run: &Run) -> (usize, usize) {
+        let at = run.finished.len() + 1;
+        (at, (run.finished.len() + usize::from(self.in_progress.is_some()) + self.queue.len()).max(at))
     }
 
     fn run_view(&self, ui: &mut egui::Ui, run: &Run) {
@@ -202,14 +445,18 @@ impl App {
                         ui.allocate_ui(egui::Vec2::new(w, 12.0), |ui| views::progress_bar(ui, shown));
                         ui.label(RichText::new(pct).font(theme::small()).color(TEXT));
                     });
-                    match run.time_left() {
-                        Some((song, all)) if current.of > 1 => views::quiet(ui, format!("{:.0} fps · {} left · all: {}", current.fps, clock(song), clock(all))),
+                    let waiting: Vec<&str> = self.queue.iter().map(|q| q.title.as_str()).collect();
+                    match run.time_left(&waiting) {
+                        Some((song, all)) if !waiting.is_empty() => {
+                            views::quiet(ui, format!("{:.0} fps · {} left · all: {}", current.fps, clock(song), clock(all)))
+                        }
                         Some((song, _)) => views::quiet(ui, format!("{:.0} fps · {} left", current.fps, clock(song))),
                         None => views::quiet(ui, "Starting the picture"),
                     };
                 }
             }
-            views::quiet(ui, format!("Song {} of {}", current.index, current.of));
+            let (at, of) = self.place_in_run(run);
+            views::quiet(ui, format!("Song {at} of {of}"));
             ui.add_space(8.0);
         }
         if run.finished.is_empty() {
@@ -281,5 +528,27 @@ impl App {
                 }
             });
         }
+    }
+}
+
+/// Drops from `snapshot` what `known` (the settings object of this version) does not have.
+fn keep_known(snapshot: &mut serde_json::Value, known: &serde_json::Value) {
+    let (Some(map), Some(known)) = (snapshot.as_object_mut(), known.as_object()) else { return };
+    map.retain(|key, _| known.contains_key(key));
+    for (key, value) in map.iter_mut() {
+        if value.is_object() {
+            keep_known(value, &known[key]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_queued_song_keeps_only_settings_this_version_knows() {
+        let mut snapshot = serde_json::json!({"react": {"flash": 0.5, "gone": 1}, "old": true, "title": {"show": "off"}});
+        let known = serde_json::json!({"react": {"flash": 1.0, "camera": 1.0}, "title": {"show": "intro"}});
+        super::keep_known(&mut snapshot, &known);
+        assert_eq!(snapshot, serde_json::json!({"react": {"flash": 0.5}, "title": {"show": "off"}}));
     }
 }

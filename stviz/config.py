@@ -20,6 +20,7 @@ DEFAULTS = {
     "timing": {"drops": True},                                   # false: no drop finding at all (no rings, flashes, builds)
     "react": {"camera": 1.0, "kick_light": 1.0, "flash": 1.0},   # multipliers on the house reactions (gl.HOUSE)
     "look": {"default": "emblem", "emblem_colors": "cover"},
+    "added_songs": [],                                           # songs from anywhere, beside the songs folder's (the app's drag and drop)
 }
 
 
@@ -80,7 +81,7 @@ def load(overrides: dict | None = None, root: Path | None = None, user: bool = T
     """The settings as a dict (user=False: config.toml alone). Raises OSError / tomllib.TOMLDecodeError /
     ValueError (a broken user.json, named)."""
     root = Path(root or ROOT)
-    cfg = merge({k: dict(v) for k, v in DEFAULTS.items()}, tomllib.loads((root / "config.toml").read_text(encoding="utf-8")))
+    cfg = merge(json.loads(json.dumps(DEFAULTS)), tomllib.loads((root / "config.toml").read_text(encoding="utf-8")))   # a deep copy
     path = root / "user.json"
     if user and path.is_file():
         try:

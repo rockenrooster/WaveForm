@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0.9
+
+- A render queue: Add to the queue puts the selected songs in it with the look, the "already made" choice, the quality and every setting chosen at that moment; change them and add the next song. Render makes them one after another, and songs added during a render are made after it. An added song leaves the selection, so a click on the next one picks only that one; adding a queued song again gives it the new choices. The Songs list shows which songs are in the queue and with what. × takes a song out, Clear… empties the queue, and Stop puts the unfinished song back at the front. The queue is still there after WaveForm closes or crashes; a song gone from the folder meanwhile is listed as not made and the queue goes on.
+- Drag and drop: songs, or a folder of them, dropped on the window join the Songs list and are selected, ready to set up and queue. They are only read where they are; right-click one to take it off the list (Settings can take them all off). With songs added this way, a songs folder that does not exist is no problem.
+- Settings: "Songs come from" and "Videos go to" (were Songs folder and Videos folder). Open folder is a bright cyan button.
+- During a render the Look column, its pictures, Drops and Settings stay usable, so the next song can be set up meanwhile (a picture takes the GPU for a second or two).
+- The Render column holds the quality and the videos folder; its rows stay in place when a render starts or ends, so Render and Stop no longer jump.
+- Drops are switched on or off per song in the Drops sheet ("Drops in this song"); the switch for every song is gone from Settings.
+- When an update is out, a banner under the header says so on every screen: Install now downloads it, checks it, closes WaveForm, installs it and opens WaveForm again. Later hides it until the next start. WaveForm also looks for updates every 6 hours while it runs.
+- Default v3 lays out the cover as Default and Default v2 do: the emblem's disc at the same size and the song's cover as the backdrop at 0.95 of the frame, a little soft with soft edges, instead of far out of focus.
+
 ## 0.1.0.8
 
 - When WaveForm cannot start, it says why in a message box instead of closing without a word. When Windows has run out of the resources new windows need (some other program can use them up; a restart frees them), it says so. Every crash is also written to engine.log.

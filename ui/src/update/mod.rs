@@ -30,7 +30,9 @@ const RELEASE_LOOKUPS: usize = 3;
 const SETUP_ASSET_NAME: &str = "WaveForm-Setup.exe";
 const MANIFEST_ASSET_NAME: &str = "WaveForm-Setup.exe.manifest.json";
 const MANIFEST_SIGNATURE_ASSET_NAME: &str = "WaveForm-Setup.exe.manifest.sig";
-const INSTALLER_ARGUMENTS: &str = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS";
+/// No questions, only the installer's progress (so the minute between WaveForm closing and opening again is not a
+/// blank); installer\WaveForm.iss opens WaveForm again after a silent install.
+const INSTALLER_ARGUMENTS: &str = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS";
 const SMALL_RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
 
 /// The key release manifests are signed with. The private half exists only in CI.
@@ -497,6 +499,18 @@ impl UpdateService {
             state.last_result = Some(Arc::clone(&result));
         });
         Some(result)
+    }
+
+    /// A development aid (WAVEFORM_FAKE_UPDATE): an update "found", to look at the update banner. Nothing can be
+    /// downloaded for it, so Install now fails safely with a message.
+    pub fn pretend_update(&self, version: Version) {
+        let mut result = UpdateCheckResult::without_release(self.current_version, &version.to_string(), "A pretend update (WAVEFORM_FAKE_UPDATE)".into());
+        result.latest_version = Some(version);
+        result.is_update_available = true;
+        result.can_download = true;
+        result.can_install = true;
+        result.release_url = Some("https://github.com/rockenrooster/WaveForm/releases/latest".into());
+        self.update_state(|state| state.last_result = Some(Arc::new(result)));
     }
 
     /// Downloads the newer installer found by the last check.

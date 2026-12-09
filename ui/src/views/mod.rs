@@ -79,7 +79,16 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
 
 /// The one large accent button of a view (Render). A soft glow under it; quiet when disabled.
 pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool, danger: bool) -> Response {
-    let size = Vec2::new(ui.available_width(), 44.0);
+    accent_button_sized(ui, Vec2::new(ui.available_width(), 44.0), text, 16.0, enabled, danger)
+}
+
+/// The same accent button at the size of its words (Install now in the update banner).
+pub fn accent_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    let width = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), theme::semibold(14.0), TEXT).size().x) + 36.0;
+    accent_button_sized(ui, Vec2::new(width, 32.0), text, 14.0, enabled, false)
+}
+
+fn accent_button_sized(ui: &mut Ui, size: Vec2, text: &str, font: f32, enabled: bool, danger: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
     let painter = ui.painter();
@@ -102,7 +111,7 @@ pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool, danger: bool) -> R
     } else {
         Color32::WHITE
     };
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::semibold(16.0), color);
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::semibold(font), color);
     focus_ring(ui, &response, R_PANEL);
     response
 }
@@ -249,6 +258,22 @@ pub fn progress_bar(ui: &mut Ui, fraction: f32) {
 /// A quiet small line of text.
 pub fn quiet(ui: &mut Ui, text: impl Into<String>) -> Response {
     ui.label(egui::RichText::new(text.into()).font(theme::small()).color(QUIET))
+}
+
+/// A button that stands out without being the main action (Open folder): cyan outline and words on a cyan wash
+/// that deepens on hover and more when pressed.
+pub fn bright_button(ui: &mut Ui, text: &str) -> Response {
+    let font = theme::semibold(13.0);
+    let width = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), TEXT).size().x) + 28.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    let hover = ui.ctx().animate_bool_with_time(response.id, response.hovered(), theme::EASE);
+    let wash = if response.is_pointer_button_down_on() { 0.45 } else { 0.16 + 0.16 * hover };
+    let painter = ui.painter();
+    painter.rect(rect, R_CONTROL, RAISED.lerp_to_gamma(theme::CYAN, wash), Stroke::new(1.0, theme::CYAN), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, font, theme::CYAN.lerp_to_gamma(Color32::WHITE, 0.35 + 0.4 * hover));
+    focus_ring(ui, &response, R_CONTROL);
+    response
 }
 
 /// A small secondary button.
