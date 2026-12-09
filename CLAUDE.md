@@ -19,8 +19,10 @@ every picture; `docs/UI_PLAN.md` is the plan for the desktop app.
   their name, email, songs, covers, renders, `user.json`, `looks.json` or anything in `keys\`.
 - **Releases**: `.\release.ps1` (next build number) or `.\release.ps1 -Version 0.2.0.0` runs `tests\acceptance.py`,
   builds, commits, tags `v<version>` and pushes (a new file must be named: `-AllowNew <path>`); GitHub Actions builds the installer with the bundled Python and ffmpeg and publishes it with a signed update
-  manifest. The update signing key is `keys\update-signing-private.pem` (git-ignored) and the repository secret
-  `WAVEFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`; never replace it (installed copies trust only its public half).
+  manifest. The update signing key is `keys\update-signing-private.pem` (git-ignored) and the secret
+  `WAVEFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM` of the GitHub environment `release`, which only `v*` tags can use (moved
+  there from the repository's secrets on 2026-12-09, owner's yes); never replace it (installed copies trust only its
+  public half).
 - **Never delete videos, sidecars (`*.look.json`) or `looks.json`.** They hold each song's look.
 - **At most 3 flashes a second** over a quarter of the picture. Every render measures it; `preview qa` measures it
   before one.

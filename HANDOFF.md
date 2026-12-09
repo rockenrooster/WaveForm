@@ -12,8 +12,8 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   carries no personal path; the tools read settings through `config.load()`.
 - Self-contained: `build.ps1` bundles the Windows embeddable Python 3.14.10, numpy, Pillow, moderngl and gyan.dev's
   ffmpeg 8.0.1 (pinned by SHA-256) into `runtime\`; `installer\WaveForm.iss` installs per user. Updates are FastTaskMgr
-  Rust's pattern: a signed manifest per release (`keys\update-signing-private.pem`, git-ignored; the repository secret
-  holds the same key), checked with WinHTTP and Windows' own crypto.
+  Rust's pattern: a signed manifest per release (`keys\update-signing-private.pem`, git-ignored; the GitHub environment
+  `release`, open only to `v*` tags, holds the same key as a secret), checked with WinHTTP and Windows' own crypto.
 - Videos folder: `build.ps1` sets the installed copy's `output_dir` to `~/Videos/WaveForm` (owner's yes, 2026-12-09);
   this folder's `config.toml` keeps `output`. Settings → Folders → Videos folder changes either (`user.json`).
 - Checks: `cd ui; cargo test` (unit tests), `cargo test -- --ignored` (renders, Stop, a failing song, through the app's
