@@ -19,7 +19,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
+    EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MessageBoxW, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL,
+    SetForegroundWindow, ShowWindow,
 };
 use windows_sys::core::BOOL;
 
@@ -205,6 +206,12 @@ pub fn hide_own_windows() {
         1
     }
     unsafe { EnumWindows(Some(visit), std::process::id() as LPARAM) };
+}
+
+/// A plain Windows message box (the app has no console: this is how a failure at start is said).
+pub fn message_box(title: &str, text: &str) {
+    let (title, text) = (to_wide(title), to_wide(text));
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND) };
 }
 
 /// Plays a WAV file without waiting; a new sound stops the last one.

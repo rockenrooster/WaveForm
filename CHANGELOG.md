@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.8
+
+- When WaveForm cannot start, it says why in a message box instead of closing without a word. When Windows has run out of the resources new windows need (some other program can use them up; a restart frees them), it says so. Every crash is also written to engine.log.
+
 ## 0.1.0.7
 
 - Minimized during a render: closing from the taskbar now asks first (it used to stop the render), and the title and the taskbar keep showing the progress.

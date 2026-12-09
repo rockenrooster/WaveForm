@@ -796,6 +796,10 @@ fn main() -> eframe::Result {
     if !win::single_instance() {
         return Ok(());
     }
+    say_why_on_failure();
+    if std::env::var_os("WAVEFORM_TEST_FAILURE").is_some() {
+        panic!("a test of the message shown when WaveForm cannot go on"); // a development aid: shows that message
+    }
     // The 48 px drawing (tools\app_icon.py): Windows scales it for the title bar and taskbar far better than the 256.
     let icon = egui::IconData { rgba: include_bytes!("../assets/icon_48.rgba").to_vec(), width: 48, height: 48 };
     let options = eframe::NativeOptions {
@@ -809,5 +813,54 @@ fn main() -> eframe::Result {
         centered: true,
         ..Default::default()
     };
-    eframe::run_native(PRODUCT_ID, options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    let result = eframe::run_native(PRODUCT_ID, options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+    if let Err(error) = &result {
+        engine::log(&format!("WaveForm could not start: {error}"));
+        win::message_box(PRODUCT_NAME, &failure_text(&error.to_string()));
+    }
+    result
+}
+
+/// WaveForm has no console window: a crash or a window that cannot open would end it without a word. Every panic is
+/// written to engine.log; one on the main thread (WaveForm ends) is also said in a message box.
+fn say_why_on_failure() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let detail = payload.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+        let place = info.location().map_or(String::new(), |l| format!(" ({}:{})", l.file(), l.line()));
+        engine::log(&format!("WaveForm stopped: {detail}{place}"));
+        if std::thread::current().name() == Some("main") {
+            win::message_box(PRODUCT_NAME, &failure_text(&detail));
+        }
+        previous(info);
+    }));
+}
+
+/// The words for a failure. Windows' error 8 when a window is made means its global atom table is full (some program
+/// has filled it since Windows started; seen on 2026-12-09): nothing WaveForm can do, and a restart empties it.
+fn failure_text(detail: &str) -> String {
+    let log = cache::data_dir().join("engine.log");
+    if ["0x80070008", "os error 8", "Not enough memory resources"].iter().any(|s| detail.contains(s)) {
+        "WaveForm could not open its window: Windows has run out of the resources new windows need.\n\n\
+         A program on this PC has been using them up since Windows started. Restart Windows to free them, then start \
+         WaveForm again."
+            .to_string()
+    } else {
+        format!("WaveForm stopped because of an error:\n\n{detail}\n\nThe details are in {}.", log.display())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::failure_text;
+
+    #[test]
+    fn a_full_atom_table_is_explained_and_other_failures_quoted() {
+        let accesskit = r#"called `Result::unwrap()` on an `Err` value: Error { code: HRESULT(0x80070008), message: "Not enough memory resources are available to process this command." }"#;
+        assert!(failure_text(accesskit).contains("Restart Windows"));
+        assert!(failure_text("Os error: Not enough memory resources are available (os error 8)").contains("Restart Windows"));
+        let other = failure_text("index out of bounds");
+        assert!(other.contains("index out of bounds") && other.contains("engine.log") && !other.contains("Restart"));
+    }
 }
