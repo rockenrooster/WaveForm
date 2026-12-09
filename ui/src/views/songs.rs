@@ -30,6 +30,10 @@ impl App {
         let footer = 76.0;
         let list_height = (ui.available_height() - footer).max(ROW * 2.0);
         let mut clicked: Option<(usize, bool)> = None;
+        if rows.is_empty() {
+            ui.add_space(12.0);
+            views::quiet(ui, if info.songs.is_empty() { "No songs in the songs folder.".to_string() } else { format!("No song matches \"{}\".", self.search) });
+        }
         egui::ScrollArea::vertical().max_height(list_height).auto_shrink([false, false]).show_rows(ui, ROW, rows.len(), |ui, range| {
             for &i in &rows[range] {
                 let song = &info.songs[i];

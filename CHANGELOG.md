@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.1
+
+- The song list says so when a search matches no song.
+- Builds use the current GitHub Actions; a test checks the live release against the app's updater.
+
 ## 0.1.0.0
 
 The first release of WaveForm, the desktop app for the StaticTrapeze visualizer.
