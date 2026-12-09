@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.2
+
+- A song whose file ffmpeg cannot read now says so in words instead of showing ffmpeg's command line.
+- Settings and Drops are hidden while nothing can render (the problems view has its own way out).
+- Every render event but progress is written to `%LOCALAPPDATA%\WaveForm\engine.log`.
+
 ## 0.1.0.1
 
 - The song list says so when a search matches no song.

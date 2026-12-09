@@ -400,7 +400,10 @@ def run(job: Job, cfg: dict, out_dir: Path, done: set, confirm: bool = False, em
             except Exception as e:
                 failed += 1
                 print(f"\n      FAILED: {e}")
-                tell({"event": "failed", "index": k, "title": song.stem, "message": str(e)})
+                # ffmpeg refusing the song's file shows as its whole command line: say it in words (the log keeps it all).
+                why = (f"ffmpeg could not read {song.name}. Is the file whole and playable?"
+                       if isinstance(e, subprocess.CalledProcessError) and "ffmpeg" in str(e.cmd) else str(e))
+                tell({"event": "failed", "index": k, "title": song.stem, "message": why})
                 with open(out_dir / "_errors.log", "a", encoding="utf-8") as log:
                     log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {song.name}\n{traceback.format_exc()}\n")
     except KeyboardInterrupt:

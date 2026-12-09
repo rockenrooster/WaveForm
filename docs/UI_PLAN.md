@@ -242,6 +242,17 @@ Check each step by running the app and looking at it: screenshots at 100 % and 1
 A step is not done because it compiles. `python tests\api_test.py` and `python tests\acceptance.py` must still
 pass at the end (they test the engine; the app must not have needed to break it).
 
+### Status (2026-12-08): every step built, each "done when" checked
+
+| Step | How it was checked |
+|---|---|
+| 1 Skeleton | The window lists the 38 songs; with the engine's Python taken away it shows the problems view ("The engine was not found", Try again, Choose the engine folder), no crash. |
+| 2 Songs | Covers from the cache; the list was on screen 1.9 s after a start. Selection is kept by title, so it survives a search. |
+| 3 Look | The gallery fills tile by tile from one engine process per song (`still` with `items`); pictures are kept in `%LOCALAPPDATA%\WaveForm\stills`, so a second visit is instant. |
+| 4 Render | Driven through the app's own buttons (UI Automation, in a temp copy with two synthetic songs, draft): Render made both videos; Stop asked once, left no python.exe or ffmpeg.exe, and the next render of that song worked and cleared its `.part.mp4`; a broken file showed why and the batch went on. Also `cargo test -- --ignored` in `ui\`. |
+| 5 Settings | Find drops switched off in the app: user.json got `timing.drops: false` and both `look` events had `"rings":[]`. Reset made user.json `{}` and `info.settings` equal to config.toml. |
+| 6 Finish | Screenshots at 100, 125 and 150 % (`WAVEFORM_ZOOM`), keyboard (Ctrl+F, Ctrl+A, Esc, Tab, Space/Enter), tooltips, window icon and size remembered, `WaveForm.exe` in the project folder (`build.ps1`), README section. |
+
 ## 7. Rules that hold for the whole project
 
 They are in `HANDOFF.md` and `CLAUDE.md`; the ones the app can trip over:

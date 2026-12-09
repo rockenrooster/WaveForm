@@ -430,7 +430,12 @@ impl App {
             ui.horizontal_centered(|ui| {
                 ui.add(egui::Image::new(egui::include_image!("../assets/icon.png")).fit_to_exact_size(egui::Vec2::splat(28.0)).corner_radius(6));
                 ui.label(egui::RichText::new(PRODUCT_NAME).font(theme::semibold(theme::HEADING)).color(theme::TEXT));
+                let ready = self.engine.is_some() && self.info.as_ref().is_some_and(|i| i.problems.is_empty()) && self.info_error.is_none();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Settings and Drops need the engine: the problems view has its own way out.
+                    if !ready {
+                        return;
+                    }
                     let label = if self.settings_open { "Close settings" } else { "Settings" };
                     let response = ui.add(egui::Button::new(label).min_size(egui::Vec2::new(0.0, 32.0))).on_hover_text("Options for every render (Esc closes)");
                     if response.clicked() {

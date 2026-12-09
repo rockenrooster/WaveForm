@@ -351,7 +351,13 @@ impl Engine {
         let (send, location, slot) = (self.sender(), self.location.clone(), self.render_job.clone());
         std::thread::spawn(move || {
             let mut on_line = |line: Value| match serde_json::from_value::<Event>(line.clone()) {
-                Ok(event) => send(Msg::Render(event)),
+                Ok(event) => {
+                    // Every event but progress goes to engine.log: what ran, with which look and drops.
+                    if !matches!(event, Event::Progress { .. }) {
+                        log(&format!("render: {line}"));
+                    }
+                    send(Msg::Render(event))
+                }
                 Err(_) => log(&format!("render: unknown line {line}")),
             };
             let outcome = location.run("render", Some(&job_request), &job, &mut on_line);
