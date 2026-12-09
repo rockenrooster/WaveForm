@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.11
+
+- Open folder is in the Render column, beside where the videos go, always there (it was in the status line and after a render).
+
 ## 0.1.0.10
 
 - The Default looks' badge is WaveForm's own now, and Settings can put a picture of your own there instead ("Badge in the middle": Choose…, or back to WaveForm's). The channel badge that was built in is gone. Its colours: "From each cover" or "Cyan and violet".

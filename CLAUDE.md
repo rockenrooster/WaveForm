@@ -14,9 +14,12 @@ every picture; `docs/UI_PLAN.md` is the plan for the desktop app.
   "Stop all generation" (2026-12-08) is in force until they ask for one. Test stills and the tests are fine.
 - **Reviews are whole videos, moved to `D:\PhoneBackups\Shared`.** No clips, no reels, and do not send files to
   the owner ("no more sends"): say in a line of text what is where.
-- **Commit, push and release only when the owner asks.** On 2026-12-08 they asked for this folder to be a public
-  repository (`github.com/rockenrooster/WaveForm`) with releases and built-in updates. It is public: never commit
-  their name, email, songs, covers, renders, `user.json`, `looks.json` or anything in `keys\`.
+- **Commit, push and release app changes once they are done and tested; no need to ask each time** (the owner,
+  2026-12-09: "you don't have to ask everytime"). Still ask first for history rewrites, deleting releases, or changing
+  the repository's description or settings. On 2026-12-08 they asked for this folder to be a public repository
+  (`github.com/rockenrooster/WaveForm`) with releases and built-in updates. It is public: never commit their name,
+  email, songs, covers, renders, channel badge (`private\`), `user.json`, `looks.json` or anything in `keys\`, and keep
+  user folder paths out of README pictures.
 - **Releases**: `.\release.ps1` (next build number) or `.\release.ps1 -Version 0.2.0.0` runs `tests\acceptance.py`,
   builds, commits, tags `v<version>` and pushes (a new file must be named: `-AllowNew <path>`); GitHub Actions builds the installer with the bundled Python and ffmpeg and publishes it with a signed update
   manifest. The update signing key is `keys\update-signing-private.pem` (git-ignored) and the secret

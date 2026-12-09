@@ -763,15 +763,7 @@ impl App {
                         views::quiet(ui, line);
                     }
                 }
-                if let Some(info) = &self.info {
-                    let folder = info.output_dir.clone();
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if views::bright_button(ui, "Open folder").on_hover_text("Open the videos folder").clicked() {
-                            let _ = std::fs::create_dir_all(&folder);
-                            win::open(&folder);
-                        }
-                    });
-                }
+                // Open folder is in the Render column, beside where the videos go.
             });
         });
     }

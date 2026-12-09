@@ -162,17 +162,10 @@ impl App {
             if let Some(error) = &run.error {
                 ui.label(RichText::new(error).font(theme::small()).color(ERROR));
             }
-            let folder = run.output_dir.clone();
-            ui.horizontal(|ui| {
-                if !folder.is_empty() && views::bright_button(ui, "Open folder").on_hover_text("Open the folder the videos are in").clicked() {
-                    win::open(&folder);
-                }
-                if (run.error.is_some() || run.failed > 0)
-                    && views::button(ui, "Open log").on_hover_text("The engine's own account of what went wrong").clicked()
-                {
-                    win::open(&crate::cache::data_dir().join("engine.log").to_string_lossy());
-                }
-            });
+            // Open folder is at the top of the column, beside where the videos go.
+            if (run.error.is_some() || run.failed > 0) && views::button(ui, "Open log").on_hover_text("The engine's own account of what went wrong").clicked() {
+                win::open(&crate::cache::data_dir().join("engine.log").to_string_lossy());
+            }
             ui.add_space(8.0);
         }
         if let Some(run) = self.run.as_ref() {
@@ -302,8 +295,17 @@ impl App {
             self.set_setting(&["video", "quality"], json!(name));
         }
         ui.add_space(8.0);
-        views::quiet(ui, "Videos go to");
         let folder = info.output_dir.clone();
+        // Open folder is here, beside where the videos go, always (not only after a render).
+        ui.horizontal(|ui| {
+            views::quiet(ui, "Videos go to");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if views::bright_button(ui, "Open folder").on_hover_text("Open the folder the videos are in").clicked() {
+                    let _ = std::fs::create_dir_all(&folder); // not made before the first video
+                    win::open(&folder);
+                }
+            });
+        });
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let change = ui
