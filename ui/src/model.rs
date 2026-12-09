@@ -50,12 +50,20 @@ pub struct SavedLook {
 }
 
 impl SavedLook {
-    /// "ocean, spikes ring", or "ocean".
-    pub fn words(&self) -> String {
+    /// "Ocean, spikes ring", or "Ocean": the look's title as `info` names it.
+    pub fn words(&self, info: &Info) -> String {
+        let main = info.look_title(&self.main);
         match self.circle.as_deref().map(|c| c.trim_start_matches("circle_")) {
-            Some(ring) if !ring.is_empty() && ring != "none" => format!("{}, {ring} ring", self.main),
-            _ => self.main.clone(),
+            Some(ring) if !ring.is_empty() && ring != "none" => format!("{main}, {ring} ring"),
+            _ => main,
         }
+    }
+}
+
+impl Info {
+    /// A visual's title ("Default v3" for default_v3); the id when this version does not have it.
+    pub fn look_title(&self, id: &str) -> String {
+        self.visuals.iter().find(|v| v.id == id).map_or(id.to_string(), |v| v.title.clone())
     }
 }
 
@@ -327,7 +335,7 @@ mod tests {
         assert!(matches!(other, Event::Other));
         assert!(serde_json::from_str::<Event>(r#"{"no":"event"}"#).is_err());
         let info: Info = serde_json::from_str(r#"{"songs":[{"title":"A","look":{"main":"ocean","circle":"circle_spikes","seed":1}}],"new_key":1}"#).unwrap();
-        assert_eq!(info.songs[0].look.as_ref().unwrap().words(), "ocean, spikes ring");
+        assert_eq!(info.songs[0].look.as_ref().unwrap().words(&info), "ocean, spikes ring");
     }
 
     #[test]

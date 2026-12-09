@@ -1,138 +1,125 @@
-# StaticTrapeze Visualizer
+<p align="center">
+  <img src="ui/assets/icon.png" width="112" alt="WaveForm">
+</p>
 
-Turns each song into a 2560x1440 60 fps music-visualizer video for YouTube.
+<h1 align="center">WaveForm</h1>
 
-- Each song gets one of 13 scenes ("worlds"), picked to fit the song: calm or intense from the
-  music, dark or bright from the album cover and the sound. Scenes used for the last few songs
-  step aside, so back-to-back uploads differ.
-- Every world is built around the song's album cover in a disc: the sun over the sea, the moon
-  over the city, the face of the eclipse, the label of the record. Most worlds add a spectrum
-  ring around it in one of 5 styles (bars, wave, dots, scope, spikes).
-- The colours come from the cover.
-## The app: WaveForm
+<p align="center">
+  <b>Turn your songs into music-visualizer videos.</b><br>
+  Pick songs, pick a look, press Render: 1440p, 60 fps videos that move with the music, ready for YouTube.
+</p>
 
-**Install:** download `WaveForm-Setup.exe` from the latest release
-(<https://github.com/rockenrooster/WaveForm/releases/latest>) and run it. It installs for your user only (no administrator
-rights) into `%LOCALAPPDATA%\Programs\WaveForm`, with everything it needs: the engine, its own Python and its own ffmpeg.
-Nothing else has to be installed. It checks for updates itself: when one is out, a banner offers Install now (it is
-downloaded only then, its signature and hash are checked, WaveForm closes, installs it and opens again), and your
-settings, looks, drops and videos stay.
+<p align="center">
+  <a href="https://github.com/rockenrooster/WaveForm/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/rockenrooster/WaveForm?label=download&color=d16bf1"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-17dee0">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/github/license/rockenrooster/WaveForm?color=334470"></a>
+</p>
 
-One window: pick songs on the left, a look in the middle (Fits each song, Default, or Pick one), press Render on the
-right and watch it; the quality and the videos folder are there too. Add to the queue keeps each song with the
-look and settings chosen for it, so you can set up the next song while one is made. Drop songs or a folder on the
-window to add them to the list: they are only read where they are. **Settings** (top right) holds the rest (how
-strongly the picture reacts, the default look, fades, folders); changes are saved at once. Videos go to `Videos\WaveForm` until you pick
-another folder there (a development copy uses `output\` in this folder). **Drops** (top right) shows one song on a
-timeline: place its main drops (the ring and the flash) and soft drops (the flash only) by hand, listen round each one,
-or switch drops off for that song; they are used from the next render on.
+<p align="center">
+  <img src="docs/images/app.png" width="900" alt="WaveForm: songs on the left, the look in the middle, the render queue on the right">
+</p>
 
-From this folder (a development copy): `.\build.ps1 -ExeOnly` builds `WaveForm.exe` here, beside the engine, and it uses
-`.venv`. `.\build.ps1` also builds the installer; `.\release.ps1` publishes a release (see `CLAUDE.md`).
+## What it does
 
-## Use
+- **A world for every song.** Each song gets a scene that fits its mood (an ocean, an aurora, an eclipse, a city of
+  cubes and more), built around the song's own cover art, in the cover's colours.
+- **It moves with the music.** Kicks, bass and the song's drops drive the picture: a ring and a flash where a drop
+  lands, a build-up before it. Every video is checked for flashing: never more than 3 flashes a second over a quarter
+  of the picture.
+- **Made for batches.** Set songs up one by one and add them to the queue: each keeps its own look and settings.
+  Render them all, overnight if you like, and keep setting up the next ones while it works.
+- **Upload quality.** 2560 × 1440 at 60 fps with anti-aliasing and motion blur, or a quick draft to check a look.
 
-1. Double-click **`Make Videos.bat`**. The first run sets up Python packages (one minute).
-2. Type which songs: `3`, `1,4,7-9`, `a` (all) or `n` (only songs without a video yet).
-   If some already have a video you are asked once: skip them, re-render with a new look, or
-   re-render keeping their look.
-3. Videos land in `output/`, named like the song, next to a `.look.json` that records which
-   scene, ring, colours and seed were used. A 3-minute song takes about 4 to 7 minutes at `high`.
-   The PC is kept awake during a batch; Ctrl+C stops cleanly.
+## The looks
 
-Settings are in `config.toml`:
+<p align="center">
+  <img src="docs/images/looks.jpg" width="900" alt="Twelve of the looks, each on a demo song">
+</p>
 
-- Songs folder, quality and title.
-- `circle`: the spectrum ring on or off (the cover is always shown).
-- `title_pairing`: off by default. On, a title word picks its scene ("Sea ..." gets the ocean).
-- `[look.pin]`: always this scene for this song (Aurora Pulse = cubes).
-- `palette_source`: colours from the cover, or the 16 palettes in `palettes.json` in rotation.
-- `drop_scene_chance`: 0 means one scene per song. Above 0, a second scene takes over at drops.
+**Fits each song** lets WaveForm choose the world that suits each song. **Default** is the round classic: a badge in
+the middle (WaveForm's, or your own logo), the spectrum round it, the cover behind. **Pick** puts one look of your
+choice on every song you add. Each look shows on your own song before you render it.
 
-- `[timing] drops = false` (or `--no-drops`): no drop finding at all. No ring, no flash, no build-up; kicks
-  still show.
-- `[react]`: how strongly the picture answers the music, as multipliers: `camera` (the zoom on kicks and
-  drops), `kick_light` (how much brighter a kick makes the picture), `flash` (the flash when a drop lands).
+## Get started
 
-Settings are read in this order, later ones winning: `config.toml`, then `user.json` (written by the desktop
-app), then what one run asks for.
+1. **Install.** Download `WaveForm-Setup.exe` from the
+   [latest release](https://github.com/rockenrooster/WaveForm/releases/latest) and run it. It installs for your user
+   only (no administrator rights) and brings everything it needs, its own Python and ffmpeg included.
+   > Windows may say "Windows protected your PC", because the installer is not signed with a paid certificate yet.
+   > Click **More info**, then **Run anyway**.
+2. **Add songs.** Drag songs or a whole folder onto the window, click **Add songs…**, or set **Songs come from** to
+   your music folder. WaveForm reads `.mp3`, `.m4a`, `.flac`, `.wav` and `.mp4`, and never changes them. A song's
+   embedded cover art (or a video's first frame) becomes the cover in its video. **Clear…** empties the list again
+   (your files stay where they are).
+3. **Choose a look** in the middle: Fits each song, Default, or Pick. Calm, groove and drop show how it looks at each
+   part of the song.
+4. **Check the drops** (optional): **Drops**, top right, shows where the song's drops are.
+5. **Add to the queue** and press **Render**. Videos go to `Videos\WaveForm`, each named after its song; change the
+   folder in the Render column. **Open folder** takes you there.
 
-Re-rendering with "keep their look" keeps the scene and seed, and applies the current settings to
-everything else.
-For a quick look check set `quality = "draft"` (720p30, about 30 seconds per song).
+## The render queue
 
-From a terminal, without the menu:
+Pick a song, set its look and quality, and press **Add to the queue**: the song keeps exactly those choices (and all
+of Settings as they are then), and leaves the selection so the next click picks only the next song. Change what the
+next song needs, add it, and so on. **Render** makes them one after another; songs you add while it runs are made
+after it. The Songs list shows which songs are queued and with what, **×** takes one out, and **Stop** puts the song
+in progress back at the front. The queue is still there after WaveForm closes.
+
+A draft takes about a minute a song; at High, a 3-minute song takes about 6 minutes on a recent graphics card. The
+Render column estimates the time and the disk space before you start.
+
+## Drops
+
+<p align="center">
+  <img src="docs/images/drops.png" width="900" alt="The Drops sheet: a song on a timeline with its drops">
+</p>
+
+WaveForm finds a song's drops by itself. To place them by ear, open **Drops**: the song on a timeline, its loud parts
+light. Click to add a **main drop** (the ring and the flash), right-click to make it a **soft drop** (the flash only),
+drag to move it (it settles on the nearest beat), and press **Space** to listen round it. Ctrl+Z undoes. A song that
+should have no drop effects at all: switch **Drops in this song** off. Your list is saved as you go.
+
+## Settings
+
+Everything is saved as you change it.
+
+- **Reactions:** how much the camera moves, how much a kick brightens the picture, how strong a drop's flash is.
+- **The default look:** which version Default means, its colours (from each cover, or cyan and violet) and the
+  **badge** in the middle: WaveForm's, or a picture of your own, such as your channel's logo.
+- **The picture:** the ring round the cover, the title card (at the start, always, or never) and the artist name on it.
+- **Start and end:** fade in, fade out, and cutting the silence at the end of a song.
+- **Songs and videos:** where songs come from, where videos go, and the songs you added from other folders.
+
+## Updates
+
+WaveForm looks for updates by itself. When one is out, a banner says so: **Install now** downloads it, checks its
+signature, closes WaveForm, installs it and opens WaveForm again. Your settings, queue, drops and videos stay.
+
+## Good to know
+
+- **Requirements:** Windows 10 or 11 (64-bit) and a graphics card with OpenGL 3.3, which any card or integrated
+  graphics from the last ten years has.
+- **Keep the `.look.json` beside each video.** It remembers the video's look, so "Make again, same look" can rebuild
+  it on a newer WaveForm.
+- **Making a video again:** select a song that is made, choose *Make again, new look* or *same look* under
+  *Already made*, and add it to the queue.
+- **Uninstall** from Windows Settings, Apps. Your videos stay where they are.
+
+## For developers
+
+WaveForm is two parts: the engine (`stviz/`, Python with OpenGL shaders in `shaders/`) that analyses each song and
+renders it, and the desktop app (`ui/`, Rust with egui) that drives it over JSON (`python -m stviz.api`).
 
 ```powershell
-.\.venv\Scripts\python.exe -m stviz --new                       # every song without a video
-.\.venv\Scripts\python.exe -m stviz --songs "Sea of Glass,Unseen" --quality draft
-.\.venv\Scripts\python.exe -m stviz --songs "Unseen" --force    # re-render with a new look
-.\.venv\Scripts\python.exe -m stviz --songs "Unseen" --look default     # the channel look: emblem, bars, the cover behind
-.\.venv\Scripts\python.exe -m stviz --all --look ocean                  # one visual for every song
+.\build.ps1 -ExeOnly                                   # WaveForm.exe in this folder, using .venv
+.\.venv\Scripts\python.exe tests\acceptance.py         # the engine's checks: ALL PASSED
+cd ui; cargo test                                      # the app's tests
 ```
 
-Double-clicking `Make Videos.bat` (or `python -m stviz` with nothing after it) asks four things, one at a
-time, with Enter for the usual answer: which songs, which look, what to do with songs that already have a
-video, and the quality. Then it shows what it will do and waits for Enter. The parameters above are for
-automation only.
+[`HANDOFF.md`](HANDOFF.md) is where to start. [`docs/SCENES.md`](docs/SCENES.md) explains how to add a new look,
+[`docs/UI_PLAN.md`](docs/UI_PLAN.md) the app and its contract with the engine, and
+[`docs/ART_DIRECTION.md`](docs/ART_DIRECTION.md) the art direction. Releases are made with `.\release.ps1`.
 
-**Which look a song gets** (the runner's second question; `--look` from a terminal), for one song or many:
+## Licence
 
-- `random`: each song gets the visual that fits it. This is what happens when you choose nothing.
-- `default` (`d`): the channel's own look. The StaticTrapeze emblem in the middle, the spectrum as bars round
-  it, the song's cover as a soft backdrop. `config.toml [look] emblem_colors` decides whether the emblem
-  takes each cover's colours (`cover`, the default) or keeps its own cyan and violet (`emblem`).
-- `default_v2` (`d2`): the same with the ring of fine spikes instead of the bars.
-- `default_v3` (`d3`): the classic round visualizer: a smooth filled outline with layers of colour behind it,
-  a field of dots streaming out, the cover far out of focus behind.
-- a visual by name (`ocean`, `eclipse`, `blob`, ...): that one for every song picked. `ridgeline` is a legacy
-  visual: kept, never picked by the program, there when you name it.
-
-With `default` or a name, songs that already have a video are made again with that look.
-
-## For a program: the engine as JSON
-
-`python -m stviz.api info | render | still | covers | settings` is the same engine with JSON in and JSON lines
-out: the songs and visuals, a render with live progress, single pictures, the settings. It is what the desktop
-app drives. `stviz/api.py` documents it; `docs/UI_PLAN.md` is the plan for the app; `tests\api_test.py` tests it.
-
-## Look at the scenes now
-
-Open **`previews/review/plan_1.jpg`** to **`plan_3.jpg`**: every song in the look planned for it
-(scene, ring, cover, colours). `previews/review/<scene>.jpg` shows one scene at calm, groove and
-drop and on other songs. Everything else in `previews/` (circle_preview, showreel, sheets) is from
-before round 2 and stale.
-
-To drop a scene, rename its file in `shaders/scenes/` so the name starts with `_`.
-
-```powershell
-$env:PYTHONPATH = (Get-Location).Path
-.\.venv\Scripts\python.exe tools\plan_sheet.py                            # previews/review/plan_*.jpg
-.\.venv\Scripts\python.exe -m stviz.preview review ocean                  # one scene, 6 moments and songs
-.\.venv\Scripts\python.exe -m stviz.preview still ocean --at drop --song "Unseen"
-.\.venv\Scripts\python.exe -m stviz.preview clip ocean --start 30 --dur 20    # 1440p60 clip with audio
-```
-## Files
-
-| path | what |
-|---|---|
-| `docs/ART_DIRECTION.md` | The art brief: the disc system, the scenes, every note of the owner's. Wins where other docs differ. |
-| `HANDOFF.md` | Current state, what is next, the looks, commands. Start here. |
-| `docs/UI_PLAN.md` | The plan for the desktop app (Rust), with its design and the engine contract. |
-| `ui/` | The desktop app (Rust, eframe/egui): `src/main.rs` the window, `engine.rs` the engine as a child process, `views/` the parts, `update/` signed updates. |
-| `build.ps1`, `release.ps1`, `installer/`, `.github/workflows/` | Build, installer (Inno Setup), releases. |
-| `docs/WORKING_WITH_THE_OWNER.md` | How the owner works and what they like, in their words. |
-| `PLAN.md` | Original implementation plan and architecture. |
-| `docs/SCENES.md` | How to write a scene: contract, disc and ring, rules, workflow. |
-| `shaders/scenes/*.glsl` | The 18 scenes and the ring styles (`circle_*`, including `circle_none`), one file each. Metadata is in the header comment: `mood`, `disc`, `rings`, `ring_fx`, `affinity`. Files starting with `_` are retired and never picked. |
-| `shaders/lib/common.glsl`, `shaders/post/` | Shared shader library, bloom and final grade. |
-| `palettes.json` | 16 colour palettes. Add one by adding a line. |
-| `stviz/` | Python: menu (`__main__`), per-song render (`pipeline`), look picker (`looks`), song mood for fitting scenes to songs (`mood`), title card (`overlay`), album cover sprite and cover colours (`cover`), audio analysis, GPU engine, encoder, preview tool. |
-| `tools/` | `plan_looks.py` and `replan_looks.py` plan every song's look into its sidecar. `verify_batch.py` checks every video and builds a contact sheet. `plan_sheet.py` shows every song in its planned look; `circle_sheet.py` is the older one-scene-per-tile preview. |
-| `tests/acceptance.py` | What "finished" means, as runnable checks. Prints `ALL PASSED`. |
-| `tests/api_test.py` | The JSON interface, driven as the app drives it. Prints `API OK`. |
-| `user.json` | The app's settings, when there are any. Written through `stviz.api settings` only. |
-| `looks.json` | Every rendered song's look, a second copy of the sidecars in `output/`. |
-| `state.json` | The shuffle bags (scenes and palettes not used yet). Delete it to start the rotation over. |
-| `output/` | Finished videos, their `.look.json`, and `_errors.log` if a song failed. |
-| `previews/` | Showreel, contact sheets, palette sheets, test clips. |
+[MIT](LICENSE). The pictures above are of demo songs made for this page.

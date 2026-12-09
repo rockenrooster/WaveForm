@@ -142,6 +142,10 @@ impl App {
         }
 
         ui.add_space(12.0);
+        // The song being made first, then what is next, then how the run ended and the songs finished.
+        if let Some(run) = self.run.as_ref().filter(|r| !r.ended) {
+            self.current_song(ui, run);
+        }
         self.queue_list(ui);
         // How it ended goes above the list of finished songs, which takes the rest of the column.
         if let Some(run) = self.run.as_ref().filter(|r| r.ended) {
@@ -172,7 +176,7 @@ impl App {
             ui.add_space(8.0);
         }
         if let Some(run) = self.run.as_ref() {
-            self.run_view(ui, run);
+            self.finished_list(ui, run);
         }
     }
 
@@ -203,22 +207,28 @@ impl App {
             return;
         }
         let mut remove = None;
-        egui::ScrollArea::vertical().id_salt("queue").max_height(180.0).auto_shrink([false, true]).show(ui, |ui| {
+        let height = (ui.available_height() - 110.0).clamp(80.0, 200.0);
+        egui::ScrollArea::vertical().id_salt("queue").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
             for (i, item) in self.queue.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let room = (ui.available_width() - 34.0).max(60.0);
-                    ui.allocate_ui_with_layout(egui::Vec2::new(room, 34.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
-                        let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
-                        let again = if made && item.redo != Redo::Skip { " · its video made again" } else { "" };
-                        let detail = format!("{} · {}{again}", item.look_words, item.quality);
-                        ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
-                    });
-                    if views::button(ui, "×").on_hover_text("Take it out of the queue").clicked() {
-                        remove = Some(i);
-                    }
-                });
+                egui::Sides::new().shrink_left().show(
+                    ui,
+                    |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
+                            let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
+                            let again = if made && item.redo != Redo::Skip { " · its video made again" } else { "" };
+                            let detail = format!("{} · {}{again}", item.look_words, item.quality);
+                            ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
+                        });
+                    },
+                    |ui| {
+                        if views::button(ui, "×").on_hover_text("Take it out of the queue").clicked() {
+                            remove = Some(i);
+                        }
+                    },
+                );
+                ui.add_space(2.0);
             }
         });
         if let Some(i) = remove {
@@ -251,7 +261,7 @@ impl App {
             let look_words = match self.mode {
                 // A saved look is kept unless a made song is made again with a new one.
                 LookMode::Fits => match song.and_then(|s| s.look.as_ref().map(|l| (s.done, l))) {
-                    Some((done, l)) if !(done && redo == Redo::New) => format!("keeps {}", l.words()),
+                    Some((done, l)) if !(done && redo == Redo::New) => format!("keeps {}", l.words(info)),
                     _ => "fits its mood".to_string(),
                 },
                 LookMode::Default => format!("{} (default)", name(&default)),
@@ -306,7 +316,10 @@ impl App {
                 {
                     self.set_setting(&["output_dir"], json!(picked.display().to_string()));
                 }
-                ui.add(egui::Label::new(RichText::new(&folder).color(TEXT)).truncate()).on_hover_text(&folder);
+                // The rest of the row, from the left: a short path starts at the edge, a long one is cut.
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(&folder).color(TEXT)).truncate()).on_hover_text(&folder);
+                });
             });
         });
     }
@@ -423,7 +436,8 @@ impl App {
         (at, (run.finished.len() + usize::from(self.in_progress.is_some()) + self.queue.len()).max(at))
     }
 
-    fn run_view(&self, ui: &mut egui::Ui, run: &Run) {
+    /// The song being made: its look, how far it is, the time left.
+    fn current_song(&self, ui: &mut egui::Ui, run: &Run) {
         if let Some(current) = &run.current {
             ui.add(egui::Label::new(RichText::new(&current.title).font(theme::semibold(15.0)).color(TEXT)).truncate());
             match &current.look {
@@ -433,8 +447,11 @@ impl App {
                     views::placeholder(ui, rect, "", 4);
                 }
                 Some(text) => {
-                    // "ocean + ring spikes | colours from the cover | seed ..." -> its first part.
-                    let short = text.split(" | ").next().unwrap_or(text).replace(" + ring ", ", ring ");
+                    // "ocean + ring spikes | colours from the cover | seed ..." -> "Ocean, spikes ring".
+                    let first = text.split(" | ").next().unwrap_or(text);
+                    let (id, ring) = first.split_once(" + ring ").unwrap_or((first, "none"));
+                    let title = self.info.as_ref().map_or(id.to_string(), |i| i.look_title(id));
+                    let short = if ring == "none" { title } else { format!("{title}, {ring} ring") };
                     views::quiet(ui, short).on_hover_text(text);
                     let target = if current.frames > 0.0 { (current.frame / current.frames) as f32 } else { 0.0 };
                     let shown = ui.ctx().animate_value_with_time(egui::Id::unique(("bar", current.index)), target, 0.4);
@@ -457,8 +474,12 @@ impl App {
             }
             let (at, of) = self.place_in_run(run);
             views::quiet(ui, format!("Song {at} of {of}"));
-            ui.add_space(8.0);
+            ui.add_space(10.0);
         }
+    }
+
+    /// The songs finished in this run, newest first.
+    fn finished_list(&self, ui: &mut egui::Ui, run: &Run) {
         if run.finished.is_empty() {
             return;
         }

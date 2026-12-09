@@ -54,7 +54,7 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
         eng.ring_soft = float(a.meta.get("ring_soft", 0.0))        # or only the drop's ring (eclipse, skyline)
         eng.react = cfg.get("react", {})                           # the owner's multipliers on the house reactions
         colors = cover.colors(art, look.palette)               # from the cover, or the channel's own; None: a named palette
-        back, disc = cover.dress(art, a.meta, look.palette, cover_px(h, a, b), colors)
+        back, disc = cover.dress(art, a.meta, look.palette, cover_px(h, a, b), colors, str(cfg["look"].get("badge") or ""))
         eng.set_art(back)                                      # the cover's square, enlarged with firm edges (the channel look: its backdrop)
         eng.set_cover(disc)                                    # the cover in the disc (the channel look: the emblem)
         if mode != "off":

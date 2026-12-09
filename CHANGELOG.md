@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0.10
+
+- The Default looks' badge is WaveForm's own now, and Settings can put a picture of your own there instead ("Badge in the middle": Choose…, or back to WaveForm's). The channel badge that was built in is gone. Its colours: "From each cover" or "Cyan and violet".
+- The Songs column shows where songs come from, with Change…, and has Add songs… to pick song files from any folder, and Clear… to empty the list (no folder, no added songs; it asks first, and no file is touched).
+- Look names read as they do everywhere else ("Default v3", not "default_v3") in the Songs list, the queue and the progress.
+- The Render column: the song being made comes before the queue, the queue's × line up on the right, and the lists fit the column. Folder paths start at the left.
+- Both folders stay as they are while a render runs.
+- A new README with pictures, for new users.
+
 ## 0.1.0.9
 
 - A render queue: Add to the queue puts the selected songs in it with the look, the "already made" choice, the quality and every setting chosen at that moment; change them and add the next song. Render makes them one after another, and songs added during a render are made after it. An added song leaves the selection, so a click on the next one picks only that one; adding a queued song again gives it the new choices. The Songs list shows which songs are in the queue and with what. × takes a song out, Clear… empties the queue, and Stop puts the unfinished song back at the front. The queue is still there after WaveForm closes or crashes; a song gone from the folder meanwhile is listed as not made and the queue goes on.

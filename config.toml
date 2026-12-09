@@ -38,6 +38,8 @@ palette_source    = "cover"        # cover: colours taken from each song's album
 default           = "emblem"       # what "default" means (--look default, d in the menu): the channel's own look
 emblem_colors     = "cover"        # that look's colours. cover: the emblem and its bars take each cover's colours
                                    #                      emblem: the emblem keeps its cyan and violet, the cover is tinted to them
+badge             = ""             # the picture in the disc of the Default looks: a round logo of your own (Settings).
+                                   # "" = WaveForm's badge (assets/badge.png)
 scenes   = []                      # empty = all. Or a whitelist, e.g. ["halo", "nebula"]
 palettes = []                      # empty = all 16 (used when palette_source = "random")
 

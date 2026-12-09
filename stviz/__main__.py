@@ -137,7 +137,7 @@ def _progress():
 
 # ------------------------------------------------------------------------------------ checks
 
-def _preflight(cfg: dict, songs_dir: Path, quality: str, songs_elsewhere: bool = False) -> list[str]:
+def _preflight(cfg: dict, songs_dir: Path | None, quality: str, songs_elsewhere: bool = False) -> list[str]:
     """Everything that would otherwise fail later with a traceback, in plain words. songs_elsewhere: there are songs
     added from other folders (the app), so a songs folder that does not exist is no problem."""
     bad = []
@@ -145,7 +145,10 @@ def _preflight(cfg: dict, songs_dir: Path, quality: str, songs_elsewhere: bool =
         if not shutil.which(tool):
             bad.append(f"{tool} was not found. Install ffmpeg (for example: winget install Gyan.FFmpeg), "
                        "then open a new window.")
-    if not songs_dir.is_dir():
+    if songs_dir is None:                                                  # no folder: only songs added in the app
+        if not songs_elsewhere:
+            bad.append("No songs folder is set. Set songs_dir in config.toml, or add songs in the app.")
+    elif not songs_dir.is_dir():
         if not songs_elsewhere:
             bad.append(f"The songs folder does not exist: {songs_dir}\n   Set songs_dir in config.toml.")
     elif config.inside(ROOT / cfg["output_dir"], songs_dir):              # a video named like its song would replace it
@@ -468,11 +471,11 @@ def main(argv=None) -> int:
         cfg["video"]["quality"] = a.quality
     if a.pair_titles:
         cfg["look"]["title_pairing"] = True
-    songs_dir, out_dir = Path(cfg["songs_dir"]), ROOT / cfg["output_dir"]     # an absolute output_dir wins
+    songs_dir, out_dir = (Path(cfg["songs_dir"]) if cfg["songs_dir"] else None), ROOT / cfg["output_dir"]   # an absolute output_dir wins
 
     bad = _preflight(cfg, songs_dir, cfg["video"]["quality"])
     songs = sorted((p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS),
-                   key=lambda p: p.name.lower()) if songs_dir.is_dir() else []
+                   key=lambda p: p.name.lower()) if songs_dir and songs_dir.is_dir() else []
     if not bad and not songs:
         bad.append(f"No songs ({' '.join(EXTS)}) in {songs_dir}")
     if bad:

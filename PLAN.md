@@ -29,7 +29,7 @@ The hard and risky parts are finished and verified on this machine (Windows 11, 
 | 16 palettes | `palettes.json` | Done. Every scene works in every palette (`previews/matrix_*.png`). |
 | Encoder | `stviz/encode.py` | Done. Output verified with ffprobe. |
 | Look-dev and QA tool, reference render loop | `stviz/preview.py` | Done. `clip()` is the pipeline in miniature; `qa` is the art gate. |
-| Emblem | `assets/emblem.png` | Done (cropped to its ring). |
+| Badge | `assets/badge.png` (WaveForm's; one's own in Settings) | Done. The channel's emblem is no longer in the repository. |
 | Settings, launcher, deps | `config.toml`, `Make Videos.bat`, `requirements.txt` | Done. |
 | Acceptance tests | `tests/acceptance.py` | All 7 sections pass: `ALL PASSED`. |
 | Look picker | `stviz/looks.py` | Done (section 6.1). |
@@ -258,7 +258,7 @@ Add to it:
 
 1. `prepare`: `q = cfg["quality"][cfg["video"]["quality"]]`;
    `return analyze(str(song), q["fps"], trim=cfg["timing"]["trim_silence"])`.
-2. `eng = Engine(q["width"], q["height"], q["samples"])`. Art: `assets/emblem.png`, or the
+2. `eng = Engine(q["width"], q["height"], q["samples"])`. Art: the badge (`assets/badge.png` or one's own), or the
    song's first video frame when `center_image == "cover"` (see `preview._art`). If
    `cfg["title"]["show"] != "off"`: `eng.set_overlay(title_card(...))` with `song.stem` as title.
 3. `a = eng.load(look.main)`, `b = eng.load(look.drop) if look.drop else None`,

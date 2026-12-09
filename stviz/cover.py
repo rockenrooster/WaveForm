@@ -8,7 +8,9 @@ colours can be taken from it (palette).
 from __future__ import annotations
 
 import io
+import os
 import subprocess
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -17,13 +19,13 @@ from .gl import ROOT
 
 
 def _art(song: str, cover: bool = False) -> Image.Image:
-    """The emblem, or (cover=True) the song file's first video frame, falling back to the emblem."""
+    """The badge, or (cover=True) the song file's first video frame, falling back to the badge."""
     if cover:
         r = subprocess.run(["ffmpeg", "-v", "error", "-i", song, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"],
                            capture_output=True)
         if r.stdout:
             return Image.open(io.BytesIO(r.stdout))
-    return Image.open(ROOT / "assets" / "emblem.png")
+    return emblem()
 
 # linear sRGB <-> Oklab (Bjorn Ottosson). In Oklab "same hue, lighter" looks like the same colour,
 # which is what rebuilding a cover's colours at the palette's lightness needs.
@@ -180,14 +182,38 @@ def _stops(stop_hues, vivid: float = 1.0) -> list[str]:
 # ------------------------------------------------------------------- the channel's own look
 # (scene meta "disc_art": "emblem": the emblem sits in the disc, the cover is the faint backdrop)
 
-# The emblem's own two-tone gradient, hues in degrees on the Oklab circle: cyan on its left to
-# violet on its right, through blue. Measured on assets/emblem.png (its nebula is 243..259).
+# The badge's own two-tone gradient, hues in degrees on the Oklab circle: cyan on its left to violet on its right,
+# through blue: WaveForm's own colours (#17DEE0 is 195.9, #D16BF1 is 317.7), which assets/badge.png is drawn in. A
+# badge of one's own in other colours is laid into a cover's colours by where its hues sit on this same scale.
 _EM_CYAN, _EM_VIOLET, _EM_SHADOW = 196.0, 318.0, 263.0
 
 
-def emblem() -> Image.Image:
-    """The channel emblem, RGB: a round logo whose own ring is the edge of the picture."""
-    return Image.open(ROOT / "assets" / "emblem.png").convert("RGB")
+def emblem(own: str | None = None) -> Image.Image:
+    """The badge in the disc of the Default looks, RGB and square: the picture chosen in Settings (config [look]
+    badge), or WaveForm's own (assets/badge.png, drawn by tools/app_icon.py) when none is chosen or it cannot be read.
+    A round one's own edge is the edge of the picture; a transparent one stands on black. own: the chosen picture as
+    the render's settings say (a queued song keeps the one chosen with it); None: as config.toml and user.json say."""
+    if own is None:
+        from . import config
+        try:
+            own = str(config.load()["look"].get("badge") or "")
+        except (OSError, ValueError):
+            own = ""
+    for path in ([Path(os.path.expanduser(own))] if own else []) + [ROOT / "assets" / "badge.png"]:
+        try:
+            img = Image.open(path)
+            img.load()
+        except OSError:
+            continue
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGBA")
+            flat = Image.new("RGBA", img.size, (0, 0, 0, 255))
+            img = Image.alpha_composite(flat, img)
+        img = img.convert("RGB")
+        side = min(img.size)                                       # the disc shows a square
+        x, y = (img.width - side) // 2, (img.height - side) // 2
+        return img.crop((x, y, x + side, y + side))
+    raise OSError(f"no badge: {ROOT / 'assets' / 'badge.png'} is missing")
 
 
 def emblem_palette() -> list[str]:
@@ -261,14 +287,14 @@ def colors(art: Image.Image, palette_name: str) -> list[str] | None:
     return palette(art) if palette_name == "cover" else emblem_palette() if palette_name == "emblem" else None
 
 
-def dress(art: Image.Image, meta: dict, palette_name: str, px: int, pal_colors: list[str] | None = None):
+def dress(art: Image.Image, meta: dict, palette_name: str, px: int, pal_colors: list[str] | None = None, badge: str | None = None):
     """What a world gets of a song's cover: (the picture behind u_art, the disc's sprite `px` across).
     Every world but one: the cover's square, enlarged, and the cover in the disc. The channel look
     (meta "disc_art": "emblem"): the cover as backdrop() and the emblem in the disc, in the cover's
     colours when the look's palette is "cover" (recolor), in its own otherwise.
-    pal_colors: the look's five colours as hex (colors(), or the named palette's)."""
+    pal_colors: the look's five colours as hex (colors(), or the named palette's). badge: emblem()'s own."""
     if meta.get("disc_art") != "emblem":
         return enlarge(square(art)), sprite(art, px)
     own = palette_name != "cover"
     back = backdrop(art, pal_colors or (emblem_palette() if own else palette(art)), 0.75 if own else 0.25)
-    return back, sprite(emblem() if own else recolor(emblem(), art), px, rim=0.0)
+    return back, sprite(emblem(badge) if own else recolor(emblem(badge), art), px, rim=0.0)

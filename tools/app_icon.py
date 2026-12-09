@@ -2,7 +2,8 @@
 # a violet-to-cyan disc with a thin rim, and a ring of bars round it whose lengths swell four times (the owner's pick,
 # "D4", 2026-12-09). Each size range has its own drawing, so the small icons stay the same picture, not a blur.
 #
-#   .venv\Scripts\python.exe tools\app_icon.py              writes ui\assets\icon.png and ui\assets\WaveForm.ico
+#   .venv\Scripts\python.exe tools\app_icon.py              writes ui\assets\icon.png, ui\assets\WaveForm.ico and
+#                                                           assets\badge.png (the Default looks' badge)
 #   .venv\Scripts\python.exe tools\app_icon.py <folder>     also a sheet of every size there (preview.png)
 import math
 import sys
@@ -90,7 +91,28 @@ def icon(px):
     return Image.alpha_composite(img, g).resize((px, px), Image.LANCZOS)
 
 
+def badge(px=1024):
+    """The badge in the disc of the Default looks (assets/badge.png), when no picture of one's own is chosen: the
+    icon's mark on a round dark ground, with a hairline ring at the edge. Black outside the circle (the disc is round)."""
+    size = 2048
+    y = np.linspace(0, 1, size)[:, None, None]
+    bg = (np.array(BG_TOP) * (1 - y) + np.array(BG_BOT) * y).repeat(size, 1)
+    img = Image.fromarray(bg.astype(np.uint8), "RGB").convert("RGBA")
+    g = gradient(size, -35).convert("RGBA")
+    g.putalpha(mark(size, *MASTERS[0][1:]).resize((size, size)))
+    img = Image.alpha_composite(img, g)
+    ring = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ImageDraw.Draw(ring).ellipse((size * 0.004, size * 0.004, size * 0.996, size * 0.996), outline=(0x2A, 0x36, 0x55, 255), width=round(size * 0.006))
+    img = Image.alpha_composite(img, ring)
+    round_mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(round_mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+    out = Image.new("RGB", (size, size), (0, 0, 0))
+    out.paste(img.convert("RGB"), (0, 0), round_mask)
+    return out.resize((px, px), Image.LANCZOS)
+
+
 if __name__ == "__main__":
+    badge().save(Path(__file__).resolve().parent.parent / "assets" / "badge.png")
     assets = Path(__file__).resolve().parent.parent / "ui" / "assets"
     imgs = {s: icon(s) for s in SIZES}
     imgs[256].save(assets / "icon.png")

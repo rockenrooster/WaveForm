@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS = {
     "timing": {"drops": True},                                   # false: no drop finding at all (no rings, flashes, builds)
     "react": {"camera": 1.0, "kick_light": 1.0, "flash": 1.0},   # multipliers on the house reactions (gl.HOUSE)
-    "look": {"default": "emblem", "emblem_colors": "cover"},
+    "look": {"default": "emblem", "emblem_colors": "cover", "badge": ""},   # badge: a picture for the Default looks' disc; empty: WaveForm's
     "added_songs": [],                                           # songs from anywhere, beside the songs folder's (the app's drag and drop)
 }
 
@@ -91,6 +91,6 @@ def load(overrides: dict | None = None, root: Path | None = None, user: bool = T
     if overrides:
         merge(cfg, overrides)
     for k in ("songs_dir", "output_dir"):                       # "~/Videos/..." works on any machine
-        if isinstance(cfg.get(k), str):
+        if isinstance(cfg.get(k), str) and cfg[k]:              # songs_dir "": no folder (the app's Clear), not "."
             cfg[k] = os.path.normpath(os.path.expanduser(cfg[k]))
     return cfg

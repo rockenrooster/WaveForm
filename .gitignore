@@ -29,6 +29,9 @@
 *.png
 *.webp
 
+# The owner's own pictures (the channel badge, chosen in Settings as their badge): on this machine only.
+/private/
+
 # Keys (the update signing key) stay on this machine and in the repository's secrets, wherever one is put.
 /keys/
 *.pem

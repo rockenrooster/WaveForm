@@ -14,14 +14,90 @@ use crate::views;
 const ROW: f32 = 56.0;
 
 impl App {
-    pub fn songs(&mut self, ui: &mut egui::Ui) {
+    /// `window`: the parent of the folder and file dialogs.
+    pub fn songs(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
         let Some(info) = self.info.as_ref() else { return };
+        let (mut add, mut new_folder, mut clear) = (None, None, false);
+        let rendering = self.rendering();
+        // Clear asks first, in a row of its own under the header.
+        let asked_id = egui::Id::unique("clear-list-asked");
+        let asked = ui.ctx().data(|d| d.get_temp::<bool>(asked_id)).unwrap_or(false) && !rendering;
         ui.horizontal(|ui| {
             theme::column_label(ui, "SONGS");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let pick = views::button(ui, "Add songs…").on_hover_text("Pick song files from any folder; dropping them on the window does the same");
+                if pick.clicked()
+                    && let Some(files) = rfd::FileDialog::new().set_parent(window).set_title("Songs to add").add_filter("Songs", &SONG_TYPES).pick_files()
+                {
+                    add = Some(files);
+                }
+                let can_clear = !rendering && !info.songs.is_empty();
+                let response = ui
+                    .add_enabled_ui(can_clear, |ui| {
+                        views::button(ui, "Clear…")
+                            .on_hover_text("Empty the list: no folder, no added songs. The files stay where they are")
+                            .on_disabled_hover_text(if rendering { "After the render" } else { "The list is empty" })
+                    })
+                    .inner;
+                if response.clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp(asked_id, !asked));
+                }
                 views::quiet(ui, info.songs.len().to_string());
             });
         });
+        if asked {
+            let queued = if self.queue.is_empty() { "" } else { " The queue is emptied too." };
+            ui.label(egui::RichText::new(format!("Empty the list? Your files stay where they are.{queued}")).font(theme::small()).color(TEXT));
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(egui::RichText::new("Clear the list").color(theme::ERROR))).clicked() {
+                    clear = true;
+                    ui.ctx().data_mut(|d| d.insert_temp(asked_id, false));
+                }
+                if views::button(ui, "Keep it").clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp(asked_id, false));
+                }
+            });
+            ui.add_space(4.0);
+        }
+        // Where the songs come from: shown here, changed here (also in Settings). Not during a render: songs waiting
+        // in the queue would no longer be found.
+        views::quiet(ui, "Songs come from");
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let change = ui
+                    .add_enabled_ui(!rendering, |ui| {
+                        views::button(ui, "Change…")
+                            .on_hover_text("Pick the folder songs are listed from (only read)")
+                            .on_disabled_hover_text("After the render")
+                    })
+                    .inner;
+                if change.clicked()
+                    && let Some(folder) =
+                        rfd::FileDialog::new().set_parent(window).set_title("The folder with the songs").set_directory(&info.songs_dir).pick_folder()
+                {
+                    new_folder = Some(folder);
+                }
+                // The rest of the row, from the left: a short path starts at the edge, a long one is cut.
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if info.songs_dir.is_empty() {
+                        views::quiet(ui, "No folder: only the songs added");
+                    } else {
+                        ui.add(egui::Label::new(egui::RichText::new(&info.songs_dir).color(TEXT)).truncate()).on_hover_text(&info.songs_dir);
+                    }
+                });
+            });
+        });
+        ui.add_space(4.0);
+        if let Some(folder) = new_folder {
+            self.set_setting(&["songs_dir"], json!(folder.display().to_string()));
+        }
+        if let Some(files) = add {
+            self.add_dropped(files);
+        }
+        if clear {
+            self.clear_list();
+        }
+        let Some(info) = self.info.as_ref() else { return };
         ui.add(
             egui::TextEdit::singleline(&mut self.search)
                 .id(egui::Id::unique("song-search"))
@@ -33,14 +109,15 @@ impl App {
         let needle = self.search.to_lowercase();
         let rows: Vec<usize> = info.songs.iter().enumerate().filter(|(_, s)| s.title.to_lowercase().contains(&needle)).map(|(i, _)| i).collect();
         let footer = 76.0;
-        let list_height = (ui.available_height() - footer).max(ROW * 2.0);
         let mut clicked: Option<(usize, bool)> = None;
         let mut take_off: Option<String> = None;
         if rows.is_empty() {
             ui.add_space(12.0);
-            let empty = "No songs yet: drop songs or a folder on this window, or choose where songs come from in Settings.";
+            let empty = "No songs yet: drop songs or a folder on this window, or use Add songs.";
             views::quiet(ui, if info.songs.is_empty() { empty.to_string() } else { format!("No song matches \"{}\".", self.search) });
         }
+        // What is left above the footer (All / Not made / None), measured after the words above, if any.
+        let list_height = (ui.available_height() - footer).max(ROW);
         // show_rows adds the outer item spacing (8) to the height it is given: a row drawn ROW - 4 high plus that gap.
         egui::ScrollArea::vertical().max_height(list_height).auto_shrink([false, false]).show_rows(ui, ROW - 4.0, rows.len(), |ui, range| {
             for &i in &rows[range] {
@@ -111,9 +188,9 @@ impl App {
                 let title = elide_in(ui, &song.title, max_w, body.clone());
                 painter.text(Pos2::new(text_left, rect.center().y - 9.0), Align2::LEFT_CENTER, title, body, TEXT);
                 let line = match (&song.done, &song.look) {
-                    (true, Some(look)) => format!("done · {}", look.words()),
+                    (true, Some(look)) => format!("done · {}", look.words(info)),
                     (true, None) => "done".to_string(),
-                    (false, Some(look)) => format!("not made yet · keeps {}", look.main),
+                    (false, Some(look)) => format!("not made yet · keeps {}", info.look_title(&look.main)),
                     (false, None) => "not made yet".to_string(),
                 };
                 // Being made, or waiting in the queue with its own choices: said first, in the accent colour.
@@ -287,6 +364,16 @@ impl App {
             self.still_song = select.first().cloned();
             self.selected = select.into_iter().collect();
         }
+    }
+
+    /// Clear: an empty list (no songs folder, no added songs) and an empty queue. Only settings change; no file does.
+    pub fn clear_list(&mut self) {
+        self.set_setting(&["songs_dir"], json!(""));
+        self.set_setting(&["added_songs"], json!([]));
+        self.save_settings_now();
+        self.queue.clear();
+        self.selected.clear();
+        self.notice = Some(("The list is empty: drop songs or a folder on the window, or click Add songs…".into(), Instant::now()));
     }
 
     /// Takes added songs off the list (the files stay) and out of the queue.

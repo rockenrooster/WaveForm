@@ -113,6 +113,8 @@ reads the shaders and every scene's meta again for each song). A render that is 
 - **One world per song, built round the album cover.** A scene is one file, `shaders/scenes/<id>.glsl`, with its
   settings as JSON in a leading `/* meta {...} */`. Roles: `main` (picked for songs by mood), `drop`, `circle` (the
   ring styles, `circle_*.glsl`), `optin` (the channel looks: `emblem` = "default", `default_v2`, `default_v3`;
+  their badge is WaveForm's `assets/badge.png` or the picture chosen in Settings (`[look] badge`); the owner's channel
+  badge is not in the repository: it is in the git-ignored `private\statictrapeze-badge.png`, for them to choose;
   only when asked for), `legacy` (retired, kept, only by name: `ridgeline`). A name starting with `_` is hidden.
 - **Analysis** (`stviz/analyze.py`): per-frame levels, the spectrum history, the drum hits for the picture
   (`_hits`), the drops (`_drops_from`, on the beat grid; main ones get the ring, soft ones the flash only). All 38

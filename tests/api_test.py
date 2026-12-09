@@ -71,6 +71,12 @@ with tempfile.TemporaryDirectory() as d:
     assert code == 0 and added == [("Elsewhere Song", True)] and not out[0]["problems"], (added, out[0]["problems"], err[-800:])
     code, out, _ = call("settings", {"added_songs": "not a list"})
     assert code == 2, out
+    # Cleared in the app: no folder and no songs is an empty list, not a problem.
+    code, out, err = call("settings", {"songs_dir": "", "added_songs": [], "output_dir": str(d / "out")})
+    assert code == 0, (out, err[-800:])
+    code, out, err = call("info")
+    print("cleared:", out[0]["songs_dir"], len(out[0]["songs"]), out[0]["problems"])
+    assert code == 0 and out[0]["songs_dir"] == "" and out[0]["songs"] == [] and not out[0]["problems"], (out, err[-800:])
     call("settings", {})
 # The drop timeline, on a real song (read only); saving drops goes to the copy's user.json.
 USER = ROOT / "user.json"

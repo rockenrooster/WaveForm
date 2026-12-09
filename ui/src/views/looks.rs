@@ -197,8 +197,9 @@ impl App {
         let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
         let setting = |path: &str| self.settings.pointer(path).map_or(String::new(), |v| v.to_string());
         let look = format!(
-            "{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}",
             setting("/look/emblem_colors"),
+            setting("/look/badge"), // the Default looks' badge
             setting("/look/circle"),
             setting("/timing/drops"),
             setting("/react"), // camera, kick brightness and drop flash change the picture too

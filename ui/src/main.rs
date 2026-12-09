@@ -203,6 +203,8 @@ impl App {
         match std::env::var("WAVEFORM_LOOK").as_deref() {
             Ok("pick") => saved.mode = LookMode::Pick,
             Ok("default") => saved.mode = LookMode::Default,
+            // pick:<visual id>: that look picked (screenshots).
+            Ok(look) if look.starts_with("pick:") => (saved.mode, saved.picked) = (LookMode::Pick, look[5..].to_string()),
             _ => {}
         }
         let (tx, rx) = channel();
@@ -368,6 +370,10 @@ impl App {
                         let songs: Vec<String> = self.selected.iter().cloned().collect();
                         self.add_to_queue(&info, &songs);
                         self.start_render(&info);
+                        // WAVEFORM_SELECT=title: that song selected meanwhile, as if the next one were being set up.
+                        if let Ok(title) = std::env::var("WAVEFORM_SELECT") {
+                            self.selected = [title].into();
+                        }
                     }
                     if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "drops") {
                         self.info = Some(info.clone());
@@ -819,7 +825,7 @@ impl eframe::App for App {
                 .show(ui, |ui| {
                     theme::card().show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        self.songs(ui);
+                        self.songs(ui, frame);
                     });
                 });
             let sheet_rect = ui.available_rect_before_wrap();

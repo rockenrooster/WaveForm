@@ -86,7 +86,7 @@ impl App {
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.columns(2, |cols| {
-                        self.settings_left(&mut cols[0]);
+                        self.settings_left(&mut cols[0], window);
                         self.settings_right(&mut cols[1], window);
                     });
                 });
@@ -138,7 +138,7 @@ impl App {
     }
 
     // The quality and the videos folder are in the Render column (run.rs render_settings), drops per song in Drops.
-    fn settings_left(&mut self, ui: &mut egui::Ui) {
+    fn settings_left(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
         Self::group(ui, "Reactions");
         self.percent_slider(ui, "Camera movement", "The zoom on kicks and on a drop.", &["react", "camera"]);
         self.percent_slider(ui, "Kick brightness", "How much brighter a kick makes the picture.", &["react", "kick_light"]);
@@ -170,11 +170,32 @@ impl App {
         views::quiet(ui, "Its colours:");
         ui.horizontal_wrapped(|ui| {
             let a = ui.radio_value(&mut colors, "cover".to_string(), "From each cover");
-            let b = ui.radio_value(&mut colors, "emblem".to_string(), "The channel's own");
+            let b = ui.radio_value(&mut colors, "emblem".to_string(), "Cyan and violet");
             if a.changed() || b.changed() {
                 self.set_setting(&["look", "emblem_colors"], json!(colors));
             }
         });
+        // The badge in its disc: WaveForm's, or a picture of one's own (a channel logo).
+        let badge = self.get_str(&["look", "badge"], "");
+        ui.horizontal_wrapped(|ui| {
+            views::quiet(ui, "Badge in the middle:");
+            let name = std::path::Path::new(&badge).file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+            let shown = if badge.is_empty() { "WaveForm's".to_string() } else { name };
+            ui.label(RichText::new(shown).color(TEXT)).on_hover_text(if badge.is_empty() { "WaveForm's own badge" } else { badge.as_str() });
+            let choose = views::button(ui, "Choose…").on_hover_text("A picture of your own, such as your channel's logo: a round one fits best");
+            if choose.clicked()
+                && let Some(file) =
+                    rfd::FileDialog::new().set_parent(window).set_title("Your badge").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]).pick_file()
+            {
+                self.set_setting(&["look", "badge"], json!(file.display().to_string()));
+            }
+            if !badge.is_empty() && views::button(ui, "Use WaveForm's").clicked() {
+                self.set_setting(&["look", "badge"], json!(""));
+            }
+        });
+        if !badge.is_empty() && !std::path::Path::new(&badge).is_file() {
+            ui.label(RichText::new("That picture is not there any more: WaveForm's badge is used.").font(theme::small()).color(theme::CAUTION));
+        }
 
         Self::group(ui, "The picture");
         self.switch_row(ui, "Ring round the cover", "", &["look", "circle"], true);
@@ -223,10 +244,10 @@ impl App {
                 _ => self.get_str(&[key], ""),
             };
             ui.label(RichText::new(label).color(TEXT)).on_hover_text(help);
-            ui.add(egui::Label::new(RichText::new(&shown).font(theme::small()).color(QUIET)).truncate()).on_hover_text(&shown);
+            let words = if shown.is_empty() { "No folder: only the songs added" } else { shown.as_str() };
+            ui.add(egui::Label::new(RichText::new(words).font(theme::small()).color(QUIET)).truncate()).on_hover_text(words);
             ui.horizontal(|ui| {
-                // The videos folder stays put while a render writes into it.
-                let can = !(writes && rendering);
+                let can = !rendering; // the videos are written there, and queued songs are found there
                 let browse = ui.add_enabled_ui(can, |ui| views::button(ui, "Change…").on_disabled_hover_text("After the render")).inner;
                 if browse.clicked()
                     && let Some(folder) = rfd::FileDialog::new().set_parent(window).set_directory(&shown).pick_folder()

@@ -58,6 +58,7 @@ SETTINGS = {
     ("react", "flash"): (float, (0.0, 2.0)),                 # the flash when a drop lands
     ("look", "default"): (str, None),
     ("look", "emblem_colors"): (str, ("cover", "emblem")),
+    ("look", "badge"): (str, None),                          # a picture of one's own in the Default looks' disc; "": WaveForm's
     ("look", "circle"): (bool, None),
     ("look", "title_pairing"): (bool, None),
     ("title", "show"): (str, ("intro", "always", "off")),
@@ -133,8 +134,9 @@ def _settings(cfg: dict) -> dict:
 def _world(cfg: dict):
     from .__main__ import EXTS, _preflight, _saved_look
     from . import gl
-    songs_dir, out_dir = Path(cfg["songs_dir"]), gl.ROOT / cfg["output_dir"]
-    songs = [p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS] if songs_dir.is_dir() else []
+    # songs_dir "" is no folder at all (the app's Clear): only the songs added from elsewhere are listed.
+    songs_dir, out_dir = (Path(cfg["songs_dir"]) if cfg["songs_dir"] else None), gl.ROOT / cfg["output_dir"]
+    songs = [p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS] if songs_dir and songs_dir.is_dir() else []
     # Songs added from anywhere (dropped on the app), only read like the folder's. A title the folder has already
     # stays the folder's; a file in the videos folder is left out (its video would be written over it).
     have = {s.stem.lower() for s in songs}
@@ -148,9 +150,10 @@ def _world(cfg: dict):
     return songs_dir, out_dir, songs, done, _preflight, _saved_look
 
 
-def _has_added(songs: list, songs_dir: Path) -> bool:
-    """Some songs come from elsewhere (added_songs): then a songs folder that does not exist is no problem."""
-    return any(s.parent != songs_dir for s in songs)
+def _has_added(songs: list, songs_dir: Path | None) -> bool:
+    """Some songs come from elsewhere (added_songs), or no folder is set at all (the app's Clear): then a songs folder
+    that does not exist, or none, is no problem."""
+    return songs_dir is None or any(s.parent != songs_dir for s in songs)
 
 
 def _durations(songs: list) -> dict:
@@ -206,7 +209,7 @@ def info() -> int:
         secs = {}
     with quiet():
         problems = preflight(cfg, songs_dir, cfg["video"]["quality"], _has_added(songs, songs_dir))
-    if not problems and not songs:
+    if not problems and not songs and songs_dir:                     # no folder and no songs: an empty list, not a problem
         problems.append(f"No songs in {songs_dir}")
     man, default = gl.manifest(), cfg["look"].get("default", "emblem")
     visuals = []
@@ -236,7 +239,7 @@ def info() -> int:
         free = shutil.disk_usage(drive).free if drive else 0
     except OSError:
         free = 0
-    say({"api": API, "root": str(gl.ROOT), "songs_dir": str(songs_dir), "output_dir": str(out_dir), "songs": rows,
+    say({"api": API, "root": str(gl.ROOT), "songs_dir": str(songs_dir or ""), "output_dir": str(out_dir), "songs": rows,
          "visuals": visuals, "default": default, "quality": cfg["video"]["quality"], "qualities": cfg["quality"],
          "estimate": estimate, "settings": _settings(cfg), "problems": problems, "free_bytes": free})
     return 0
@@ -358,7 +361,7 @@ def settings(given: dict) -> int:
             if not new[section]:
                 del new[section]
     merged = config.load(new, user=False)
-    if config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
+    if merged["songs_dir"] and config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
         raise ValueError("The videos folder cannot be the songs folder or inside it: the songs folder is only read.")
     drops = old.get("drops")                                      # the drops placed in the app are not settings: they stay
     if drops:
