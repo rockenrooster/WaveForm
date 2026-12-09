@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.6
+
+- A new app icon: a disc with a thin rim and a ring of bars that swell four times, drawn for each size so the small icons stay sharp.
+
 ## 0.1.0.5
 
 - WaveForm has its own icon (a waveform cut through a disc) instead of the channel's emblem.
