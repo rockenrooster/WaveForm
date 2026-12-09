@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.0.7
+
+- Minimized during a render: closing from the taskbar now asks first (it used to stop the render), and the title and the taskbar keep showing the progress.
+- Settings: a change made right after another one is no longer undone on screen by an older answer; a setting moved back to its default follows the default again; a quality or default look that an update removed no longer blocks saving.
+- Gallery: pictures follow the reaction settings too, come back after a render instead of saying they could not be made, show from disk during a render, and leave memory when they are out of date; thumbnails and the header icon are scaled smoothly.
+- Drops: "Forget my list…" asks first and Ctrl+Z brings the list back; wheel up zooms in; typing a time no longer moves the drop at every key; the click that closes the song list no longer adds a drop; Space and Delete leave a focused button alone; the sheet scrolls on short windows; a song that could not be read can be tried again.
+- The songs folder is read again when WaveForm comes back into focus. Every start begins with "Skip them" for songs already made. A maximized window stays maximized.
+- The problem screen keeps its buttons while it waits, offers Reset only for problems a reset fixes (and asks first), and can install an update. Folder dialogs stay in front of WaveForm.
+- Starting WaveForm while it is closing waits for it instead of leaving nothing running. Clearer hover on buttons and songs. The window icon is the small drawing, sharper in the title bar and taskbar.
+- Engine: one broken scene no longer stops every song from being listed; a video is not reported as failed when only its look record could not be written; no half-written clip is left behind.
+- Releases: every command of the checks must pass (not only the last), the whole engine is imported and config.toml checked before building, the shaders are compiled on this machine first, and release.ps1 checks the version before building and stops on any new file not named with -AllowNew.
+
 ## 0.1.0.6
 
 - A new app icon: a disc with a thin rim and a ring of bars that swell four times, drawn for each size so the small icons stay sharp.

@@ -1,2 +1,5 @@
 # Text files are stored with LF and checked out as the platform likes; git on any machine agrees.
 * text=auto
+# Raw pixels and icons are never line-converted.
+*.rgba binary
+*.ico binary

@@ -147,17 +147,31 @@ def _durations(songs: list) -> dict:
         old = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         old = {}
-    new = {}
+    new, out = {}, {}
     for s in songs:
         st = s.stat()
         key = f"{s}|{st.st_size}|{int(st.st_mtime)}"
-        new[key] = old[key] if key in old else round(_duration(s), 2)
-    if new != old:
+        new[key] = out[s] = old[key] if key in old else round(_duration(s), 2)   # one look at each file: one copied
+    if new != old:                                                              # in meanwhile changes nothing here
         try:
             config.write_atomic(path, json.dumps(new))
         except OSError:                                              # a folder that is not writable: no cache, same answer
             pass
-    return {s: new[f"{s}|{s.stat().st_size}|{int(s.stat().st_mtime)}"] for s in songs}
+    return out
+
+
+def checks() -> list[str]:
+    """What must hold before anything is published, one sentence each; [] when all is well. No GPU and no songs needed:
+    every scene's meta (gl.check_scenes), and config.toml's own quality and default look exist (an installed copy gets
+    this config.toml, and with an unknown one no setting could be saved)."""
+    from . import gl, looks
+    bad = gl.check_scenes()
+    cfg = config.load(user=False)
+    if cfg["video"]["quality"] not in cfg["quality"]:
+        bad.append(f'config.toml: [video] quality "{cfg["video"]["quality"]}" is not one of [quality]: {", ".join(cfg["quality"])}')
+    if cfg["look"].get("default", "emblem") not in looks.visuals():
+        bad.append(f'config.toml: [look] default "{cfg["look"].get("default")}" is not a visual')
+    return bad
 
 
 # Rough cost of a song per second of music, by quality, for the app's "about 1.6 GB, 14 min" before a render:
@@ -319,15 +333,17 @@ def settings(given: dict) -> int:
     # Only what differs from config.toml, so a later default still reaches you; but a value you chose stays
     # chosen even when it equals today's default.
     new = _changed(clean(given), _settings(base), old)
+    # A quality or default look an update renamed or retired is let go, so config.toml's applies. Refusing it would
+    # refuse every save: the app sends back what it was told was in force. (config.toml's own are checked before a
+    # release: checks().)
+    for section, key, known in (("video", "quality", base["quality"]), ("look", "default", looks.visuals())):
+        if new.get(section, {}).get(key, None) not in (None, *known):
+            del new[section][key]
+            if not new[section]:
+                del new[section]
     merged = config.load(new, user=False)
     if config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
         raise ValueError("The videos folder cannot be the songs folder or inside it: the songs folder is only read.")
-    quality = merged["video"]["quality"]
-    if quality not in merged["quality"]:
-        raise ValueError(f'There is no quality called "{quality}". Choose one of: {", ".join(merged["quality"])}.')
-    default = merged["look"].get("default", "emblem")
-    if default not in looks.visuals():
-        raise ValueError(f'There is no look called "{default}" for "Default".')
     drops = old.get("drops")                                      # the drops placed in the app are not settings: they stay
     if drops:
         new["drops"] = drops
@@ -337,7 +353,8 @@ def settings(given: dict) -> int:
 
 
 def _changed(new: dict, base: dict, kept: dict | None = None) -> dict:
-    """new without the values config.toml already gives them, except those user.json (kept) already holds."""
+    """new without the values config.toml already gives them. A value user.json (kept) holds stays chosen, even when
+    it equals today's default, until it is changed: changed back to config.toml's value, it is let go."""
     kept = kept if isinstance(kept, dict) else {}
     out = {}
     for k, v in new.items():
@@ -345,14 +362,16 @@ def _changed(new: dict, base: dict, kept: dict | None = None) -> dict:
         if isinstance(v, dict):
             if sub := _changed(v, b if isinstance(b, dict) else {}, kept.get(k)):
                 out[k] = sub
-        elif k in kept:
-            out[k] = v
-        elif k in ("songs_dir", "output_dir") and isinstance(b, str):
-            if os.path.normcase(os.path.normpath(os.path.expanduser(v))) != os.path.normcase(b):
-                out[k] = v
-        elif v != b:
+        elif not _same(k, v, b) or (k in kept and v == kept[k]):
             out[k] = v
     return out
+
+
+def _same(k: str, v, b) -> bool:
+    """v is config.toml's b (folders compared as Windows does)."""
+    if k in ("songs_dir", "output_dir") and isinstance(v, str) and isinstance(b, str):
+        return os.path.normcase(os.path.normpath(os.path.expanduser(v))) == os.path.normcase(b)
+    return v == b
 
 
 def _user() -> dict:
@@ -466,12 +485,14 @@ def audio(req: dict) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     start, dur = max(0.0, float(req.get("start", 0.0))), max(0.5, min(60.0, float(req.get("seconds", 10.0))))
     part = out.with_name(f"{out.stem}.{os.getpid()}.part.wav")          # a killed cut leaves no half clip under the name
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(song), "-vn",
-                        "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(part)], capture_output=True, text=True)
-    if r.returncode != 0:
-        part.unlink(missing_ok=True)
-        raise OSError(f"ffmpeg could not cut the song: {r.stderr.strip()[-300:]}")
-    config.replace(part, out)
+    try:
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(song), "-vn",
+                            "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(part)], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise OSError(f"ffmpeg could not cut the song: {r.stderr.strip()[-300:]}")
+        config.replace(part, out)
+    finally:
+        part.unlink(missing_ok=True)                                     # whatever happened, no half clip stays
     say({"path": str(out), "start": start, "seconds": dur})
     return 0
 

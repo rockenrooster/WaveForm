@@ -1,14 +1,39 @@
-# The owner's data and everything made from the songs: never in the repository.
-/user.json
-/looks.json
-/state.json
+# The owner's data and everything made from the songs: never in the repository. (Copies too: "user - Copy.json",
+# "looks (2).json", "user.json.bak".)
+/user*.json
+/looks*.json
+/state*.json
+*.bak
+*.look.json
 /output/
 /previews/
 /.cache/
 *.part.mp4
+*.part.wav
+*.tmp
 
-# Keys (the update signing key) stay on this machine and in the repository's secrets.
+# Songs, videos and pictures made from them. The few pictures the app needs are tracked already (assets\emblem.png,
+# ui\assets\icon.png); a new one is added on purpose with git add -f.
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.jpg
+*.jpeg
+*.png
+*.webp
+
+# Keys (the update signing key) stay on this machine and in the repository's secrets, wherever one is put.
 /keys/
+*.pem
+*.key
+*.pfx
 
 # Python
 /.venv/
@@ -20,6 +45,3 @@ __pycache__/
 /artifacts/
 /WaveForm.exe
 /.claude/settings.local.json
-/user.damaged*.json
-*.tmp
-*.part.wav

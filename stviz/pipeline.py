@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -90,11 +91,14 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
             keep = {k: v for k, v in json.loads(side.read_text(encoding="utf-8")).items() if k == "measures"}
         except (OSError, ValueError, AttributeError):
             keep = {}
-        write_atomic(side, json.dumps(                      # the song's look: never half a file after a crash
-            {**keep, "main": look.main, "drop": look.drop, "circle": circle.id, "palette": look.palette, "colors": colors,
-             "seed": look.seed, "mood": look.mood,
-             "drops": [list(d) for d in f.drops], "duration": f.duration, "quality": cfg["video"]["quality"],
-             "flash": stats["flash"], "flash_over_s": stats["flash_over_s"]}))
+        try:                                               # the song's look: never half a file after a crash
+            write_atomic(side, json.dumps(
+                {**keep, "main": look.main, "drop": look.drop, "circle": circle.id, "palette": look.palette, "colors": colors,
+                 "seed": look.seed, "mood": look.mood,
+                 "drops": [list(d) for d in f.drops], "duration": f.duration, "quality": cfg["video"]["quality"],
+                 "flash": stats["flash"], "flash_over_s": stats["flash_over_s"]}))
+        except OSError as e:                               # the video is made: a sidecar held open is a warning, not a failure
+            print(f"warning: {side.name} was not written ({e}); looks.json still keeps the look", file=sys.stderr)
         return stats
     finally:
         if enc is not None and enc.poll() is None:

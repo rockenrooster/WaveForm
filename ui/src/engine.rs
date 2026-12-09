@@ -6,6 +6,7 @@
 //! low-priority lane: one process per batch of pictures of one song; asking for another song
 //! drops what is queued and ends the batch in progress.
 
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -23,7 +24,11 @@ use crate::win::Job;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub enum Msg {
-    Info(Result<Box<Info>, String>),
+    /// `saves`: how many settings saves the app had sent when it asked (see App::saves_sent).
+    Info {
+        saves: u64,
+        result: Result<Box<Info>, String>,
+    },
     Settings(Result<Value, String>),
     Cover {
         title: String,
@@ -51,6 +56,8 @@ pub enum Msg {
         song: String,
         result: Result<Value, String>,
     },
+    /// The covers command has ended (every song answered, or it stopped part way).
+    CoversDone,
     /// `out` is the clip that was asked for, so a late answer for another one is told apart.
     Audio {
         out: PathBuf,
@@ -286,7 +293,7 @@ impl Engine {
         }
     }
 
-    pub fn info(&self) {
+    pub fn info(&self, saves: u64) {
         let send = self.sender();
         let first: Arc<Mutex<Option<Value>>> = Arc::default();
         let keep = first.clone();
@@ -308,7 +315,7 @@ impl Engine {
                     (Ok((_, tail)), None) => Err(format!("The engine stopped without an answer.\n{}", tail.trim())),
                     (Err(message), _) => Err(message),
                 };
-                send(Msg::Info(result));
+                send(Msg::Info { saves, result });
             },
         );
     }
@@ -396,7 +403,7 @@ impl Engine {
 
     /// Every song's cover as a small JPEG in `dir` (the engine skips the ones already there).
     pub fn covers(&self, dir: &Path) {
-        let send = self.sender();
+        let (send, done) = (self.sender(), self.sender());
         let _ = std::fs::create_dir_all(dir);
         self.call(
             "covers",
@@ -407,8 +414,15 @@ impl Engine {
                     send(Msg::Cover { title: title.to_string(), path });
                 }
             },
-            |_| {},
+            move |_| done(Msg::CoversDone),
         );
+    }
+
+    /// Forgets queued pictures that are no longer wanted (their key changed: a setting or the song's drops).
+    pub fn keep_stills(&self, wanted: &HashSet<PathBuf>) {
+        if let Ok(mut state) = self.lane.state.lock() {
+            state.queue.retain(|item| wanted.contains(&item.out));
+        }
     }
 
     pub fn rendering(&self) -> bool {

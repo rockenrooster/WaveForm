@@ -1,19 +1,23 @@
 """The engine's JSON interface (stviz/api.py), driven the way the desktop app drives it: as a child process, JSON
-over pipes. Renders one 26 s synthetic song at draft quality into a temp folder; no user file is touched
-(looks.json is put back as it was).
+over pipes. Renders one 26 s synthetic song at draft quality into a temp folder. It runs on a copy of the engine in a
+temp folder, so this folder's user.json and looks.json are never touched, whatever the app does meanwhile.
 
     python tests\api_test.py
 """
-import json, os, subprocess, sys, tempfile, wave
+import json, os, shutil, subprocess, sys, tempfile, wave
 from pathlib import Path
 import numpy as np
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+SRC = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SRC))
 from stviz import analyze as A                                    # noqa: E402
+_copy = tempfile.TemporaryDirectory()
+ROOT = Path(_copy.name) / "engine"
+for name in ("stviz", "shaders", "assets"):
+    shutil.copytree(SRC / name, ROOT / name, ignore=shutil.ignore_patterns("__pycache__"))
+for name in ("config.toml", "palettes.json"):
+    shutil.copy2(SRC / name, ROOT / name)
 PY = sys.executable
 env = dict(os.environ, PYTHONPATH=str(ROOT))
-LOOKS = ROOT / "looks.json"
-before = LOOKS.read_bytes() if LOOKS.exists() else None
 def call(cmd, req=None):
     r = subprocess.run([PY, "-m", "stviz.api", cmd], input=None if req is None else json.dumps(req).encode(), capture_output=True, cwd=str(ROOT), env=env)
     lines = [json.loads(l) for l in r.stdout.decode("utf-8").splitlines() if l.strip()]
@@ -53,10 +57,9 @@ with tempfile.TemporaryDirectory() as d:
     code, out, err = call("still", {"song": str(d / "songs" / "Api Test.wav"), "width": 320, "height": 180, "items": items})
     print("stills: exit", code, [(o["look"], o["at"], bool(o["path"])) for o in out])
     assert code == 0 and len(out) == 3 and out[0]["path"] and out[1]["path"] is None and out[2]["path"], err[-800:]
-# The drop timeline, on a real song (read only); saving drops goes to user.json, which is put back as it was.
+# The drop timeline, on a real song (read only); saving drops goes to the copy's user.json.
 USER = ROOT / "user.json"
-user_before = USER.read_bytes() if USER.exists() else None
-try:
+if True:
     title = i["songs"][0]["title"]
     code, out, err = call("timeline", {"song": title, "points": 400})
     tl = out[0]
@@ -75,11 +78,12 @@ try:
         code, out, err = call("audio", {"song": title, "start": 20, "seconds": 3, "out": str(Path(d) / "a.wav")})
         print("audio:", code, out)
         assert code == 0 and Path(out[0]["path"]).stat().st_size > 500000, err[-800:]
-finally:
-    if user_before is None:
-        USER.unlink(missing_ok=True)
-    else:
-        USER.write_bytes(user_before)
-if before is not None:
-    LOOKS.write_bytes(before)
+    # A chosen value stays chosen; moved back to config.toml's, it is let go; a quality that no longer exists is let go.
+    call("settings", {"video": {"quality": "draft"}})
+    assert json.loads(USER.read_text(encoding="utf-8")).get("video") == {"quality": "draft"}
+    call("settings", {"video": {"quality": i["quality"]}})
+    assert "video" not in json.loads(USER.read_text(encoding="utf-8")), "moving back to the default did not un-pin"
+    code, out, _ = call("settings", {"video": {"quality": "gone_in_an_update"}})
+    assert code == 0 and "video" not in json.loads(USER.read_text(encoding="utf-8")), out
+shutil.rmtree(_copy.name, ignore_errors=True)
 print("API OK")

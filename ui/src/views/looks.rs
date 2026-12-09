@@ -2,6 +2,7 @@
 //! and the chosen look large at three moments. Pictures come from the engine's still lane, one at
 //! a time, and are kept on disk (cache.rs), so a second visit is instant.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Rect, Vec2};
@@ -47,10 +48,11 @@ impl App {
             LookMode::Fits => song.as_ref().and_then(|s| s.look.as_ref()).map(|l| l.main.clone()).filter(|m| info.visuals.iter().any(|v| &v.id == m)),
         };
 
-        // Ask for what is missing: the large picture first, then the tiles, then the other moments.
-        // Not while rendering: a still takes the GPU and a CPU core from the render. Nor while a settings change
-        // is on its way to user.json: the engine would draw the old one under the new one's name.
-        if let Some(song) = song.as_ref().filter(|_| !rendering && self.settings_settled()) {
+        // Ask for what is missing: the large picture first, then the tiles, then the other moments. Not while
+        // rendering (a still takes the GPU and a CPU core from the render), nor while a settings change is on its way
+        // to user.json (the engine would draw the old one under the new one's name); the ones on disk show anyway.
+        let ask = !rendering && self.settings_settled();
+        if let Some(song) = &song {
             let mut wanted: Vec<(String, Moment)> = Vec::new();
             if let Some(id) = &chosen {
                 wanted.push((id.clone(), self.moment));
@@ -59,7 +61,7 @@ impl App {
             if let Some(id) = &chosen {
                 wanted.extend([Moment::Calm, Moment::Groove, Moment::Drop].into_iter().map(|m| (id.clone(), m)));
             }
-            self.want_stills(ui.ctx(), song, &wanted);
+            self.want_stills(ui.ctx(), song, &wanted, ask);
         }
 
         let hint = match (self.mode, no_selection) {
@@ -201,50 +203,62 @@ impl App {
         let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
         let setting = |path: &str| self.settings.pointer(path).map_or(String::new(), |v| v.to_string());
         let look = format!(
-            "{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}",
             setting("/look/emblem_colors"),
             setting("/look/circle"),
             setting("/timing/drops"),
+            setting("/react"), // camera, kick brightness and drop flash change the picture too
             song.drops.as_ref().map_or(String::new(), |d| d.to_string())
         );
         crate::cache::still_path(&root, &song.title, &song.file, visual, moment.word(), &look)
     }
 
-    /// Queues the pictures not on disk yet. A song change drops what was queued for the last one,
-    /// and the last song's pictures leave memory (each is about 2 MB of RAM and of video memory).
-    fn want_stills(&mut self, ctx: &egui::Context, song: &crate::model::Song, wanted: &[(String, Moment)]) {
-        if self.lane_song.as_deref() != Some(song.title.as_str()) {
-            for path in self.ready.drain() {
-                ctx.forget_image(&views::file_uri(&path));
-            }
-        }
-        let Some(engine) = &self.engine else { return };
-        let mut items = Vec::new();
-        for (visual, moment) in wanted {
-            let out = self.still(song, visual, *moment);
-            if self.ready.contains(&out) || self.pending.contains(&out) || self.failed.contains(&out) || items.iter().any(|i: &StillItem| i.out == out) {
-                continue;
-            }
-            if out.is_file() {
-                self.ready.insert(out);
-                continue;
-            }
-            items.push(StillItem { look: visual.clone(), at: moment.word().to_string(), out });
-        }
+    /// The pictures wanted now: the ones on disk are shown, the others are queued (when `ask`: not while rendering or
+    /// while a settings change is unsaved). Pictures no longer wanted, of another song or under a key a setting or
+    /// the song's drops changed, leave memory and the queue: each is about 2 MB of RAM and of video memory.
+    fn want_stills(&mut self, ctx: &egui::Context, song: &crate::model::Song, wanted: &[(String, Moment)], ask: bool) {
+        let wanted: Vec<(String, Moment, PathBuf)> = wanted.iter().map(|(v, m)| (v.clone(), *m, self.still(song, v, *m))).collect();
+        let keep: HashSet<PathBuf> = wanted.iter().map(|w| w.2.clone()).collect();
         if self.lane_song.as_deref() != Some(song.title.as_str()) {
             // Pictures queued for another song will not come; they may be asked for again later.
             self.pending.clear();
             self.failed.clear();
+            self.absent.clear();
             self.lane_song = Some(song.title.clone());
-            engine.stills(&song.file, Vec::new());
+            if let Some(engine) = &self.engine {
+                engine.stills(&song.file, Vec::new());
+            }
         }
-        if items.is_empty() {
+        for path in self.ready.iter().filter(|p| !keep.contains(*p)) {
+            ctx.forget_image(&views::file_uri(path));
+        }
+        self.ready.retain(|p| keep.contains(p));
+        self.pending.retain(|p| keep.contains(p));
+        let mut items: Vec<StillItem> = Vec::new();
+        for (visual, moment, out) in wanted {
+            let known = self.ready.contains(&out) || self.pending.contains(&out) || self.failed.contains(&out) || self.absent.contains(&out);
+            if known || items.iter().any(|i| i.out == out) {
+                continue;
+            }
+            if out.is_file() {
+                self.ready.insert(out);
+            } else if ask {
+                items.push(StillItem { look: visual, at: moment.word().to_string(), out });
+            } else {
+                self.absent.insert(out); // looked for once; asked for when asking is possible again
+            }
+        }
+        let Some(engine) = &self.engine else { return };
+        if !ask {
             return;
         }
+        engine.keep_stills(&keep);
         for item in &items {
             self.pending.insert(item.out.clone());
         }
-        engine.stills(&song.file, items);
+        if !items.is_empty() {
+            engine.stills(&song.file, items);
+        }
     }
 }
 

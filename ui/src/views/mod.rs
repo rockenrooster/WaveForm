@@ -12,6 +12,10 @@ use std::path::Path;
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, epaint::Vertex};
 
+/// Pictures drawn smaller than their file (a 640 px still as a 150 px tile, the 256 px icon at 28 px) are scaled
+/// with mipmaps: thin rings and bars stay smooth instead of jagged and flickering.
+pub const SMOOTH: egui::TextureOptions = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+
 use crate::theme::{self, HAIRLINE, HAIRLINE_HOVER, HOVER, PRESSED, QUIET, R_CONTROL, R_PANEL, RAISED, TEXT, VIOLET};
 
 pub fn file_uri(path: &Path) -> String {
@@ -165,7 +169,7 @@ pub fn picture(ui: &Ui, rect: Rect, path: Option<&Path>, name: &str, radius: u8,
     match path {
         Some(path) => {
             let tint = Color32::WHITE.gamma_multiply(1.0 - dim);
-            egui::Image::from_uri(file_uri(path)).corner_radius(radius).tint(tint).show_loading_spinner(false).paint_at(ui, rect);
+            egui::Image::from_uri(file_uri(path)).texture_options(SMOOTH).corner_radius(radius).tint(tint).show_loading_spinner(false).paint_at(ui, rect);
         }
         None if waiting => placeholder(ui, rect, name, radius),
         None => {

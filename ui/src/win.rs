@@ -7,17 +7,19 @@ use std::os::windows::io::AsRawHandle;
 use std::process::Child;
 use std::ptr::null;
 
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_OBJECT_0};
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
 use windows_sys::Win32::System::Diagnostics::Debug::{FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS, FormatMessageW};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject, TerminateJobObject,
 };
-use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows_sys::Win32::System::Threading::{
+    CreateMutexW, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, WaitForSingleObject,
+};
 use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
+    EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
 };
 use windows_sys::core::BOOL;
 
@@ -163,24 +165,46 @@ fn other_window() -> HWND {
     search.found
 }
 
-/// True when this is the only running WaveForm. A second start brings the first window forward
-/// and returns false. The mutex is kept for the life of the process.
+/// True when this is the only running WaveForm. A second start brings the first window forward and returns false.
+/// The mutex is owned for the life of the process: a copy started while this one closes (its window already hidden,
+/// saving) finds no window, waits for it to end, then runs, instead of quitting with nothing left running.
 pub fn single_instance() -> bool {
     let name = to_wide("Local\\WaveForm.SingleInstance");
-    let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+    let handle = unsafe { CreateMutexW(null(), 1, name.as_ptr()) };
     if handle.is_null() || last_error() != ERROR_ALREADY_EXISTS {
-        return true;
+        return true; // created, and owned
     }
-    let window = other_window();
-    if !window.is_null() {
-        unsafe {
-            if IsIconic(window) != 0 {
-                ShowWindow(window, SW_RESTORE);
+    for _ in 0..30 {
+        let window = other_window();
+        if !window.is_null() {
+            unsafe {
+                if IsIconic(window) != 0 {
+                    ShowWindow(window, SW_RESTORE);
+                }
+                SetForegroundWindow(window);
             }
-            SetForegroundWindow(window);
+            return false;
+        }
+        // No window yet (still starting) or any more (closing): wait a little for it to end.
+        match unsafe { WaitForSingleObject(handle, 500) } {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => return true,
+            _ => {}
         }
     }
     false
+}
+
+/// Hides this process's windows at once (closing: what remains is saving and stopping, out of sight).
+pub fn hide_own_windows() {
+    unsafe extern "system" fn visit(window: HWND, own: LPARAM) -> BOOL {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        if pid as LPARAM == own && unsafe { IsWindowVisible(window) } != 0 {
+            unsafe { ShowWindow(window, SW_HIDE) };
+        }
+        1
+    }
+    unsafe { EnumWindows(Some(visit), std::process::id() as LPARAM) };
 }
 
 /// Plays a WAV file without waiting; a new sound stops the last one.

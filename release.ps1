@@ -1,14 +1,15 @@
-# Publishes a release: builds and checks it here, commits, tags v<version> and pushes. GitHub Actions then builds the
+# Publishes a release: checks and builds it here, commits, tags v<version> and pushes. GitHub Actions then builds the
 # installer again from the tag and publishes it with the signed update manifest (.github\workflows\release.yml).
 #
-#   .\release.ps1                     next build number (x.y.z.W+1)
-#   .\release.ps1 -Version 0.2.0.0    that version
-#   .\release.ps1 -AllowNew           also when files git does not know yet go in (a new scene): it lists them
+#   .\release.ps1                                   next build number (x.y.z.W+1)
+#   .\release.ps1 -Version 0.2.0.0                  that version
+#   .\release.ps1 -AllowNew shaders\scenes\x.glsl   files git does not know yet that go in on purpose (a new scene);
+#                                                   any other new file stops the release
 param(
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
     [string]$Version,
     [string]$Message,
-    [switch]$AllowNew
+    [string[]]$AllowNew = @()
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,30 +24,52 @@ try {
     $branch = (git branch --show-current).Trim()
     if (!$branch) { throw "Not on a branch." }
     if (!(git remote get-url origin 2>$null)) { throw "No git remote named origin." }
-    # The repository is public, and a commit carries its author's email: only GitHub's private address goes out.
-    if ((git config user.email) -notmatch '@users\.noreply\.github\.com$') {
+    # The repository is public, and a commit carries its author's name and email: only GitHub's private address and
+    # the GitHub login go out. The login is in the noreply address: <id>+<login>@users.noreply.github.com.
+    $email = git config user.email
+    if ($email -notmatch '^\d+\+(?<login>[^@]+)@users\.noreply\.github\.com$') {
         throw "git user.email is not a users.noreply.github.com address. Set it for this repository: git config user.email <id>+<login>@users.noreply.github.com"
     }
-    # A file nobody meant to publish (a test picture, a clip, a note) must not go out with a release unseen.
-    $new = @(git ls-files --others --exclude-standard)
-    if ($new) {
-        Write-Host "New files going into the public repository:`n  $($new -join "`n  ")" -ForegroundColor Yellow
-        if (!$AllowNew) { throw "New files would be published. Add them to .gitignore, delete them, or run again with -AllowNew." }
-    }
+    $login = $matches.login
+    if ((git config user.name) -ne $login) { throw "git user.name is not the GitHub login. Set it for this repository: git config user.name $login" }
 
-    if ($Version) { & .\build.ps1 -Version $Version } else { & .\build.ps1 }
-    $Version = (Get-Content ui\VERSION -Raw).Trim()
+    # A file nobody meant to publish (a test picture, a clip, a copy of a settings file) must not go out unseen.
+    $allowed = @($AllowNew | ForEach-Object { ($_ -replace '\\', '/') -replace '^\./', '' })
+    $new = @(git ls-files --others --exclude-standard)
+    if ($new) { Write-Host "New files:`n  $($new -join "`n  ")" -ForegroundColor Yellow }
+    $unasked = @($new | Where-Object { $_ -notin $allowed })
+    if ($unasked) { throw "New files would be published: $($unasked -join ', '). Add them to .gitignore, delete them, or name them with -AllowNew." }
+
+    # The version and its tag first: a wrong -Version stops here, before a build rewrites ui\VERSION.
+    if (!$Version) {
+        $current = (Get-Content ui\VERSION -Raw).Trim()
+        if ($current -notmatch '^(\d+)\.(\d+)\.(\d+)\.(\d+)$') { throw "ui\VERSION must be x.y.z.w" }
+        $Version = "$($matches[1]).$($matches[2]).$($matches[3]).$([int]$matches[4] + 1)"
+    }
     $tag = "v$Version"
     if (git tag --list $tag) { throw "Tag $tag exists already." }
     if (git ls-remote --tags origin "refs/tags/$tag") { throw "Remote tag $tag exists already." }
 
+    # What CI cannot check: every scene and post shader compiles and draws on this machine's GPU.
+    $python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+    if (Test-Path $python) {
+        $env:PYTHONPATH = $PSScriptRoot
+        & $python tests\acceptance.py
+        if ($LASTEXITCODE -ne 0) { throw "tests\acceptance.py failed: nothing was released." }
+    }
+    else {
+        Write-Warning "No .venv: the shaders were not compiled here (tests\acceptance.py)."
+    }
+
+    & .\build.ps1 -Version $Version
     RunGit add -A
     git diff --cached --quiet
     if ($LASTEXITCODE -eq 1) { RunGit commit -m ($Message ? $Message : "Release $tag") }
-    # Every commit about to go out, not only this one: one made with another git setup may carry a private email.
-    $emails = @(git log "origin/$branch..HEAD" --format="%ae%n%ce" | Sort-Object -Unique)
-    $private = @($emails | Where-Object { $_ -and $_ -notmatch '@users\.noreply\.github\.com$' })
-    if ($private) { throw "$($private.Count) address(es) that are not GitHub noreply ones are in the commits to push. Fix their author first (git commit --amend --reset-author for the last)." }
+    # Every commit about to go out, not only this one: one made with another git setup may carry a private address.
+    $people = @(git log "origin/$branch..HEAD" --format="%ae%n%ce%n%an%n%cn")
+    if ($LASTEXITCODE -ne 0) { throw "Could not list the commits to push (is origin/$branch there? git fetch)." }
+    $private = @($people | Sort-Object -Unique | Where-Object { $_ -and $_ -ne $email -and $_ -ne $login })
+    if ($private) { throw "$($private.Count) name(s) or address(es) other than $login and its noreply address are in the commits to push. Fix their author first (git commit --amend --reset-author for the last)." }
     RunGit push -u origin $branch
     RunGit tag $tag
     RunGit push origin $tag

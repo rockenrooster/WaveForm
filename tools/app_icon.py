@@ -95,7 +95,9 @@ if __name__ == "__main__":
     imgs = {s: icon(s) for s in SIZES}
     imgs[256].save(assets / "icon.png")
     imgs[256].save(assets / "WaveForm.ico", sizes=[(s, s) for s in SIZES], append_images=[imgs[s] for s in SIZES if s != 256])
-    print(f"{assets / 'icon.png'}, {assets / 'WaveForm.ico'}")
+    # The window's own icon (title bar, taskbar), from the 32-48 px drawing: raw RGBA, read without decoding.
+    (assets / "icon_48.rgba").write_bytes(icon(48).convert("RGBA").tobytes())
+    print(f"{assets / 'icon.png'}, {assets / 'WaveForm.ico'}, {assets / 'icon_48.rgba'}")
     if len(sys.argv) > 1:                                     # a preview: every size on dark and on light, and 4x
         out = Path(sys.argv[1])
         out.mkdir(parents=True, exist_ok=True)

@@ -6,10 +6,11 @@ use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontF
 pub const BG: Color32 = Color32::from_rgb(0x07, 0x0B, 0x14);
 pub const PANEL: Color32 = Color32::from_rgb(0x0E, 0x14, 0x22);
 pub const RAISED: Color32 = Color32::from_rgb(0x15, 0x1D, 0x30);
-pub const HOVER: Color32 = Color32::from_rgb(0x1D, 0x28, 0x42);
-pub const PRESSED: Color32 = Color32::from_rgb(0x27, 0x34, 0x55);
+// Hover and pressed are meant to be seen at a glance (the owner's rule: clear, high-contrast states).
+pub const HOVER: Color32 = Color32::from_rgb(0x26, 0x34, 0x58);
+pub const PRESSED: Color32 = Color32::from_rgb(0x33, 0x44, 0x70);
 pub const HAIRLINE: Color32 = Color32::from_rgb(0x22, 0x2C, 0x44);
-pub const HAIRLINE_HOVER: Color32 = Color32::from_rgb(0x3A, 0x48, 0x6C);
+pub const HAIRLINE_HOVER: Color32 = Color32::from_rgb(0x62, 0x73, 0x9E);
 pub const TEXT: Color32 = Color32::from_rgb(0xE8, 0xEC, 0xF6);
 pub const QUIET: Color32 = Color32::from_rgb(0x8B, 0x95, 0xAD);
 pub const VIOLET: Color32 = Color32::from_rgb(0xD1, 0x6B, 0xF1);

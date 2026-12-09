@@ -200,8 +200,9 @@ the shader file's time, so editing a scene redraws its picture.
    on every push, and `tests\acceptance.py` compiles and draws every scene.
 3. Run `.\build.ps1 -ExeOnly` and look at it in `WaveForm.exe` (Look, Pick). The owner judges it there,
    or in a whole video they ask for.
-4. When the owner asks for a release, `.\release.ps1 -AllowNew` ships it (`-AllowNew`: the new scene file is
-   published; the script lists every new file first). Installed copies get it from
+4. When the owner asks for a release, `.\release.ps1 -AllowNew shaders\scenes\<id>.glsl` ships it (`-AllowNew`
+   names the new files that may be published; any other new file stops the release). It compiles every scene on
+   this machine first (`tests\acceptance.py`). Installed copies get it from
    Settings → Updates, and the installer replaces `shaders\` whole, so a removed or renamed scene
    disappears too. Videos already made keep their look: a song's `*.look.json` names its scene, so
    never rename or delete a scene that a sidecar uses. Retire it as `legacy` instead.

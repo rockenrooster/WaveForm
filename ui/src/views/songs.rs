@@ -68,6 +68,8 @@ impl App {
                 painter.rect_filled(rect, R_CONTROL, fill);
                 if response.has_focus() {
                     painter.rect_stroke(rect, R_CONTROL, Stroke::new(1.5, VIOLET), StrokeKind::Inside);
+                } else if response.hovered() {
+                    painter.rect_stroke(rect, R_CONTROL, Stroke::new(1.0, theme::HAIRLINE_HOVER), StrokeKind::Inside);
                 }
                 // The tick box.
                 let tick = Rect::from_center_size(Pos2::new(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0));

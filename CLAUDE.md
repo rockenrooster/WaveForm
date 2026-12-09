@@ -17,8 +17,8 @@ every picture; `docs/UI_PLAN.md` is the plan for the desktop app.
 - **Commit, push and release only when the owner asks.** On 2026-12-08 they asked for this folder to be a public
   repository (`github.com/rockenrooster/WaveForm`) with releases and built-in updates. It is public: never commit
   their name, email, songs, covers, renders, `user.json`, `looks.json` or anything in `keys\`.
-- **Releases**: `.\release.ps1` (next build number) or `.\release.ps1 -Version 0.2.0.0` commits, tags `v<version>` and
-  pushes; GitHub Actions builds the installer with the bundled Python and ffmpeg and publishes it with a signed update
+- **Releases**: `.\release.ps1` (next build number) or `.\release.ps1 -Version 0.2.0.0` runs `tests\acceptance.py`,
+  builds, commits, tags `v<version>` and pushes (a new file must be named: `-AllowNew <path>`); GitHub Actions builds the installer with the bundled Python and ffmpeg and publishes it with a signed update
   manifest. The update signing key is `keys\update-signing-private.pem` (git-ignored) and the repository secret
   `WAVEFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`; never replace it (installed copies trust only its public half).
 - **Never delete videos, sidecars (`*.look.json`) or `looks.json`.** They hold each song's look.

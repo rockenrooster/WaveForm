@@ -100,7 +100,8 @@ struct Saved {
     mode: LookMode,
     picked: String,
     moment: Moment,
-    redo: Redo,
+    // Not what to do with songs already made: every start is "Skip them", so a "Make again" chosen once does not
+    // replace finished videos in a later session unasked.
 }
 
 pub struct App {
@@ -153,6 +154,13 @@ pub struct App {
     announced: u64,
     /// The first click on Stop, which asks; a second one within moments of it is a double-click, not a yes.
     pub stop_asked_at: Option<Instant>,
+    /// Settings saves sent so far; an `info` carries the count from when it was asked for, and its settings are
+    /// shown only if no save was sent after (an older read of user.json must not undo a newer change).
+    saves_sent: u64,
+    /// Pictures looked for on disk and not there, while none may be asked for (a render): not looked for again.
+    pub absent: HashSet<PathBuf>,
+    was_focused: bool,
+    last_focus_refresh: Option<Instant>,
 }
 
 impl App {
@@ -190,7 +198,7 @@ impl App {
             mode: saved.mode,
             picked: saved.picked,
             moment: saved.moment,
-            redo: saved.redo,
+            redo: Redo::Skip,
             run: None,
             stop_asked: false,
             close_asked: false,
@@ -218,6 +226,10 @@ impl App {
             shown_title: PRODUCT_NAME.to_string(),
             announced: 0,
             stop_asked_at: None,
+            saves_sent: 0,
+            absent: HashSet::new(),
+            was_focused: true,
+            last_focus_refresh: None,
         };
         app.connect(&cc.egui_ctx);
         std::thread::spawn(cache::prune);
@@ -232,9 +244,14 @@ impl App {
         self.engine = Location::find(self.engine_folder.as_deref()).map(|location| Engine::new(location, self.tx.clone(), ctx.clone()));
         self.info_error = None;
         self.covers_for.clear();
+        // The old engine's picture queue is gone: nothing it was asked for will come.
+        self.pending.clear();
+        self.failed.clear();
+        self.absent.clear();
+        self.lane_song = None;
         if let Some(engine) = &self.engine {
             self.loading = true;
-            engine.info();
+            engine.info(self.saves_sent);
             // Only an installed copy updates itself; a development folder is updated with git.
             if engine.location.is_bundled() && std::env::var_os("WAVEFORM_DEV").is_none() && self.updater.last_result().is_none() {
                 let updater = self.updater.clone();
@@ -249,7 +266,7 @@ impl App {
     pub fn refresh(&mut self) {
         if let Some(engine) = &self.engine {
             self.loading = true;
-            engine.info();
+            engine.info(self.saves_sent);
         }
     }
 
@@ -269,6 +286,7 @@ impl App {
             && let Some(engine) = &self.engine
         {
             self.settings_in_flight += 1;
+            self.saves_sent += 1;
             engine.save_settings(self.settings.clone());
         }
     }
@@ -293,11 +311,12 @@ impl App {
 
     fn handle(&mut self, ctx: &egui::Context, msg: Msg) {
         match msg {
-            Msg::Info(Ok(info)) => {
+            Msg::Info { saves, result: Ok(info) } => {
                 self.loading = false;
                 self.info_error = None;
                 let info = *info;
                 cache::forget_times(); // a song or shader may have changed since
+                self.absent.clear();
                 let titles: Vec<String> = info.songs.iter().map(|s| s.title.clone()).collect();
                 if titles != self.covers_for
                     && let Some(engine) = &self.engine
@@ -321,8 +340,9 @@ impl App {
                 } else {
                     self.selected.retain(|t| info.songs.iter().any(|s| &s.title == t));
                 }
-                if self.settings_dirty.is_none() && self.settings_in_flight == 0 {
-                    self.settings = info.settings.clone(); // not while a save is out: this info may predate it
+                // Not while a save is out, and not from a read of user.json older than the last save sent.
+                if self.settings_settled() && saves == self.saves_sent {
+                    self.settings = info.settings.clone();
                 }
                 for song in &info.songs {
                     let path = cache::cover_path(&song.title);
@@ -332,7 +352,7 @@ impl App {
                 }
                 self.info = Some(info);
             }
-            Msg::Info(Err(message)) => {
+            Msg::Info { result: Err(message), .. } => {
                 self.loading = false;
                 self.info_error = Some(message);
             }
@@ -402,11 +422,23 @@ impl App {
                     run.ended = true;
                 }
                 self.stop_asked = false;
+                // Pictures cut short when the render began came back as failed: they are asked for again now.
+                self.failed.clear();
+                self.pending.clear();
+                self.absent.clear();
                 self.refresh();
             }
             Msg::Timeline { song, result } => self.timeline_arrived(song, result),
             Msg::Drops { song, result } => self.drops_saved(song, result),
             Msg::Audio { out, result } => self.audio_arrived(out, result),
+            Msg::CoversDone => {
+                // A song the engine gave no answer for (it stopped part way) has no cover: no endless shimmer.
+                if let Some(info) = &self.info {
+                    for song in info.songs.iter().filter(|s| !self.covers.contains_key(&s.title)) {
+                        self.no_cover.insert(song.title.clone());
+                    }
+                }
+            }
         }
     }
 
@@ -499,12 +531,57 @@ impl App {
         }
     }
 
-    fn close_guard(&mut self, ctx: &egui::Context) {
+    /// A close while a render runs is cancelled and asked about, also from the taskbar while the window is minimized
+    /// (then only logic() runs, so this is called from there): the window comes back to show the question.
+    fn close_request(&mut self, ctx: &egui::Context) {
         let screenshot_run = std::env::var_os("WAVEFORM_SCREENSHOT").is_some();
         if ctx.input(|i| i.viewport().close_requested()) && self.rendering() && !self.closing && !screenshot_run {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if ctx.input(|i| i.viewport().minimized == Some(true)) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             self.close_asked = true;
         }
+    }
+
+    /// The first frame: 1180 x 760 points does not fit a 1080p screen at 150 % or a 768-pixel-high one, so the
+    /// smallest size is fitted to the screen, and a window larger than the screen is made to fit. A maximized
+    /// window is left as it is (setting a size would un-maximize it).
+    fn fit_window(&mut self, ctx: &egui::Context) {
+        if self.min_size_fitted {
+            return;
+        }
+        let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) else { return };
+        self.min_size_fitted = true;
+        let room = (monitor - egui::vec2(40.0, 100.0)).max(egui::vec2(640.0, 480.0));
+        let fit = egui::vec2(1180.0, 760.0).min(room);
+        if fit != egui::vec2(1180.0, 760.0) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(fit));
+        }
+        let maximized = ctx.input(|i| i.viewport().maximized == Some(true));
+        if let Some(inner) = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size())
+            && !maximized
+            && (inner.x > monitor.x || inner.y > monitor.y)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(inner.min(room)));
+        }
+    }
+
+    /// The songs folder is read again when the window comes back into focus (at most every 10 s, not while one is
+    /// being read): a song added or replaced there, or a video made elsewhere, shows without a restart.
+    fn refresh_on_focus(&mut self, ctx: &egui::Context) {
+        let focused = ctx.input(|i| i.viewport().focused == Some(true));
+        if focused && !self.was_focused && !self.loading && self.last_focus_refresh.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
+            self.last_focus_refresh = Some(Instant::now());
+            if self.info.is_some() {
+                self.refresh();
+            }
+        }
+        self.was_focused = focused;
+    }
+
+    fn close_guard(&mut self, ctx: &egui::Context) {
         if !self.close_asked {
             return;
         }
@@ -536,7 +613,7 @@ impl App {
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("header").exact_size(56.0).frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(16, 0))).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.add(egui::Image::new(egui::include_image!("../assets/icon.png")).fit_to_exact_size(egui::Vec2::splat(28.0)).corner_radius(6));
+                ui.add(egui::Image::new(egui::include_image!("../assets/icon.png")).texture_options(views::SMOOTH).fit_to_exact_size(egui::Vec2::splat(28.0)));
                 ui.label(egui::RichText::new(PRODUCT_NAME).font(theme::semibold(theme::HEADING)).color(theme::TEXT));
                 let ready = self.engine.is_some() && self.info.as_ref().is_some_and(|i| i.problems.is_empty()) && self.info_error.is_none();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -603,38 +680,29 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
+    /// Everything that is not drawing. eframe calls this before each ui(), and also while the window is minimized,
+    /// when ui() is not called at all: a render's messages, saves and a close from the taskbar are handled then too.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         while let Ok(msg) = self.rx.try_recv() {
-            self.handle(&ctx, msg);
+            self.handle(ctx, msg);
         }
-        self.keys(&ctx);
-        self.save_settings_when_settled(&ctx);
-        self.save_drops_when_settled(&ctx);
-        self.close_guard(&ctx);
-        self.take_screenshot(&ctx);
-        self.finish_update(&ctx);
-        if !self.min_size_fitted
-            && let Some(monitor) = ctx.input(|i| i.viewport().monitor_size)
-        {
-            // 1180 x 760 points does not fit a 1080p screen at 150 % or a 768-pixel-high one: fit the smallest size,
-            // and the window itself, to the screen above the taskbar.
-            self.min_size_fitted = true;
-            let room = (monitor - egui::vec2(40.0, 100.0)).max(egui::vec2(640.0, 480.0));
-            let fit = egui::vec2(1180.0, 760.0).min(room);
-            if fit != egui::vec2(1180.0, 760.0) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(fit));
-            }
-            if let Some(inner) = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size())
-                && (inner.x > room.x || inner.y > room.y)
-            {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(inner.min(room)));
-            }
-        }
+        self.save_settings_when_settled(ctx);
+        self.save_drops_when_settled(ctx);
+        self.close_request(ctx);
+        self.finish_update(ctx);
+        self.fit_window(ctx);
+        self.refresh_on_focus(ctx);
         if self.rendering() {
             ctx.request_repaint_after(Duration::from_millis(100)); // the bar eases between events
         }
-        self.window_title(&ctx);
+        self.window_title(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.keys(&ctx);
+        self.close_guard(&ctx);
+        self.take_screenshot(&ctx);
 
         egui::CentralPanel::no_frame().frame(egui::Frame::new().fill(theme::BG)).show(ui, |ui| {
             self.header(ui);
@@ -643,7 +711,7 @@ impl eframe::App for App {
             // While a render runs its panel and Stop stay, whatever a refresh says; the status line tells.
             let render_on = self.rendering() && self.info.is_some();
             if !ready && !render_on {
-                self.problems(ui);
+                self.problems(ui, frame);
                 return;
             }
             let covered = self.settings_open || self.drops.open; // the sheet's columns take no focus under it
@@ -682,17 +750,20 @@ impl eframe::App for App {
                     self.looks(ui);
                 });
             });
-            self.settings_sheet(ui, sheet_rect);
+            self.settings_sheet(ui, sheet_rect, frame);
             self.drops_sheet(ui, sheet_rect);
         });
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        let saved = Saved { engine_folder: self.engine_folder.clone(), mode: self.mode, picked: self.picked.clone(), moment: self.moment, redo: self.redo };
+        let saved = Saved { engine_folder: self.engine_folder.clone(), mode: self.mode, picked: self.picked.clone(), moment: self.moment };
         eframe::set_value(storage, eframe::APP_KEY, &saved);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // Out of sight at once: the saves below may take seconds, and a WaveForm started meanwhile must not find this
+        // window, bring it forward and quit (it waits for this one to end instead: win::single_instance).
+        win::hide_own_windows();
         self.flush_saves(); // a name typed or a drop moved just before closing is kept
         if let Some(engine) = &self.engine {
             engine.shut_down();
@@ -725,7 +796,8 @@ fn main() -> eframe::Result {
     if !win::single_instance() {
         return Ok(());
     }
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();
+    // The 48 px drawing (tools\app_icon.py): Windows scales it for the title bar and taskbar far better than the 256.
+    let icon = egui::IconData { rgba: include_bytes!("../assets/icon_48.rgba").to_vec(), width: 48, height: 48 };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(PRODUCT_NAME)

@@ -395,7 +395,10 @@ def run(job: Job, cfg: dict, out_dir: Path, done: set, confirm: bool = False, em
                       "seconds": f.duration, "look": {"main": look.main, "drop": look.drop, "circle": look.circle,
                                                       "palette": look.palette, "seed": look.seed, "mood": look.mood}})
                 stats = render_song(song, out, cfg, f, look, progress=_events(tell, k) if emit else _progress())
-                remember(look, song.stem)
+                try:
+                    remember(look, song.stem)
+                except (OSError, ValueError) as e:                   # the video is made: say so, and warn about the record
+                    print(f"warning: the look of {song.stem} was not kept in looks.json: {e}", file=sys.stderr)
                 tell({"event": "done", "index": k, "title": song.stem, "path": str(out), "seconds": round(stats["seconds"], 1),
                       "mb": round(out.stat().st_size / 2**20, 1), "flash": round(float(stats["flash"]), 2),
                       "flash_over_s": round(float(stats["flash_over_s"]), 1)})

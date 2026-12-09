@@ -51,7 +51,8 @@ impl App {
         get(&self.settings, path).and_then(Value::as_str).unwrap_or(default).to_string()
     }
 
-    pub fn settings_sheet(&mut self, ui: &mut egui::Ui, area: Rect) {
+    /// `window`: the app's window, the folder dialogs' parent (so they stay in front of it).
+    pub fn settings_sheet(&mut self, ui: &mut egui::Ui, area: Rect, window: &eframe::Frame) {
         let t = ui.ctx().animate_bool_with_time(egui::Id::unique("settings-sheet"), self.settings_open, 0.18);
         if t <= 0.0 {
             return;
@@ -86,7 +87,7 @@ impl App {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.columns(2, |cols| {
                         self.settings_left(&mut cols[0]);
-                        self.settings_right(&mut cols[1]);
+                        self.settings_right(&mut cols[1], window);
                     });
                 });
             });
@@ -200,7 +201,7 @@ impl App {
         });
     }
 
-    fn settings_right(&mut self, ui: &mut egui::Ui) {
+    fn settings_right(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
         Self::group(ui, "Quality");
         let current = self.get_str(&["video", "quality"], "high");
         let qualities: Vec<(String, crate::model::Quality)> = self.info.as_ref().map_or(Vec::new(), |i| {
@@ -244,7 +245,7 @@ impl App {
             views::quiet(ui, &shown).on_hover_text(&shown);
             ui.horizontal(|ui| {
                 if views::button(ui, "Browse…").clicked()
-                    && let Some(folder) = rfd::FileDialog::new().set_directory(&shown).pick_folder()
+                    && let Some(folder) = rfd::FileDialog::new().set_parent(window).set_directory(&shown).pick_folder()
                 {
                     self.set_setting(&[key], json!(folder.display().to_string()));
                 }
@@ -324,7 +325,7 @@ impl App {
         });
     }
 
-    fn install_update(&mut self, ctx: &egui::Context) {
+    pub fn install_update(&mut self, ctx: &egui::Context) {
         self.installing = true;
         self.update_error = None;
         let service: Arc<crate::update::UpdateService> = self.updater.clone();

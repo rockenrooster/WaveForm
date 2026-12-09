@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import moderngl
@@ -70,9 +71,24 @@ def scene_meta(scene_id: str) -> dict:
         raise ValueError(f"{scene_id}: its meta comment is not valid JSON ({e})") from None
 
 
+_SKIPPED: set = set()
+
+
 def manifest() -> dict:
-    """{id: meta} for every pickable scene: shaders/scenes/*.glsl minus files starting with "_"."""
-    return {p.stem: scene_meta(p.stem) for p in sorted((SH / "scenes").glob("*.glsl")) if not p.stem.startswith("_")}
+    """{id: meta} for every pickable scene: shaders/scenes/*.glsl minus files starting with "_". A scene whose meta is
+    broken is left out (and named once on stderr, which the app keeps in engine.log): one unfinished scene must not
+    stop every song from being listed. check_scenes() names it as an error, and CI and a release refuse it."""
+    out, pals = {}, palettes()
+    for p in sorted((SH / "scenes").glob("*.glsl")):
+        if p.stem.startswith("_"):
+            continue
+        meta, problems = _checked(p.stem, pals)
+        if not problems:
+            out[p.stem] = meta
+        elif p.stem not in _SKIPPED:
+            _SKIPPED.add(p.stem)
+            print(f"scene left out: {'; '.join(problems)}", file=sys.stderr)
+    return out
 
 
 # What a scene's "roles" may hold (docs/SCENES.md section 1). "pick": a new world that is only used when it is picked
@@ -80,37 +96,43 @@ def manifest() -> dict:
 ROLES = {"main", "drop", "pick", "optin", "legacy", "circle"}
 
 
+def _checked(stem: str, pals: dict) -> tuple[dict, list[str]]:
+    """A scene's meta and what is wrong with it (nothing: []). The one test for both the scenes the engine lists
+    (manifest) and the check before a release (check_scenes): what CI would refuse never reaches the app either."""
+    if stem != stem.lower():                                   # a look is asked for in lower case (looks.resolve)
+        return {}, [f"{stem}: a scene's file name must be lower case"]
+    try:
+        meta = scene_meta(stem)
+        missing = [k for k in ("title", "family", "roles", "energy", "demo_palette") if k not in meta]
+        if missing:
+            return meta, [f"{stem}: meta lacks {', '.join(missing)}"]
+        # The app reads title and family as text and energy as a number: another type empties its whole list.
+        wrong = [k for k in ("title", "family", "demo_palette") if not isinstance(meta[k], str) or not meta[k]]
+        if not isinstance(meta["energy"], (int, float)) or isinstance(meta["energy"], bool):
+            wrong.append("energy")
+        if wrong:
+            return meta, [f"{stem}: meta {', '.join(wrong)} must be text (energy: a number 1 to 3)"]
+        bad = []
+        if not isinstance(meta["roles"], list) or not meta["roles"] or not set(meta["roles"]) <= ROLES:
+            bad.append(f"{stem}: roles {meta['roles']} must be some of {', '.join(sorted(ROLES))}")
+        if meta["demo_palette"] not in pals:
+            bad.append(f"{stem}: demo_palette {meta['demo_palette']!r} is not in palettes.json")
+        mood = meta.get("mood", (0.5, 0.5))
+        if len(mood) != 2 or not all(0.0 <= float(v) <= 1.0 for v in mood):
+            bad.append(f"{stem}: mood must be [energy, brightness], each 0..1, not {mood}")
+        disc_spec(meta)
+        return meta, bad
+    except (ValueError, TypeError) as e:
+        return {}, [str(e) if str(e).startswith(stem) else f"{stem}: {e}"]
+
+
 def check_scenes() -> list[str]:
     """Everything wrong with the scenes' meta, one sentence each; [] when all are fine. Needs no GPU, so CI runs it on
-    every push: a scene with broken meta would stop the app from listing any look. (tests/acceptance.py also compiles
-    and draws every scene.)"""
+    every push and a release runs it before building. (tests/acceptance.py also compiles and draws every scene.)"""
     bad, pals = [], palettes()
     for p in sorted((SH / "scenes").glob("*.glsl")):
-        if p.stem.startswith("_"):
-            continue
-        try:
-            meta = scene_meta(p.stem)
-            missing = [k for k in ("title", "family", "roles", "energy", "demo_palette") if k not in meta]
-            if missing:
-                bad.append(f"{p.stem}: meta lacks {', '.join(missing)}")
-                continue
-            # The app reads title and family as text and energy as a number: another type empties its whole list.
-            wrong = [k for k in ("title", "family", "demo_palette") if not isinstance(meta[k], str) or not meta[k]]
-            if not isinstance(meta["energy"], (int, float)) or isinstance(meta["energy"], bool):
-                wrong.append("energy")
-            if wrong:
-                bad.append(f"{p.stem}: meta {', '.join(wrong)} must be text (energy: a number 1 to 3)")
-                continue
-            if not isinstance(meta["roles"], list) or not meta["roles"] or not set(meta["roles"]) <= ROLES:
-                bad.append(f"{p.stem}: roles {meta['roles']} must be some of {', '.join(sorted(ROLES))}")
-            if meta["demo_palette"] not in pals:
-                bad.append(f"{p.stem}: demo_palette {meta['demo_palette']!r} is not in palettes.json")
-            mood = meta.get("mood", (0.5, 0.5))
-            if len(mood) != 2 or not all(0.0 <= float(v) <= 1.0 for v in mood):
-                bad.append(f"{p.stem}: mood must be [energy, brightness], each 0..1, not {mood}")
-            disc_spec(meta)
-        except (ValueError, TypeError) as e:
-            bad.append(str(e) if str(e).startswith(p.stem) else f"{p.stem}: {e}")
+        if not p.stem.startswith("_"):
+            bad += _checked(p.stem, pals)[1]
     return bad
 
 

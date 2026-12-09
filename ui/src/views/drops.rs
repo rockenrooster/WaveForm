@@ -74,6 +74,12 @@ pub struct Editor {
     history: Vec<Vec<Mark>>,
     saved: Vec<Mark>,
     undoing: bool,
+    /// The list "Forget my list" let go, put on the history once the engine has answered.
+    forgotten: Option<Vec<Mark>>,
+    /// "Forget my list" was clicked once: the second click forgets.
+    forget_asked: bool,
+    /// A list was open when this frame began: the click that closes it is not a click on the timeline.
+    popup_was_open: bool,
 }
 
 impl Editor {
@@ -85,6 +91,7 @@ impl Editor {
         self.marks = pinned.unwrap_or_else(|| timeline.found.iter().map(|f| Mark { t: f.t, main: f.main }).collect());
         self.saved = self.marks.clone();
         self.history.clear();
+        self.forget_asked = false;
         self.selected = None;
         self.view = Some((0.0, timeline.seconds.max(1.0)));
         self.timeline = Some(timeline);
@@ -162,6 +169,9 @@ impl App {
     }
 
     pub fn drops_saved(&mut self, song: String, result: Result<Value, String>) {
+        if result.is_ok() {
+            self.refresh(); // the song's list is part of its pictures' key: the "drop" moment follows it
+        }
         if self.drops.song.as_deref() != Some(song.as_str()) {
             if let Err(message) = result {
                 self.drops.error = Some(format!("{song}: not saved. {message}")); // the song just left
@@ -171,16 +181,18 @@ impl App {
         match result {
             Ok(answer) => {
                 self.drops.error = None;
-                self.refresh(); // the song's list is part of its pictures' key: the "drop" moment follows it
                 if let Some(tl) = self.drops.timeline.as_mut() {
                     tl.pinned = answer.get("pinned").and_then(Value::as_array).cloned();
                     tl.source = answer.get("source").and_then(Value::as_str).map(str::to_string);
-                    // "Back to the list in config.toml": show what is in force now.
+                    // "Forget my list": show what is in force now, and keep the forgotten list one Ctrl+Z away.
                     if tl.source.as_deref() != Some("app") && self.drops.dirty.is_none() {
                         let tl = tl.clone();
                         let view = self.drops.view;
                         self.drops.set_timeline(tl);
                         self.drops.view = view;
+                        if let Some(list) = self.drops.forgotten.take() {
+                            self.drops.history.push(list);
+                        }
                     }
                 }
             }
@@ -282,6 +294,7 @@ impl App {
     }
 
     fn drops_body(&mut self, ui: &mut egui::Ui) {
+        self.drops.popup_was_open = egui::Popup::is_any_open(ui.ctx());
         let titles: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.songs.iter().map(|s| s.title.clone()).collect());
         ui.horizontal(|ui| {
             ui.label(RichText::new("Drops").font(theme::semibold(theme::HEADING)).color(TEXT));
@@ -340,25 +353,36 @@ impl App {
 
         if self.drops.timeline.is_none() {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 220.0), Sense::hover());
-            let text = if self.drops.loading { "Listening to the song" } else { "No song" };
-            views::placeholder(ui, rect, text, theme::R_PANEL);
+            let text = if self.drops.loading { "Listening to the song" } else { "Could not read the song" };
+            // Only shimmer while an answer is coming.
+            views::picture(ui, rect, None, text, theme::R_PANEL, 0.0, self.drops.loading);
+            if !self.drops.loading
+                && let Some(song) = self.drops.song.clone()
+                && views::button(ui, "Try again").clicked()
+            {
+                self.drops.song = None;
+                self.load_timeline(&song);
+            }
             return;
         }
         self.timeline_canvas(ui);
         ui.add_space(8.0);
-        self.drop_controls(ui);
-        ui.add_space(10.0);
-        views::quiet(
-            ui,
-            "Click the timeline to add a main drop; drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Space: listen round the selected drop. Delete: remove it.",
-        );
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            legend(ui, VIOLET, "Main drop: the ring and the flash");
-            ui.add_space(16.0);
-            legend(ui, CYAN, "Soft drop: the flash only");
-            ui.add_space(16.0);
-            legend(ui, QUIET, "Found by the finder");
+        // Below the timeline it scrolls: on a short window (or at 125 % and up) nothing runs off the sheet.
+        egui::ScrollArea::vertical().id_salt("drops-below").auto_shrink([false, true]).show(ui, |ui| {
+            self.drop_controls(ui);
+            ui.add_space(10.0);
+            views::quiet(
+                ui,
+                "Click the timeline to add a main drop; drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Space: listen round the selected drop. Delete: remove it. Ctrl+Z: undo.",
+            );
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                legend(ui, VIOLET, "Main drop: the ring and the flash");
+                ui.add_space(16.0);
+                legend(ui, CYAN, "Soft drop: the flash only");
+                ui.add_space(16.0);
+                legend(ui, QUIET, "Found by the finder");
+            });
         });
     }
 
@@ -407,6 +431,7 @@ impl App {
                             .speed(0.01)
                             .fixed_decimals(2)
                             .suffix(" s")
+                            .update_while_editing(false) // typing 125.5 does not move the drop to 1, 12 and 125 first
                             .range(0.05..=self.drops.timeline.as_ref().map_or(1.0, |tl| (tl.seconds - 0.05).max(0.05))),
                     );
                     if response.on_hover_text("Exact time (drag or type; ← → nudge by 0.01 s, Shift by 0.1 s)").changed() {
@@ -417,16 +442,27 @@ impl App {
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let config = self.drops.timeline.as_ref().is_some_and(|tl| tl.source.as_deref() == Some("app"));
+                let mine = self.drops.timeline.as_ref().is_some_and(|tl| tl.source.as_deref() == Some("app"));
+                // Two steps, and Ctrl+Z brings the list back: it is the only copy of drops placed by ear.
+                let label = if self.drops.forget_asked { "Forget it?" } else { "Forget my list…" };
                 if ui
-                    .add_enabled(config, egui::Button::new("Undo my list"))
-                    .on_hover_text("Forget the list placed here: back to config.toml's list, or to what the finder finds")
+                    .add_enabled(mine, egui::Button::new(label))
+                    .on_hover_text("Let go of the list placed here: back to config.toml's list, or to what the finder finds")
                     .clicked()
                 {
-                    self.drops.dirty = None;
-                    if let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) {
-                        engine.save_drops(song, None);
+                    if self.drops.forget_asked {
+                        self.drops.forget_asked = false;
+                        self.drops.dirty = None;
+                        self.drops.forgotten = Some(self.drops.marks.clone());
+                        if let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) {
+                            engine.save_drops(song, None);
+                        }
+                    } else {
+                        self.drops.forget_asked = true;
                     }
+                }
+                if !mine {
+                    self.drops.forget_asked = false;
                 }
                 if ui.button("Use what the finder found").on_hover_text("Replace the list with the finder's drops").clicked()
                     && let Some(tl) = &self.drops.timeline
@@ -456,7 +492,8 @@ impl App {
         if response.hovered() {
             let (scroll, zoom, shift, pointer) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.shift, i.pointer.hover_pos()));
             let wheel = if shift { 0.0 } else { scroll.y };
-            let factor = (zoom as f64) * (1.0 - wheel as f64 * 0.003).clamp(0.5, 2.0);
+            // Wheel up zooms in, as Ctrl+wheel and a pinch do.
+            let factor = (zoom as f64) * (1.0 + wheel as f64 * 0.003).clamp(0.5, 2.0);
             if let Some(p) = pointer.filter(|_| (factor - 1.0).abs() > 1e-4) {
                 let at = t_of(p.x, v0, v1);
                 let span = ((v1 - v0) / factor).max(4.0).min(total); // a song under 4 s: its whole length
@@ -614,7 +651,9 @@ impl App {
         if response.drag_stopped() && self.drops.dragging.take().is_some() {
             self.drops.changed();
         }
+        // Not the click that closed the song list above: that one only closes it.
         if response.clicked()
+            && !self.drops.popup_was_open
             && let Some(p) = response.interact_pointer_pos()
         {
             match near(p, &self.drops.marks) {
@@ -667,8 +706,10 @@ impl App {
         strip_response.on_hover_text("The whole song; the light box is the part shown. Drag it to move.");
         self.drops.view = Some((v0, v1));
 
-        // Keys, while the sheet is open and no text is being typed.
-        if !ui.ctx().text_edit_focused() {
+        // Keys, while the sheet is open, no text is being typed and no button or list has the keyboard (Space would
+        // press it and play as well).
+        let focus_elsewhere = ui.ctx().memory(|m| m.focused()).is_some_and(|id| id != response.id);
+        if !ui.ctx().text_edit_focused() && !focus_elsewhere {
             let (space, delete, left, right, shift, undo) = ui.input(|i| {
                 (
                     i.key_pressed(egui::Key::Space),
