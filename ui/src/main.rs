@@ -487,6 +487,8 @@ impl App {
                         let how = report::exit_words(code);
                         run.error = Some(if last.is_empty() { format!("The engine stopped ({how}).") } else { format!("The engine stopped ({how}): {last}") });
                         engine::log(&format!("render: the engine stopped ({how})"));
+                        let song = run.current.as_ref().map_or(String::new(), |c| format!(" while making \"{}\"", c.title));
+                        report::remember(&format!("the engine stopped{song} ({how}): {last}"));
                     }
                     if let Some(current) = run.current.take().filter(|_| !run.job_done) {
                         // A stopped or crashed song leaves a half-written video, often GBs: the engine is gone, so remove it here.

@@ -369,7 +369,7 @@ impl App {
         let words = if busy { "Saving the report…" } else { "Save a report" };
         let response = ui
             .add_enabled(!busy, egui::Button::new(words))
-            .on_hover_text("For when something goes wrong: a file on your Desktop with this PC's graphics card and driver, the crashes Windows recorded and WaveForm's log. Send it to whoever helps you; nothing is sent by itself.");
+            .on_hover_text("For when something goes wrong: one zip on your Desktop with this PC's graphics card and driver, every crash WaveForm and Windows recorded, and WaveForm's whole log. Send it to whoever helps you; nothing is sent by itself. It may hold the names of your songs and folders.");
         if response.clicked() {
             self.save_report(ui.ctx());
         }
@@ -403,7 +403,7 @@ impl App {
             Ok(path) => {
                 win::show_in_folder(&path.to_string_lossy());
                 self.crash_seen = true;
-                format!("Report saved: {}. Send that file to whoever helps you.", path.display())
+                format!("Report saved: {}. Send that zip to whoever helps you.", path.display())
             }
             Err(message) => message,
         };

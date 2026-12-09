@@ -103,9 +103,10 @@ signature, closes WaveForm, installs it and opens WaveForm again. Your settings,
   it on a newer WaveForm.
 - **Making a video again:** select a song that is made, choose *Make again, new look* or *same look* under
   *Already made*, and add it to the queue.
-- **Something went wrong?** Press **Save a report** (in Settings, or on the banner after a crash): it puts a file on
-  your Desktop with your PC's graphics card and driver, the crashes Windows recorded and WaveForm's log. Send that file
-  to whoever helps you; nothing is sent by itself.
+- **Something went wrong?** Press **Save a report** (in Settings, or on the banner after a crash): it puts one zip on
+  your Desktop with your PC's graphics card and driver, every crash WaveForm and Windows recorded (the last 20 are
+  kept, not only the latest), WaveForm's whole log and Windows' own crash reports. Send that zip to whoever helps you;
+  nothing is sent by itself.
 - **Uninstall** from Windows Settings, Apps. Your videos stay where they are.
 
 ## For developers

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.13
+
+- Save a report makes one zip ("WaveForm report.zip" on the Desktop): the summary, WaveForm's whole log, its crash history and Windows' own crash reports for WaveForm (Report.wer and the small memory dumps beside them).
+- A crash history: every unexpected close (when, and what WaveForm was doing) and every time the engine stopped, the last 20 of them, so a report after several crashes holds all of them. The log keeps its newest half when it grows past 1 MB instead of starting over.
+
 ## 0.1.0.12
 
 - Save a report: one button (Settings, after a failed render, and on the banner after a crash) writes a file on the Desktop with this PC's Windows, CPU, memory, graphics cards and drivers, the crashes of WaveForm that Windows recorded (with the module they happened in), graphics driver resets, what WaveForm was doing, and the end of its log. Nothing is sent by itself.

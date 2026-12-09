@@ -173,12 +173,16 @@ impl Location {
     }
 }
 
-/// Appends to %LOCALAPPDATA%\WaveForm\engine.log (kept under 1 MB).
+/// Appends to %LOCALAPPDATA%\WaveForm\engine.log. Past 1 MB its oldest half goes: what led up to a crash stays.
 pub fn log(text: &str) {
     let path = crate::cache::data_dir().join("engine.log");
     let _ = std::fs::create_dir_all(crate::cache::data_dir());
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
-        let _ = std::fs::remove_file(&path);
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20)
+        && let Ok(bytes) = std::fs::read(&path)
+    {
+        let half = bytes.len() / 2;
+        let from = bytes[half..].iter().position(|&b| b == b'\n').map_or(half, |i| half + i + 1);
+        let _ = std::fs::write(&path, &bytes[from..]);
     }
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(file, "{text}");
