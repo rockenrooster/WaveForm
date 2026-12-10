@@ -72,6 +72,16 @@ jobs:
           # The runner image has it (6.7.1 on 2026-12-09); install that version only when it does not.
           if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version 6.7.1 --no-progress -y }
 
+      # The libraries compiled by CI on main (release-build-cache in ci.yml): only read, never written from here.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            ui/target/
+          key: release-build-${{ runner.os }}-${{ hashFiles('ui/Cargo.lock', 'ui/Cargo.toml', 'ui/rust-toolchain.toml', 'ui/.cargo/config.toml') }}
+
       - name: Tests
         working-directory: ui
         # On the optimized build: its libraries are the installer's, so the build below compiles only WaveForm itself

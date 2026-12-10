@@ -30,6 +30,37 @@ jobs:
       - name: Lints
         run: cargo clippy --locked -- -D warnings
 
+  release-build-cache:
+    # A release builds from a tag, and a run from a tag may read only what main's runs kept (caches are per branch).
+    # This compiles the optimized build as a release does and keeps it, so a release compiles WaveForm itself and not
+    # its 184 libraries again. The key is the exact libraries, Rust and build settings: any change starts clean. Only on
+    # pushes to main; a pull request's runs keep their caches to themselves.
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern 'channel = "([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel --profile minimal --target x86_64-pc-windows-msvc
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            ui/target/
+          key: release-build-${{ runner.os }}-${{ hashFiles('ui/Cargo.lock', 'ui/Cargo.toml', 'ui/rust-toolchain.toml', 'ui/.cargo/config.toml') }}
+
+      - name: The release build's libraries
+        run: cargo test --release --locked --no-run
+
   engine:
     runs-on: windows-latest
     steps:
