@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.24
+
+- Rapid kicks are all seen: the analysis keeps kicks apart down to 0.06 s (about 16 a second; it merged anything closer than 0.12 s, so a double bass drum's 12 or 13 a second showed as half as many), and in a run of kicks the camera comes back between them, so each one is its own zoom at its full weight. The light stays a steady glow through a run instead of flickering. Songs are analysed again once after this update.
+
 ## 0.1.0.23
 
 - Releases are built faster: the tests run on the optimized build, so its libraries are compiled once, not twice.

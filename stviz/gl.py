@@ -187,6 +187,7 @@ def song_soft(mood) -> float:
 
 
 HITS = 8                                                  # rings the shaders can be handed each frame (u_hits)
+RUN_GAP = 0.25                                            # a kick closer than this to the next one is drawn quicker (hit_table)
 
 
 def ring_drops(f: Features) -> list:
@@ -204,7 +205,7 @@ def _smooth(t):
 
 
 def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: float = 0.0) -> np.ndarray:
-    """[m, 6] float32, one row per drum hit of the song (Features.hits): frame, amp, ring, soft, size, zoom.
+    """[m, 7] float32, one row per drum hit of the song (Features.hits): frame, amp, ring, soft, size, zoom, snap.
 
     amp  : what the hit is worth to the light (u_kick: the glow, the bloom pump, the colour fringe, each
            world's flares), 0..1: the same as zoom, its kick's weight. It used to be every hard hit at full
@@ -228,7 +229,11 @@ def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: floa
            analysis' kick column, 6 dB nothing .. the song's heavy kicks all of it); a snare, a clap or a synth stab
            (no low jump) is nothing. The owner: "lighter beats shouldn't have the same weight as heavier beats on
            the same song". The level of the low end could not do this: a held sub-bass makes every stab in a drop
-           as loud down there as a kick."""
+           as loud down there as a kick.
+    snap : how long the camera's kick lasts, as a share of the usual: 1, or less for a kick the next one follows within
+           RUN_GAP (down to a fifth at a run's quickest), so that in a run of kicks (a double bass drum, a fill) the
+           camera comes back between them and every kick shows at its full weight. The light keeps its usual length,
+           so a run is a steady glow, not a flicker (at most 3 flashes a second)."""
     H = getattr(f, "hits", None)
     H = np.zeros((0, 4), np.float32) if H is None else np.asarray(H, np.float32)
     if H.shape[1] < 4:
@@ -244,15 +249,27 @@ def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: floa
             H = np.insert(H, k, (fa, 1.0, 1.0, 1.0), axis=0)
             opens = np.insert(opens, k, True)
     if not len(H):
-        return np.zeros((0, 6), np.float32)
+        return np.zeros((0, 7), np.float32)
     fr, punch, kk = H[:, 0], H[:, 2], H[:, 3]
     heavy = max(0.65, float(np.percentile(kk[kk > 0], 90))) if (kk > 0).any() else 0.65   # the song's heavy kicks (at least a 9.5 dB jump)
     zoom = np.clip((kk - 0.40) / (heavy - 0.40), 0.0, 1.0)
+    # A run of quick kicks (under 0.2 s apart, three or more: a double bass drum) is played evenly, but each kick's low
+    # end rises little over the tail of the one before, so it measures light. In a run every kick is at least 60 % of the
+    # run's strongest, so all of them are seen.
+    kicks = np.flatnonzero(zoom > 0)
+    if len(kicks) > 2:
+        cut = np.flatnonzero(np.diff(fr[kicks]) / f.fps >= 0.2) + 1
+        for run in np.split(kicks, cut):
+            if len(run) >= 3:
+                zoom[run] = np.maximum(zoom[run], 0.6 * zoom[run].max())
     amp = np.where(opens, 1.0, zoom)                          # the light follows the kicks as the camera does; a drop's first is full
+    snap = np.ones(len(fr))
+    if len(kicks) > 1:
+        snap[kicks[:-1]] = np.clip(np.diff(fr[kicks]) / f.fps / RUN_GAP, 0.2, 1.0)
     ring = np.where(opens, 1.25 * (0.45 + 0.55 * song), 0.0)
     sm = 1.0 - punch * (1.0 - 0.8 * soft)
     sm = np.where(opens, np.maximum(sm, 1.0 - punch * (1.0 - 0.8 * max(soft, ring_soft))), sm)
-    return np.stack([fr, amp, ring, sm, np.where(opens, 1.8, 1.0), zoom], axis=1).astype(np.float32)
+    return np.stack([fr, amp, ring, sm, np.where(opens, 1.8, 1.0), zoom, snap], axis=1).astype(np.float32)
 
 
 def hits_at(tab: np.ndarray, i: int, fps: int) -> tuple[float, np.ndarray, float]:
@@ -265,14 +282,18 @@ def hits_at(tab: np.ndarray, i: int, fps: int) -> tuple[float, np.ndarray, float
     rows[:, 0] = 99.0
     k1 = int(np.searchsorted(tab[:, 0], i, side="right")) if len(tab) else 0
     kick, zoom, n = 0.0, 0.0, 0
-    for fr, amp, ring, sm, size, zw in tab[max(0, k1 - 40):k1][::-1]:
+    for fr, amp, ring, sm, size, zw, snap in tab[max(0, k1 - 40):k1][::-1]:
         age = (i - fr) / fps
         if age > 2.2:
             break
         ta, tau = 0.09 * sm, 0.18 + 0.20 * sm
         rise = 1.0 if age >= ta else float(_smooth((age + 1.0 / fps) / (ta + 1.0 / fps)))
         env = rise * float(np.exp(-max(age - ta, 0.0) / tau))
-        kick, zoom = max(kick, float(amp) * env), max(zoom, float(zw) * env)
+        kick = max(kick, float(amp) * env)
+        if zw > 0:                                        # the camera's: as long as the room before the next kick allows
+            tz, tauz = ta * snap, tau * snap
+            risez = 1.0 if age >= tz else float(_smooth((age + 1.0 / fps) / (tz + 1.0 / fps)))
+            zoom = max(zoom, float(zw) * risez * float(np.exp(-max(age - tz, 0.0) / tauz)))
         if ring > 0.003 and n < HITS and age < 1.25 * size:
             rows[n] = (age, ring, sm, size)
             n += 1

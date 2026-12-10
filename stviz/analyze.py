@@ -273,7 +273,9 @@ def _hits(mono, fps):
     punch   : 0..1, how sharp: 1 from the upper mark on. A hit under it is drawn softer as well as smaller.
     kick    : the low band's share on the same scale; 0 for a hit that is all snare or clap.
     Time: the click's when there is one within 40 ms of the low band's jump, else where that jump was half done.
-    Two hits less than 0.12 s apart are one, the stronger, at its own time."""
+    Two hits less than 0.06 s apart are one, the stronger, at its own time: up to about 16 a second, so the fastest
+    double bass drum runs (12 and 13 a second) are seen kick by kick. It was 0.12 s, which merged them in pairs; the
+    owner: "seeing all the kicks is important even rapid ones", "limit should be high"."""
     perc, lowrise = _fine_curves(mono)
     ev = {}                                                      # fine frame -> [strength, punch, kick]
     for k in _locmax(perc, int(0.05 * FINE)):
@@ -296,7 +298,7 @@ def _hits(mono, fps):
             ev[b] = [max(ev[b][0], s), max(ev[b][1], float(min(x, 1.0))), s]
         else:
             ev[on] = [s, float(min(x, 1.0)), s]
-    out, gap = [], int(round(0.12 * FINE))
+    out, gap = [], int(round(0.06 * FINE))
     for k in sorted(ev):
         s, pu, lo = ev[k]
         if out and k - out[-1][0] < gap:
@@ -883,7 +885,7 @@ def selftest() -> None:
     # the drum hits: one row per kick, on its frame, none twice, and the drop's kicks all equally hard
     ht = f.hits[:, 0] / fps
     assert max(np.min(np.abs(ht - k)) for k in kicks) <= 1.5 / fps, "a kick has no drum hit"
-    assert len(f.hits) <= len(kicks) + 2 and np.all(np.diff(f.hits[:, 0]) >= 0.12 * fps - 1), f"{len(f.hits)} hits for {len(kicks)} kicks"
+    assert len(f.hits) <= len(kicks) + 2 and np.all(np.diff(f.hits[:, 0]) >= 0.06 * fps - 1), f"{len(f.hits)} hits for {len(kicks)} kicks"
     hard = f.hits[(ht > 20.2) & (ht < 39.8), 1]
     assert hard.min() > 0.9 and hard.max() - hard.min() < 0.25, f"equal kicks must be equal hits: {hard.min():.2f}..{hard.max():.2f}"
     assert f.s["build"][int(19.8 * fps)] > 0.9 and f.s["build"][int(20.2 * fps)] == 0
