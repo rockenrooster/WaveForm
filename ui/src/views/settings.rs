@@ -272,7 +272,7 @@ impl App {
             });
         });
 
-        Self::section(ui, "Lyrics", "A song's words, timed to its singing, on the Default looks. Each song's own are in Lyrics.", |ui| {
+        Self::section(ui, "Lyrics", "A song's words, timed to its singing, in its video. Each song's own: the Look column.", |ui| {
             let mut on = self.get_bool(&["look", "lyrics"], true);
             Self::row(ui, "Lyrics", "Shown in the video of a song that has them: in the song file's tags, or given in Lyrics", |ui| {
                 if views::toggle(ui, &mut on, "Lyrics").changed() {

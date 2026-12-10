@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.21
+
+- Lyrics show on every look now, not only the Default looks (a song that kept a world, such as Bokeh, made its video without them). On a world a soft dark band under them keeps them readable over bright floors and water; Cinema's band no longer turns on and off with each line.
+- The Look column has a Drops switch and a Lyrics switch for the song it shows, each with Edit… for its editor. The Drops and Lyrics buttons left the top bar.
+- The spikes ring stands still: mirrored left and right with the bass at the top, like Default v1's (it turned slowly, so it was symmetrical only now and then).
+
 ## 0.1.0.20
 
 - Nebula answers the kicks: a kick lights the gas, the rim of the opening and the young stars, and the flight steps forward through the clouds. The cover swells with the bass and the kicks like the badge in the other looks, and the corners are darker (a stronger vignette).

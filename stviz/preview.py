@@ -291,11 +291,11 @@ def _ring_name(world, a) -> str:
 # ---------------------------------------------------------------------------------- commands
 
 def _lyrics(eng: Engine, song: Song, world, a) -> None:
-    """--lyrics file.lrc [--lyrics-style name]: the song's lyrics on a Default look, as a render shows them."""
-    if getattr(a, "lyrics", None) and world.meta.get("disc_art") == "emblem":
+    """--lyrics file.lrc [--lyrics-style name]: the song's lyrics, as a render shows them."""
+    if getattr(a, "lyrics", None):
         from . import lyrics as L
         lines = L.parse_lrc(Path(a.lyrics).read_text(encoding="utf-8-sig"), song.f.duration)
-        eng.lyrics = L.Track(eng, lines, a.lyrics_style, _pal(song, world, a))
+        eng.lyrics = L.Track(eng, lines, a.lyrics_style, _pal(song, world, a), world=world.meta.get("disc_art") != "emblem")
         eng.layout = L.LAYOUT
 
 

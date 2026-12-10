@@ -170,6 +170,8 @@ pub struct App {
     pub installing: bool,
     pub drops: views::drops::Editor,
     pub lyrics: views::lyrics::Sheet,
+    /// A song's drop list as it was when its drops were switched off in the Look column: switched on, it comes back.
+    pub drops_kept: HashMap<String, Value>,
     pub speech: views::lyrics::Speech,
     screenshot: Option<(PathBuf, Instant)>,
     /// Renders started; the last one is `run`'s id.
@@ -266,6 +268,7 @@ impl App {
             installing: false,
             drops: views::drops::Editor::default(),
             lyrics: views::lyrics::Sheet::default(),
+            drops_kept: HashMap::new(),
             speech: views::lyrics::Speech::default(),
             screenshot: std::env::var_os("WAVEFORM_SCREENSHOT").map(|p| (PathBuf::from(p), Instant::now())),
             runs: 0,
@@ -752,7 +755,7 @@ impl App {
                 ui.label(egui::RichText::new(PRODUCT_NAME).font(theme::semibold(theme::HEADING)).color(theme::TEXT));
                 let ready = self.engine.is_some() && self.info.as_ref().is_some_and(|i| i.problems.is_empty()) && self.info_error.is_none();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Settings and Drops need the engine: the problems view has its own way out.
+                    // Settings needs the engine: the problems view has its own way out.
                     if !ready {
                         return;
                     }
@@ -765,27 +768,7 @@ impl App {
                             self.close_lyrics();
                         }
                     }
-                    let lyrics_label = if self.lyrics.open { "Close lyrics" } else { "Lyrics" };
-                    if ui
-                        .add(egui::Button::new(lyrics_label).min_size(egui::Vec2::new(0.0, 32.0)))
-                        .on_hover_text("A song's lyrics in its video: from the song file or given here, timed by listening")
-                        .clicked()
-                    {
-                        if self.lyrics.open { self.close_lyrics() } else { self.open_lyrics() }
-                    }
-                    let drops_label = if self.drops.open { "Close drops" } else { "Drops" };
-                    if ui
-                        .add(egui::Button::new(drops_label).min_size(egui::Vec2::new(0.0, 32.0)))
-                        .on_hover_text("Place a song's main and soft drops on its timeline")
-                        .clicked()
-                    {
-                        if self.drops.open {
-                            self.close_drops()
-                        } else {
-                            self.close_lyrics();
-                            self.open_drops()
-                        }
-                    }
+                    // A song's drops and lyrics: the Look column, beside the song they belong to.
                     if self.updater.is_update_available() && !self.settings_open {
                         let dot = response.rect.right_top() + egui::Vec2::new(-4.0, 4.0);
                         ui.painter().circle_filled(dot, 4.0, theme::CYAN);

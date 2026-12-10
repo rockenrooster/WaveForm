@@ -25,7 +25,7 @@ uniform vec4 u_lm0, u_lm1, u_lm2;       // mode, letters' left (u; rise: one em 
 uniform vec4 u_lw0[32], u_lw1[32];      // rise: each word's x0, x1 (u), how far it has risen 0..1, its glow 0..1
 uniform vec3 u_lyr_accent;              // the sung colour (display space)
 uniform float u_lyr_glow;               // how much the sung part glows (more on a kick, most when a drop lands)
-uniform float u_lyr_scrim;              // cinema: a soft dark band at the bottom
+uniform float u_lyr_scrim;              // a soft dark band at the bottom (cinema, and every style on a world): how dark
 uniform vec2  u_lyr_band;               // that band's top and bottom, pixels
 out vec4 o;
 
@@ -169,7 +169,7 @@ void main(){
     if (u_lyr_on > 0.5){                                                     // lyrics, over everything, after the grade
         vec2 px = gl_FragCoord.xy;                                           // the video is drawn upside down: y from the top
         if (u_lyr_scrim > 0.0)
-            c *= 1.0 - 0.30 * u_lyr_scrim * u_fade * smoothstep(u_lyr_band.x, u_lyr_band.y, px.y);
+            c *= 1.0 - u_lyr_scrim * u_fade * smoothstep(u_lyr_band.x, u_lyr_band.y, px.y);
         c = lyric(c, px, u_l0, u_lb0, u_lk0, u_lm0, 0);
         c = lyric(c, px, u_l1, u_lb1, u_lk1, u_lm1, 1);
         c = lyric(c, px, u_l2, u_lb2, u_lk2, u_lm2, 2);

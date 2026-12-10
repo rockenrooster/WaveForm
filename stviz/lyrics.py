@@ -1,4 +1,4 @@
-"""Lyrics in the video, for the Default looks (the badge in a disc): the song's lines, timed, in one of four styles.
+"""Lyrics in the video, on every look: the song's lines, timed, in one of four styles.
 
 Where they come from: lyrics/<song title>.lrc in the engine folder (the app writes it; any LRC editor can too).
 
@@ -42,6 +42,8 @@ LAYOUT = (0.15, 0.85)          # the figure's lift (p units, + is up) and scale 
 GAP_CLEAR = 4.0                # a gap longer than this between lines clears the screen ...
 PREVIEW = 1.5                  # ... and the next line shows this long before it starts
 MAX_WORDS = 32                 # words per line the word styles animate one by one (the rest go with the last)
+SCRIM = {"world": 0.42, "cinema": 0.30}   # how much a soft band at the bottom darkens the picture under the lyrics: on
+                                          # the worlds (busy, bright floors and water) for every style, and for cinema
 
 _TAG = re.compile(r"\[(\d+):(\d{1,2}(?:[.:]\d{1,3})?)\]")
 _WORD = re.compile(r"<(\d+):(\d{1,2}(?:[.:]\d{1,3})?)>")
@@ -162,7 +164,8 @@ class Track:
     """A song's lyrics in one style, for one engine: the pictures of the lines (made when first needed) and what
     the final pass draws at each moment (bind)."""
 
-    def __init__(self, eng, lines: list[Lyric], style: str, pal, font_path: str = ""):
+    def __init__(self, eng, lines: list[Lyric], style: str, pal, font_path: str = "", world: bool = False):
+        """world: the look is a world, not one of the Default looks (their cover backdrop is calm enough)."""
         self.eng, self.lines = eng, [l for l in lines if l.text.strip()]
         self.style = style if style in STYLES else STYLES[0]
         self.face = Face(font_path)
@@ -171,6 +174,8 @@ class Track:
         hot = hot / max(float(hot.max()), 1e-3)                # its hue at full brightness
         self.accent = _srgb(hot)                                # the shader lightens it for the letters, not for the glow
         self.pics: dict[tuple[int, str], _Pic] = {}
+        self.scrim = max(SCRIM["world"] if world else 0.0, SCRIM["cinema"] if self.style == "cinema" else 0.0)
+        self.world = world
         self.starts = np.array([l.t0 for l in self.lines]) if self.lines else np.zeros(0)
 
     # -- text pictures ------------------------------------------------------------------------------------------
@@ -381,9 +386,12 @@ class Track:
                 self.eng.black.use(units[n])
                 params[f"u_lk{n}"] = (1.0, 1.0, 0.0, 0.0)
                 params[f"u_lm{n}"] = (0.0, 0.0, 0.0, 0.0)
-        _set(prog, u_lyr_on=1.0 if slots else 0.0, u_lyr_accent=self.accent,
-             u_lyr_glow=float(0.55 + 0.6 * kick + 1.2 * impact), u_lyr_scrim=1.0 if self.style == "cinema" and self.lines else 0.0,
-             u_lyr_band=(0.80 * h, 1.0 * h), **params)
+        # The band comes in before the first line and goes after the last: not on and off with each line, which was a step
+        scrim = self.scrim * (_smooth((t - (self.lines[0].t0 - 1.2)) / 1.0) * _smooth((self.lines[-1].t1 + 1.5 - t) / 1.5)
+                              if self.lines else 0.0)
+        band = (0.72 * h, 0.96 * h) if self.world else (0.80 * h, 1.0 * h)
+        _set(prog, u_lyr_on=1.0 if slots or scrim > 0.002 else 0.0, u_lyr_accent=self.accent,
+             u_lyr_glow=float(0.55 + 0.6 * kick + 1.2 * impact), u_lyr_scrim=float(scrim), u_lyr_band=band, **params)
 
 
 if __name__ == "__main__":                                  # a self-check of the file format: python -m stviz.lyrics

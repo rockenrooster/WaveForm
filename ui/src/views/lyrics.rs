@@ -1,4 +1,4 @@
-//! Lyrics: one song's words in its video, on the Default looks. They come from the song file's own tags or are
+//! Lyrics: one song's words in its video, on every look. They come from the song file's own tags or are
 //! given here (pasted, or an LRC file with times), and WaveForm times them to the singing by listening: a speech
 //! model, downloaded once. Every change goes to the engine at once (`stviz.api lyrics`).
 
@@ -284,7 +284,7 @@ impl App {
         let mut on = state.on;
         ui.add_enabled_ui(has_any, |ui| {
             ui.horizontal(|ui| {
-                if views::toggle(ui, &mut on, "In this song's video").on_hover_text("Shown on the Default looks").changed() {
+                if views::toggle(ui, &mut on, "In this song's video").on_hover_text("Shown at the bottom, whatever the look").changed() {
                     self.change_lyrics(json!({"on": on}));
                 }
                 ui.label(RichText::new(if on { "In this song's video" } else { "Not in this song's video" }).color(TEXT));

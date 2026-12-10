@@ -65,13 +65,16 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
             eng.set_overlay(title_card(w, h, song.stem, cfg["title"]["artist"], cfg["title"]["font"]))
         mix = drop_mix(f, cfg["look"]["drop_scene_share"]) if b else np.zeros(f.n, np.float32)
         pal = hex_to_linear(colors) if colors else palettes()[look.palette]
-        # Lyrics, on the Default looks, when the song has them (lyrics/<title>.lrc): the figure makes room under it
+        # Lyrics, on every look, when the song has them (lyrics/<title>.lrc). On the Default looks the figure makes room
+        # under them (gl applies the layout to those only). They were on the Default looks alone at first; the owner then
+        # missed them on a world (Bokeh) and chose "every look".
         from . import timing
-        if timing.wanted(cfg, song.stem) and a.meta.get("disc_art") == "emblem":
+        if timing.wanted(cfg, song.stem):
             from . import lyrics
             lines = lyrics.load(ROOT, song.stem, f.duration)
             if lines:
-                eng.lyrics = lyrics.Track(eng, lines, cfg["look"].get("lyrics_style", "karaoke"), pal, cfg["title"]["font"])
+                eng.lyrics = lyrics.Track(eng, lines, cfg["look"].get("lyrics_style", "karaoke"), pal, cfg["title"]["font"],
+                                          world=a.meta.get("disc_art") != "emblem")
                 eng.layout = lyrics.LAYOUT if cfg["look"].get("lyrics_room", True) else (0.0, 1.0)   # Settings: Make room
         enc = open_encoder(str(part), w, h, f.fps, str(song), f.duration, crf=cfg["video"]["crf"], preset=cfg["video"]["preset"])
         for i in range(f.n):

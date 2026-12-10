@@ -81,9 +81,11 @@ impl App {
                 if views::button(ui, "Change in Settings…").on_hover_text("Use your own logo, such as your channel's").clicked() {
                     self.settings_open = true;
                     self.drops.open = false;
+                    self.close_lyrics();
                 }
             });
         }
+        self.song_switches(ui);
         ui.add_space(4.0);
 
         // The large picture takes what is left under the gallery, at 16:9, at most the width.
@@ -204,6 +206,70 @@ impl App {
     /// The version "Default" means: the one just chosen here, before the engine has answered.
     pub fn default_look(&self, info: &crate::model::Info) -> String {
         self.settings.pointer("/look/default").and_then(|v| v.as_str()).unwrap_or(&info.default).to_string()
+    }
+
+    /// The song shown: its drops and its lyrics, each on or off at a click, and the way to their editors. Both are the
+    /// song's own (user.json), whatever the look.
+    fn song_switches(&mut self, ui: &mut egui::Ui) {
+        let Some(song) = self.picture_song().cloned() else { return };
+        // "Drops in this song" is off when its list is empty (the engine reads [] as "no drops").
+        let drops_on = song.drops.as_ref().and_then(serde_json::Value::as_array).is_none_or(|list| !list.is_empty());
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(egui::vec2(150.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(&song.title).font(theme::small()).color(QUIET)).truncate())
+                    .on_hover_text(format!("{}: its drops and lyrics", song.title));
+            });
+            let mut on = drops_on;
+            if views::toggle(ui, &mut on, "Drops").on_hover_text("The ring and the flash on its drops. Off: none in this song").changed() {
+                self.quick_drops(&song.title, song.drops.as_ref(), on);
+            }
+            ui.label(egui::RichText::new("Drops").color(theme::TEXT));
+            if views::button(ui, "Edit…").on_hover_text("Place this song's drops on its timeline").clicked() {
+                self.close_lyrics();
+                self.open_drops();
+            }
+            ui.add_space(14.0);
+            let has = song.lyrics.is_some();
+            let mut lyrics_on = has && song.lyrics_on;
+            let toggle = ui.add_enabled_ui(has, |ui| views::toggle(ui, &mut lyrics_on, "Lyrics")).inner;
+            let toggle = toggle
+                .on_hover_text(if song.lyrics.as_deref() == Some("timed") {
+                    "Its lyrics, timed to the singing, at the bottom of the video"
+                } else {
+                    "Its lyrics at the bottom of the video: they are timed to the singing when it is made"
+                })
+                .on_disabled_hover_text("No lyrics in this song's file: add them with Edit…");
+            if toggle.changed()
+                && let Some(engine) = &self.engine
+            {
+                engine.lyrics(&song.title, serde_json::json!({"on": lyrics_on}));
+            }
+            ui.label(egui::RichText::new("Lyrics").color(if has { theme::TEXT } else { QUIET }));
+            if views::button(ui, "Edit…").on_hover_text("This song's lyrics: from its file, pasted, or an LRC file").clicked() {
+                self.open_lyrics();
+            }
+        });
+    }
+
+    /// Drops on or off for one song from the Look column. Off saves an empty list; on brings back the list it had when
+    /// it was switched off here, or lets config.toml's or the finder's apply again.
+    fn quick_drops(&mut self, title: &str, list: Option<&serde_json::Value>, on: bool) {
+        let Some(engine) = &self.engine else { return };
+        if on {
+            let back = self.drops_kept.remove(title).and_then(|v| v.as_array().cloned());
+            engine.save_drops(title, back);
+        } else {
+            if let Some(list) = list.filter(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
+                self.drops_kept.insert(title.to_string(), list.clone());
+            }
+            engine.save_drops(title, Some(Vec::new()));
+        }
+        if self.drops.song.as_deref() == Some(title) {
+            // The Drops sheet reads the song again when it opens.
+            self.drops.song = None;
+            self.drops.timeline = None;
+        }
     }
 
     pub fn still(&self, song: &crate::model::Song, visual: &str, moment: Moment) -> PathBuf {

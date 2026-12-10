@@ -1,10 +1,11 @@
 """The engine's JSON interface (stviz/api.py), driven the way the desktop app drives it: as a child process, JSON
 over pipes. Renders one 26 s synthetic song at draft quality into a temp folder. It runs on a copy of the engine in a
-temp folder, so this folder's user.json and looks.json are never touched, whatever the app does meanwhile.
+temp folder, so this folder's user.json and looks.json are never touched, whatever the app does meanwhile. Its songs
+folder is its own too (a synthetic song): the owner's songs move, and a test must not depend on where they are.
 
     python tests\api_test.py
 """
-import json, os, shutil, subprocess, sys, tempfile, wave
+import json, os, re, shutil, subprocess, sys, tempfile, wave
 from pathlib import Path
 import numpy as np
 SRC = Path(__file__).resolve().parent.parent
@@ -16,6 +17,13 @@ for name in ("stviz", "shaders", "assets"):
     shutil.copytree(SRC / name, ROOT / name, ignore=shutil.ignore_patterns("__pycache__"))
 for name in ("config.toml", "palettes.json"):
     shutil.copy2(SRC / name, ROOT / name)
+(ROOT / "songs").mkdir()
+with wave.open(str(ROOT / "songs" / "Api Song.wav"), "wb") as w:           # 52 s of kicks with a drop at 20 s
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+    w.writeframes((np.clip(A.synth_song(), -1, 1) * 32767).astype("<i2").tobytes())
+toml = (ROOT / "config.toml").read_text(encoding="utf-8")
+toml = re.sub(r"^songs_dir\s*=.*$", lambda m: f"songs_dir = '{ROOT / 'songs'}'", toml, count=1, flags=re.M)   # a literal string: no escapes
+(ROOT / "config.toml").write_text(toml, encoding="utf-8")
 PY = sys.executable
 env = dict(os.environ, PYTHONPATH=str(ROOT))
 def call(cmd, req=None):
@@ -78,7 +86,7 @@ with tempfile.TemporaryDirectory() as d:
     print("cleared:", out[0]["songs_dir"], len(out[0]["songs"]), out[0]["problems"])
     assert code == 0 and out[0]["songs_dir"] == "" and out[0]["songs"] == [] and not out[0]["problems"], (out, err[-800:])
     call("settings", {})
-# The drop timeline, on a real song (read only); saving drops goes to the copy's user.json.
+# The drop timeline, on the test's song; saving drops goes to the copy's user.json.
 USER = ROOT / "user.json"
 if True:
     title = i["songs"][0]["title"]
@@ -86,11 +94,11 @@ if True:
     tl = out[0]
     print("timeline:", code, tl["title"], tl["seconds"], len(tl["level"]), "hits", len(tl["hits"]), "found", tl["found"], "pinned", tl["pinned"], tl["source"])
     assert code == 0 and len(tl["level"]) == 400 and tl["hits"] and max(tl["level"]) == 1.0, err[-800:]
-    code, out, err = call("drops", {"song": title, "drops": [30.5, "60 soft"]})
+    code, out, err = call("drops", {"song": title, "drops": [30.5, "45 soft"]})
     print("drops:", code, out)
-    assert code == 0 and out[0]["pinned"] == [30.5, "60.00 soft"] and out[0]["source"] == "app", err[-800:]
+    assert code == 0 and out[0]["pinned"] == [30.5, "45.00 soft"] and out[0]["source"] == "app", err[-800:]
     code, out, _ = call("settings", {"react": {"camera": 0.9}})
-    assert json.loads(USER.read_text(encoding="utf-8"))["drops"][title] == [30.5, "60.00 soft"], "settings dropped the drops"
+    assert json.loads(USER.read_text(encoding="utf-8"))["drops"][title] == [30.5, "45.00 soft"], "settings dropped the drops"
     code, out, _ = call("drops", {"song": title, "drops": [99999]})
     assert code == 2 and "outside" in out[0]["message"], out
     code, out, _ = call("drops", {"song": title, "drops": None})
@@ -113,7 +121,7 @@ if True:
     assert next(s for s in out[0]["songs"] if s["title"] == title)["lyrics"] == "timed", "the song list does not know its lyrics"
     code, out, _ = call("lyrics", {"song": title, "text": ""})
     assert code == 0 and out[0]["timed"] is None and (ROOT / "lyrics" / f"{title}.lrc.old").is_file(), out   # the owner's own LRC is kept aside
-    code, out, _ = call("speech")
+    code, out, _ = call("speech", {})                                       # a request on stdin: without one it waits for it
     assert code == 0 and isinstance(out[0]["ready"], bool) and out[0]["to_fetch"] >= 0, out
     code, out, _ = call("settings", {"look": {"lyrics_room": False, "lyrics_style": "cinema"}})
     assert code == 0 and out[0]["settings"]["look"]["lyrics_room"] is False and out[0]["settings"]["look"]["lyrics_style"] == "cinema", out

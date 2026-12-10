@@ -1,13 +1,13 @@
 /* meta
 {"title": "Circle: spikes", "family": "circle", "roles": ["circle"], "energy": 2, "demo_palette": "ember"}
 */
-// circle_spikes -- many hair-thin needles around the disc, each tipped with a bright point, slowly
-// turning. Finer and lighter than the bars. u_seed sets the needle count and spin direction.
+// circle_spikes -- many hair-thin needles around the disc, each tipped with a bright point, mirrored left and right
+// with the bass at the top, like Default v1's ring. Finer and lighter than the bars. u_seed sets the needle count.
+// It used to turn slowly, so it was symmetrical only now and then; the owner: "hold it still".
 
 vec4 scene(vec2 p, vec2 uv){
     float px = 2.0 / u_res.y, R = u_disc.z, k = ring_k(), L = ring_len();
-    float spin = (hash11(u_seed * 977.0 + 3.0) > 0.5 ? 1.0 : -1.0) * 0.004 * u_flow;
-    vec2 q = (p - u_disc.xy) * rot(spin);
+    vec2 q = p - u_disc.xy;
     float r = length(q), f = abs(atan(q.x, q.y)) / PI;
     float NB = floor(mix(110.0, 160.0, hash11(u_seed * 977.0)));     // needles per half circle
     float cell = f * NB, fi = (floor(cell) + 0.5) / NB;

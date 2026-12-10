@@ -228,7 +228,7 @@ it, and a Try again button. Same view when the engine is not found.
 - Words are plain and short, the engine's vocabulary where the owner knows it: look, ring, drop, kick.
 
 **Drops** (added 2026-12-08 on the owner's note: "manual drop (hard and soft) placement on a nice timeline"). A sheet
-like Settings, opened with Drops in the header, for one song at a time (song picker, previous and next). The song's
+like Settings, opened with Edit… beside the Drops switch in the Look column (it was in the header), for one song at a time (song picker, previous and next). The song's
 loudness as a mirrored waveform, a time ruler, the hard hits as small ticks, the drops as markers: a main drop
 (violet, filled head: the ring and the flash) and a soft drop (cyan, hollow head: the flash only). The finder's drops
 that are not in the list show as faint dashed lines. Click adds a main drop, drag moves one (it settles on the
