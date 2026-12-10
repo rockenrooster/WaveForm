@@ -106,7 +106,9 @@ vec4 scene(vec2 p, vec2 uv){
 
     if (refl){
         col = mix(col, disc_art(q) * 1.6, smoothstep(0.01, -0.01, disc_sd(q)));            // the disc on the water,
-        col += ring_light(q) * 1.5;                                                        // and its ring: the spectrum round it, its rim, the drop's ring
+        vec3 rl = ring_light(q);        // and its ring (the spectrum round it, its rim, the drop's ring), dimly: as it was
+        col += rl / (1.0 + rl) * 0.4;   // (x 1.5) it was "way too bright" (the owner). Its light is far over white, so it is
+                                        // compressed first: a dim copy, like the bars' reflections, not a second bright ring
     }
     col = bars(col, q, nb, style, px * (1.0 + (refl ? 40.0 * depth : 0.0)));
 

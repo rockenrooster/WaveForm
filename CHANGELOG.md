@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.18
+
+- Skyline: the ring round the sun is a dim reflection in the water now, like the bars' (it was nearly as bright as the ring itself).
+
 ## 0.1.0.17
 
 - Lyrics: a fourth style, Highlight: Karaoke's layout, but the line lights up whole when its turn comes instead of filling as it is sung.
