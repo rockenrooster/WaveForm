@@ -3,7 +3,7 @@
  "affinity": ["nebula", "cosmic", "nova"],
  "cover": "world", "disc": [0.0, 0.0, 0.36], "rings": ["none"],
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0},
- "post": {"bloom": 0.8, "threshold": 0.8}}
+ "post": {"bloom": 0.8, "threshold": 0.8, "vignette": 0.65}}
 */
 // nebula -- slow flight through glowing gas with dark dust lanes, toward the album cover: it
 // shines, clear and readable, through an opening in the gas at the end of the corridor, holding
@@ -16,7 +16,10 @@
 // the frame's edge two seconds ago) and the direction is pitch (bass out to the left and right,
 // where the cloud walls are, the highs up and down). Every kick is a ring running out through the
 // walls; a melody is arcs between. The gas takes its colours from the part of the cover it floats
-// in front of. The rim of the opening burns with what is sounding now.
+// in front of. The rim of the opening burns with what is sounding now. A kick is the cover's
+// light flaring: the gas cores and the opening's rim light up, the young stars flare, the shafts and
+// the dust pulse, and
+// the flight steps forward through the gas (soft gas has no edges to show the engine's zoom alone).
 //
 // So that the picture does not repeat itself for three minutes, the song moves it: the whole
 // nebula turns slowly; shafts of the cover's light fan out through the gas and turn with it;
@@ -74,7 +77,11 @@ const float GS = 1.72;       // the cover's side on screen, p units. The opening
 const float ES = 3.6;        // light echoes: p units the light crosses in the 4.27 s of history
 
 vec4 scene(vec2 p, vec2 uv){
-    float t = 0.25 * u_flow, z = 1.2 * t, roll = 0.035 * t + 0.15 * sin(0.09 * t);   // the whole nebula turns slowly (the cover stays upright)
+    // kicks: every kick steps the flight forward (u_kick_acc only grows: a surge, never a jolt
+    // back), and its light (kl) runs through the gas, the cover's shafts and the dust, gently in a
+    // quiet part and fully in a drop, the way Eclipse and Blob answer a kick
+    float kl = u_kick * (0.25 + 0.75 * u_big);
+    float t = 0.25 * u_flow, z = 1.2 * t + 0.10 * u_kick_acc, roll = 0.035 * t + 0.15 * sin(0.09 * t);   // the whole nebula turns slowly (the cover stays upright)
     vec3 ro = vec3(path(z), z);
     vec3 ta = vec3(path(z + 3.0), z + 3.0) + vec3(0.35 * sin(0.13 * t + 1.0), 0.25 * sin(0.11 * t), 0.0);   // down the corridor, wandering a little
     vec3 rd = ray(p, ro, ta, roll, 1.4);
@@ -86,8 +93,11 @@ vec4 scene(vec2 p, vec2 uv){
     // the cover, at infinity straight down the corridor: where +z lands on screen for this camera
     // (same basis as ray()). Upright whatever the roll, so it reads as a picture, not as debris.
     vec3 cf = normalize(ta - ro), cr = normalize(cross(vec3(sin(roll), cos(roll), 0.0), cf)), cu = cross(cf, cr);
-    vec2 gq = (p - 1.4 * vec2(cr.z, cu.z) / cf.z) / GS;
-    vec3 wash = art_soft(gq * (GS / 3.4) + 0.5, 5.5);                   // the same picture over the whole frame: colours only
+    // the cover and its opening swell with the bass and the kick exactly as the badge does in every
+    // other world (u_disc.z: gl.disc_radius); the light echoes, shafts and dust stay where they are
+    float pf = u_disc.z / max(u_disc0, 1e-3);
+    vec2 gq0 = (p - 1.4 * vec2(cr.z, cu.z) / cf.z) / GS, gq = gq0 / pf;
+    vec3 wash = art_soft(gq0 * (GS / 3.4) + 0.5, 5.5);                 // the same picture over the whole frame: colours only
     vec3 hue = mix(vec3(1.0), wash / max(luma(wash), 0.03), 0.75 * u_has_art);   // what the gas is tinted with here
     float pale = smoothstep(0.14, 0.34, art_mean());                    // a pale cover is held down a little
     // the opening the cover shines through: its edge wanders like the edge of a cloud
@@ -97,19 +107,21 @@ vec4 scene(vec2 p, vec2 uv){
     gr /= (1.0 - 0.26 * u_build) * (1.0 + 0.04 * u_drop);              // a build draws the opening in; the drop lets it go
     float hole = smoothstep(0.47, 0.29, gr) * smoothstep(0.50, 0.455, max(abs(gq.x), abs(gq.y)));
     vec3 img = art_cap(art_soft(gq + 0.5, 0.0 + 0.6 * pale) * art_gain(0.12), 0.62 - 0.12 * pale) * hole
-             * (0.85 + 0.25 * u_level + 0.20 * u_drop + 0.4 * u_impact);
+             * (0.85 + 0.25 * u_level + 0.20 * u_drop + 0.4 * u_impact + 0.12 * kl);
     col += img + wash * 0.02 * art_gain(0.075) + vec3(stars(sp, 9.0) + stars(sp + 5.0, 21.0)) * (1.0 - sat(3.0 * luma(img)));
 
     // light echoes: where this pixel lies round the cover says which band it shows (bass to the
     // left and right, the highs up and down, the same in all four quarters) and how far out it lies
     // says how long ago
-    vec2 ev = gq * GS;                                                   // p relative to the cover's centre
+    vec2 ev = gq0 * GS;                                                 // p relative to the cover's centre
     float er = length(ev);
     vec2 edir = ev / max(er, 1e-3), eq = rot(0.045 * t) * ev;            // the pattern turns: bass and highs change places round the cover
     float ef = 0.04 + 0.72 * abs(atan(eq.y, abs(eq.x) + 1e-5)) / (0.5 * PI);
     float now = pow(spec(ef), 1.3);
     // the drop throws a shockwave out through the clouds
     float sw = (er - 0.60 - 2.8 * (1.0 - u_impact)) / 0.22, shock = exp(-sw * sw) * u_impact;
+    // a kick is the cover's light flaring: the gas nearest the opening lights most
+    float klit = 1.0 + 0.15 * kl * exp(-0.45 * max(er - 0.70, 0.0));
 
     vec3 acc = vec3(0.0);
     // dithered start hides the slices. White noise that changes every frame, and the four
@@ -134,7 +146,8 @@ vec4 scene(vec2 p, vec2 uv){
             body = mix(body, hue * luma(body) * 1.15, 0.6 * u_has_art);
             vec3 e = body * (0.2 + 0.6 * gas) * (0.4 + 1.2 * detail * detail) * (0.22 + 2.3 * lvl + 7.0 * front * (0.30 + 0.70 * u_big) + 5.0 * shock)
                    + mix(body, C_HOT, 0.5) * (lvl * lvl + 2.0 * front * (0.30 + 0.70 * u_big)) * (0.22 + 0.5 * gas)   // where the music is loud the ring burns pale
-                   + C_HOT * g4 * (0.1 + 0.5 * u_kick * u_big + 0.3 * u_drop);                // cores flare on kicks
+                   + C_HOT * g4 * (0.1 + 0.5 * kl + 0.3 * u_drop);                            // cores flare on kicks
+            e *= klit;
             // emission is tied to opacity (front-to-back "over"), so however much gas lies along
             // the ray the result can never exceed the gas colour: no white-out inside a cloud
             float ag = 1.0 - exp(-gas * 0.65 * ds);
@@ -151,22 +164,23 @@ vec4 scene(vec2 p, vec2 uv){
     // (many fine ones, soft-edged: a few broad wedges looked like a poster's rays)
     float shaft = smoothstep(0.10, 0.46, fbm(edir * 3.4 + vec2(0.05 * u_flow, 3.0)) * fbm(edir * 10.0 - vec2(0.0, 0.07 * u_flow)))
                 * exp(-1.1 * max(er - 0.70, 0.0)) * smoothstep(0.60, 0.95, er);
-    col += mix(C_MID, C_HI, 0.5) * shaft * (0.04 + 0.13 * u_energy + 0.28 * u_drop + 0.45 * u_impact) * (0.30 + 0.70 * (1.0 - T)) * (1.0 - 0.5 * u_build);
+    col += mix(C_MID, C_HI, 0.5) * shaft * (0.04 + 0.13 * u_energy + 0.28 * u_drop + 0.45 * u_impact + 0.15 * kl) * (0.30 + 0.70 * (1.0 - T)) * (1.0 - 0.5 * u_build);
     // the rim of the opening burns with what sounds now: the inner wall of the gas, lit by the cover
     // (thin, in wisps, and only as bright as its band: a steady bright ring here reads as an eye)
     float rim = exp(-pow((gr - 0.415) / 0.024, 2.0)) * (0.30 + 1.4 * fbm(edir * 4.5 + vec2(2.0, 4.0 * er - 0.25 * u_flow)));
-    col += mix(C_MID, C_HI, 0.6 * now) * rim * (0.05 + 1.0 * now * now + 0.20 * u_kick * u_big);
+    col += mix(C_MID, C_HI, 0.6 * now) * rim * (0.05 + 1.0 * now * now + 0.50 * kl);
     // young stars in the clouds, each on its own band: they flare, with a cross of light, when it sounds
     for (int k = 0; k < 12; k++){
         vec3 h = hash23(vec2(float(k) * 13.0 + 5.0, floor(u_seed * 1000.0) + 77.0));
         vec2 sv = sp - (h.xy * 2.0 - 1.0) * vec2(1.80, 1.02);
-        float a = max(spec(0.08 + 0.70 * h.z), 0.75 * specAt(0.08 + 0.70 * h.z, 0.016)), fl = a * a, sr = length(sv);
+        float a = min(max(spec(0.08 + 0.70 * h.z), 0.75 * specAt(0.08 + 0.70 * h.z, 0.016)) + 0.50 * kl, 1.0), fl = a * a, sr = length(sv);
         float cross_ = exp(-abs(sv.x) / 0.0028 - abs(sv.y) / (0.010 + 0.11 * fl)) + exp(-abs(sv.y) / 0.0028 - abs(sv.x) / (0.010 + 0.11 * fl));
         col += mix(C_HI, C_HOT, 0.6) * (exp(-sr * sr / 2.5e-5) * (0.45 + 2.6 * fl) + glow(sr, 0.020) * (0.03 + 0.22 * fl) + cross_ * 0.55 * fl)
              * (1.0 - hole) * (0.35 + 0.65 * T);
     }
     // star dust streams out past the camera, faster and longer when the song is loud
-    col += dustStream(ev, 0.55 * u_flow, 0.25 * u_energy + 0.75 * u_drop) * (0.16 + 0.40 * u_energy + 0.55 * u_drop) * (1.0 - 0.6 * u_build);
+    // (and it surges on every kick, with the flight)
+    col += dustStream(ev, 0.55 * u_flow + 0.8 * u_kick_acc, 0.25 * u_energy + 0.75 * u_drop + 0.5 * kl) * (0.16 + 0.40 * u_energy + 0.55 * u_drop + 0.20 * kl) * (1.0 - 0.6 * u_build);
     // the song's clock: a comet crosses the top of the frame once, left to right, a straight gas
     // tail and a curved dust tail behind it
     {
