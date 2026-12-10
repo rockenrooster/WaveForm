@@ -121,6 +121,10 @@ if True:
     assert code == 2, out
     code, out, _ = call("lyrics", {"song": title, "style": None})
     assert code == 0 and out[0]["style"] is None and "lyrics_styles" not in json.loads(USER.read_text(encoding="utf-8")), out
+    code, out, _ = call("lyrics", {"song": title, "skip_parens": True})
+    assert code == 0 and out[0]["skip_parens"] is True and json.loads(USER.read_text(encoding="utf-8"))["lyrics_no_parens"] == [title], out
+    code, out, _ = call("lyrics", {"song": title, "skip_parens": False})
+    assert code == 0 and out[0]["skip_parens"] is False and "lyrics_no_parens" not in json.loads(USER.read_text(encoding="utf-8")), out
     code, out, _ = call("lyrics", {"song": title, "on": True})
     assert code == 0 and out[0]["on"] is True and "lyrics_off" not in json.loads(USER.read_text(encoding="utf-8")), out
     code, out, _ = call("lyrics", {"song": title, "text": "[00:10.00]First line here\n[00:14.50]Second line\n"})

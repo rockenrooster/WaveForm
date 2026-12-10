@@ -410,8 +410,8 @@ def settings(given: dict) -> int:
     merged = config.load(new, user=False)
     if merged["songs_dir"] and config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
         raise ValueError("The videos folder cannot be the songs folder or inside it: the songs folder is only read.")
-    for kept in ("drops", "lyrics_off", "lyrics_styles"):         # the drops placed in the app, the songs whose lyrics are
-        if old.get(kept):                                         # off and their own styles are not settings: they stay
+    for kept in ("drops", "lyrics_off", "lyrics_styles", "lyrics_no_parens"):   # what the app keeps per song (drops,
+        if old.get(kept):                                         # lyrics off, their styles, ( ) left out) is not a setting: it stays
             new[kept] = old[kept]
     _write_user(new)
     say({"saved": str(path), "settings": _settings(config.load())})
@@ -573,6 +573,8 @@ def lyrics(req: dict) -> int:
                      song's tags; LRC text (with times) is used as it is; "" forgets what the app was given. The old
                      timing goes either way (the owner's own LRC is kept beside it as <title>.lrc.old).
       "on": bool     the song's lyrics in its video, or not (user.json "lyrics_off").
+      "skip_parens": bool  leave the song's words in ( ) out (user.json "lyrics_no_parens"); the timing made with the
+                     other choice goes, so they are timed again.
       "style": name  the song's own lyrics style (karaoke, highlight, rise, cinema), or null for Settings' (user.json
                      "lyrics_styles"). The answer has "style" (its own or null) and "default_style" (Settings').
       "time": true   time the written lyrics now, by listening ({"event": "progress", "frac"} lines first; the
@@ -615,6 +617,18 @@ def lyrics(req: dict) -> int:
         else:
             user.pop("lyrics_styles", None)
         _write_user(user)
+    if "skip_parens" in req:
+        if not isinstance(req["skip_parens"], bool):
+            raise ValueError('"skip_parens" must be true or false')
+        user = _user()
+        skip = [t for t in user.get("lyrics_no_parens", []) if t != title] + ([title] if req["skip_parens"] else [])
+        if skip:
+            user["lyrics_no_parens"] = skip
+        else:
+            user.pop("lyrics_no_parens", None)
+        _write_user(user)
+        if lrc.is_file() and not own():                           # the timing it had was made with the other choice
+            lrc.unlink()
     if "on" in req:
         if not isinstance(req["on"], bool):
             raise ValueError('"on" must be true or false')
@@ -636,7 +650,8 @@ def lyrics(req: dict) -> int:
             if not timing.ready():
                 raise ValueError("The speech model is not downloaded yet (Settings, Lyrics).")
             with quiet():
-                body, heard = timing.time_lyrics(song, text, 0.0, title, lambda x: say({"event": "progress", "frac": round(x, 3)}))
+                body, heard = timing.time_lyrics(song, text, 0.0, title, lambda x: say({"event": "progress", "frac": round(x, 3)}),
+                                                 timing.skip_parens(config.load(), title))
             config.write_atomic(lrc, body)
     cfg = config.load()
     text, src = timing.written(root, song)
@@ -645,7 +660,8 @@ def lyrics(req: dict) -> int:
         lines = [[round(l.t0, 2), l.text] for l in lyr.parse_lrc(lrc.read_text(encoding="utf-8-sig"))]
     say({"song": title, "lines": lines, "timed": None if not lrc.is_file() else "own" if own() else "auto",
          "written": text, "from": src, "on": title not in (cfg.get("lyrics_off") or []), "model": timing.ready(),
-         "style": (cfg.get("lyrics_styles") or {}).get(title), "default_style": cfg["look"].get("lyrics_style", "karaoke"),
+         "style": (cfg.get("lyrics_styles") or {}).get(title), "default_style": cfg["look"].get("lyrics_style", "highlight"),
+         "skip_parens": timing.skip_parens(cfg, title),
          "to_fetch": timing.to_fetch(), **({"heard": round(heard, 3)} if heard is not None else {})})
     return 0
 

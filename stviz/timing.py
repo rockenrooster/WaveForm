@@ -80,12 +80,14 @@ def tag_text(path: Path) -> str | None:
     return None
 
 
-def written_lines(text: str) -> list[str]:
-    """The sung lines of a lyrics text: section labels ("[Chorus]", "Intro:"), words in ( ) and empty lines left out.
-    Words in ( ) are backing vocals and echoes, sung over or under the line, which the model cannot place (the owner:
-    "ignore lyrics in "()" it seems to have a hard time with them"); they may run over a line's end."""
-    text = re.sub(r"\([^()]*\)", " ", text)                  # ( ... ), also across lines; then a stray ( or ) goes
-    text = text.replace("(", " ").replace(")", " ")
+def written_lines(text: str, skip_parens: bool = False) -> list[str]:
+    """The sung lines of a lyrics text: section labels ("[Chorus]", "Intro:") and empty lines left out, and with
+    skip_parens words in ( ) too: backing vocals and echoes sung over or under the line, which the model can place
+    badly. That is a song's own choice, off unless asked for (the owner: "make the () rule opt in"; user.json
+    "lyrics_no_parens"). ( ) may run over a line's end."""
+    if skip_parens:
+        text = re.sub(r"\([^()]*\)", " ", text)              # ( ... ), also across lines; then a stray ( or ) goes
+        text = text.replace("(", " ").replace(")", " ")
     out = []
     for raw in text.splitlines():
         line = " ".join(raw.strip().split())
@@ -390,9 +392,9 @@ def _window(times, k: int, n: int, duration: float) -> tuple[float, float]:
 
 
 def time_lyrics(path: Path, text: str, duration: float = 0.0, title: str = "",
-                say=lambda frac: None) -> tuple[str, float]:
+                say=lambda frac: None, skip_parens: bool = False) -> tuple[str, float]:
     """The LRC for a song and its written lyrics, and the share of written words the model heard (0..1)."""
-    lines = written_lines(text)
+    lines = written_lines(text, skip_parens)
     words = [w for l in lines for w in l.split()]
     if not words:
         return "", 0.0
@@ -470,7 +472,12 @@ def style_for(cfg: dict, title: str) -> str:
     """A song's lyrics style: its own (the Lyrics sheet, user.json "lyrics_styles"), else Settings' for every song."""
     from .lyrics import STYLES
     own = (cfg.get("lyrics_styles") or {}).get(title)
-    return own if own in STYLES else cfg["look"].get("lyrics_style", "karaoke")
+    return own if own in STYLES else cfg["look"].get("lyrics_style", "highlight")
+
+
+def skip_parens(cfg: dict, title: str) -> bool:
+    """The song's words in ( ) are left out (its Lyrics editor)."""
+    return title in (cfg.get("lyrics_no_parens") or [])
 
 
 def wanted(cfg: dict, title: str) -> bool:
@@ -502,7 +509,7 @@ def prepare(root: Path, song: Path, cfg: dict, duration: float, say=lambda frac:
         elif not ready():
             return "lyrics not timed: the speech model is not downloaded (Settings, Lyrics)"
         else:
-            lrc, share = time_lyrics(song, text, duration, song.stem, say)
+            lrc, share = time_lyrics(song, text, duration, song.stem, say, skip_parens(cfg, song.stem))
             note = f"lyrics timed by listening ({share:.0%} of the words heard)"
         from .config import write_atomic
         write_atomic(out, lrc)
@@ -514,7 +521,8 @@ def prepare(root: Path, song: Path, cfg: dict, duration: float, say=lambda frac:
 # ------------------------------------------------------------------------------------------------ self-check
 def _selfcheck() -> None:
     text = '"Intro"\n[Chorus]\nAbove the clouds, a sea of white (white)\n(Oh-oh, oh-oh)\n\nUp here (up here), I’m safe as I can be\nUnstoppable (Unstop-\npable)\n'
-    lines = written_lines(text)
+    assert written_lines(text)[0] == "Above the clouds, a sea of white (white)", written_lines(text)   # kept unless asked
+    lines = written_lines(text, skip_parens=True)
     assert lines == ["Above the clouds, a sea of white", "Up here, I’m safe as I can be", "Unstoppable"], lines
     assert stale(f"[re:{AUTO}]\n") and not stale(f"[re:{AUTO} ({RULES})]\n") and not stale("[00:01.00]own\n")
     assert is_auto(f"[re:{AUTO} ({RULES})]") and not is_auto("[re:my editor]")

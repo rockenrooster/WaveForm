@@ -280,7 +280,7 @@ impl App {
                 }
                 ui.label(RichText::new(if on { "When a song has them" } else { "Never" }).color(TEXT));
             });
-            let mut style = self.get_str(&["look", "lyrics_style"], "karaoke");
+            let mut style = self.get_str(&["look", "lyrics_style"], "highlight");
             Self::row(ui, "Style", "How the words are drawn", |ui| {
                 let mut changed = false;
                 for (value, label, help) in [

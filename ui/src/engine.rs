@@ -320,7 +320,8 @@ impl Engine {
         // A song's lyrics switched on or off is a write to user.json: in turn with the settings. Timing them takes
         // minutes, so that runs on its own.
         let writes_user = matches!(api_command, "settings" | "drops")
-            || (api_command == "lyrics" && request.as_ref().is_some_and(|r| r.get("on").is_some() || r.get("style").is_some()));
+            || (api_command == "lyrics"
+                && request.as_ref().is_some_and(|r| r.get("on").is_some() || r.get("style").is_some() || r.get("skip_parens").is_some()));
         let task = move || {
             let Some(job) = Job::new() else {
                 done(Err("Windows refused to make a job object for the engine.".into()));

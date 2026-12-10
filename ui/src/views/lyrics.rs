@@ -301,6 +301,15 @@ impl App {
                 ui.label(RichText::new(if on { "In this song's video" } else { "Not in this song's video" }).color(TEXT));
             });
         });
+        // Words in ( ): backing vocals and echoes. Left out only when asked: they are timed again then.
+        let mut skip = state.skip_parens;
+        if ui
+            .checkbox(&mut skip, "Leave out words in ( )")
+            .on_hover_text("Backing vocals and echoes in ( ) are not shown and not timed. The lyrics are timed again.")
+            .changed()
+        {
+            self.change_lyrics(json!({"skip_parens": skip}));
+        }
         // This song's own style, or Settings' for every song.
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Style").color(TEXT));
@@ -354,7 +363,7 @@ impl App {
                 }
             }
             if views::button(ui, if state.from.as_deref() == Some("app") { "Edit…" } else { "Paste lyrics…" })
-                .on_hover_text("One sung line a line. Lines like [Chorus] and words in ( ) are left out.")
+                .on_hover_text("One sung line a line. Lines like [Chorus] are left out.")
                 .clicked()
             {
                 self.lyrics.editing = Some(state.written.clone().unwrap_or_default());

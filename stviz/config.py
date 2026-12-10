@@ -20,11 +20,12 @@ DEFAULTS = {
     "timing": {"drops": True},                                   # false: no drop finding at all (no rings, flashes, builds)
     "react": {"camera": 1.0, "kick_light": 1.0, "flash": 1.0},   # multipliers on the house reactions (gl.HOUSE)
     "look": {"default": "emblem", "emblem_colors": "cover", "badge": "",      # badge: a picture for the Default looks' disc; empty: WaveForm's
-             "lyrics": True, "lyrics_style": "karaoke",          # lyrics in the video, when a song has them (stviz/lyrics.py)
+             "lyrics": True, "lyrics_style": "highlight",        # lyrics in the video, when a song has them (stviz/lyrics.py)
              "lyrics_room": True},                                # and the figure moves up a little to make room for them
     "added_songs": [],                                           # songs from anywhere, beside the songs folder's (the app's drag and drop)
     "lyrics_off": [],                                            # songs whose lyrics stay out of their video (the app's Lyrics sheet)
     "lyrics_styles": {},                                         # song title = its own lyrics style, over [look] lyrics_style
+    "lyrics_no_parens": [],                                      # songs whose words in ( ) are left out (their Lyrics editor)
 }
 
 

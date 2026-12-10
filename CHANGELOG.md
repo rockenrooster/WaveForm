@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.26
+
+- Lyrics: leaving out words in ( ) is a song's own choice now, off unless you tick "Leave out words in ( )" in its Lyrics editor (they are then timed again).
+- Highlight is the lyrics style unless you choose another: it lights the whole line, so it does not depend on each word's timing.
+
 ## 0.1.0.25
 
 - Lyrics: words in ( ), backing vocals and echoes such as "(Fall away)" or "(Oh-oh-oh)", are left out: they are sung over or under the line and could not be timed well. Lyrics timed before this are timed again when their song is made (lyrics you timed yourself are never touched).

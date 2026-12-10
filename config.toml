@@ -41,7 +41,7 @@ emblem_colors     = "cover"        # that look's colours. cover: the emblem and 
 badge             = ""             # the picture in the disc of the Default looks: a round logo of your own (Settings).
                                    # "" = WaveForm's badge (assets/badge.png)
 lyrics            = true           # a song's lyrics in its video when it has them (its tags, or lyrics/<title>.*)
-lyrics_style      = "karaoke"      # karaoke | highlight | rise | cinema (stviz/lyrics.py)
+lyrics_style      = "highlight"    # karaoke | highlight | rise | cinema (stviz/lyrics.py)
 lyrics_room       = true           # in a song with lyrics the figure moves up a little and shrinks, to make room for them
 scenes   = []                      # empty = all. Or a whitelist, e.g. ["halo", "nebula"]
 palettes = []                      # empty = all 16 (used when palette_source = "random")

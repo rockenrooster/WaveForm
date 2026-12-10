@@ -70,6 +70,8 @@ pub struct Lyrics {
     /// The song's own style (none: Settings'), and Settings' style for every song.
     pub style: Option<String>,
     pub default_style: String,
+    /// The song's words in ( ) are left out of its timed lyrics.
+    pub skip_parens: bool,
 }
 
 #[derive(Deserialize, Default, Clone)]
