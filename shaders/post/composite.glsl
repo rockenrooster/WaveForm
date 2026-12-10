@@ -89,7 +89,10 @@ vec3 lyric(vec3 c, vec2 px, sampler2D tex, vec4 box, vec4 look, vec4 mode, int s
     vec3 rest = vec3(0.66);                        // not sung yet: a quieter white
     vec3 sung = mix(vec3(1.0), u_lyr_accent, 0.32);
     float lit = 0.0, glow = 0.0, edge = 0.55;
-    if (m < 1.5){                                  // karaoke: brightens and takes colour as it is sung
+    if (m > 4.5){                                  // highlight: the whole line lit at once (look.w: how much, 0..1)
+        lit = look.w;
+        glow = 0.55 * look.w;
+    } else if (m < 1.5){                           // karaoke: brightens and takes colour as it is sung
         float feather = 0.004 + 0.75 * (abs(gx.x) + abs(gy.x));
         lit = smoothstep(look.w + feather, look.w - feather, uv.x);
         glow = 0.55 * smoothstep(look.w + 0.05, look.w - 0.10, uv.x);
@@ -111,7 +114,7 @@ vec3 lyric(vec3 c, vec2 px, sampler2D tex, vec4 box, vec4 look, vec4 mode, int s
         float go = textureGrad(tex, vec2(uv.x, uv.y - par.z * 0.14), gx, gy).a * par.w;
         c += u_lyr_accent * (ge + go) * 0.8 * u_lyr_glow * inside * look.z * u_fade;
         return mix(c, ink_r, clamp(letters, 0.0, 1.0));
-    } else {                                       // cinema: quiet capitals, and a hairline that draws itself
+    } else {                                       // cinema: quiet, and a hairline that draws itself
         rest = vec3(0.94);
         edge = 0.40;
     }
@@ -120,7 +123,7 @@ vec3 lyric(vec3 c, vec2 px, sampler2D tex, vec4 box, vec4 look, vec4 mode, int s
     c *= 1.0 - edge * s.g * a;                                                 // a dark edge: readable on any cover
     c += u_lyr_accent * s.b * glow * u_lyr_glow * inside * look.z * u_fade;   // the sung part glows
     c = mix(c, ink, clamp(s.r, 0.0, 1.0) * a);
-    if (m > 3.5){                                  // cinema's hairline
+    if (m > 3.5 && m < 4.5){                       // cinema's hairline
         float y = local.y - mode.w;                                            // pixels under the hairline's centre
         float x = (local.x / box.z * 0.5 + 0.5) - mode.y;                      // texture u from the letters' left
         float len = mode.z / (2.0 * box.z);                                    // the letters' width in u

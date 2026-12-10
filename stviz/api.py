@@ -61,7 +61,8 @@ SETTINGS = {
     ("look", "badge"): (str, None),                          # a picture of one's own in the Default looks' disc; "": WaveForm's
     ("look", "circle"): (bool, None),
     ("look", "lyrics"): (bool, None),                        # lyrics in the Default looks, when a song has them
-    ("look", "lyrics_style"): (str, ("karaoke", "rise", "cinema")),
+    ("look", "lyrics_style"): (str, ("karaoke", "highlight", "rise", "cinema")),
+    ("look", "lyrics_room"): (bool, None),                   # the figure moves up a little in a song with lyrics
     ("look", "title_pairing"): (bool, None),
     ("title", "show"): (str, ("intro", "always", "off")),
     ("title", "artist"): (str, None),
@@ -346,7 +347,7 @@ def still(req: dict) -> int:
                 if lines and world.meta.get("disc_art") == "emblem":      # the song's lyrics, as its video shows them
                     eng.lyrics = lyr.Track(eng, lines, cfg["look"].get("lyrics_style", "karaoke"), preview._pal(song, world, a),
                                            cfg["title"]["font"])
-                    eng.layout = lyr.LAYOUT
+                    eng.layout = lyr.LAYOUT if cfg["look"].get("lyrics_room", True) else (0.0, 1.0)
                 img = preview.shot(eng, song, world, preview._frame_index(song.f, at), a)
                 preview._save(img, Path(it["out"]))
             say({"path": str(it["out"]), "look": scene, "at": at})

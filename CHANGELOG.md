@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0.17
+
+- Lyrics: a fourth style, Highlight: Karaoke's layout, but the line lights up whole when its turn comes instead of filling as it is sung.
+- Skyline: the water is 22.5 % of the frame (it was a quarter), between the fifth and the quarter; the sun moved down with the horizon.
+- Lyrics: "Make room" in Settings (on unless you turn it off): in a song with lyrics the logo and its ring move up a little and shrink so the words sit under them; off, they stay in the middle at full size.
+- Lyrics, Cinema: the words as they are written, not in capitals ("jarring"), a little larger and lightly spaced; the hairline sits lower, clear of letters that hang below the line.
+
 ## 0.1.0.16
 
 - Lyrics, Rise: a word's glow is its own and soft all round. It had hard edges: a box round a word as it rose, a glow cut off in a straight line beside the last word, and a faint glow where the next words were still hidden.

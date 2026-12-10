@@ -72,7 +72,7 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
             lines = lyrics.load(ROOT, song.stem, f.duration)
             if lines:
                 eng.lyrics = lyrics.Track(eng, lines, cfg["look"].get("lyrics_style", "karaoke"), pal, cfg["title"]["font"])
-                eng.layout = lyrics.LAYOUT
+                eng.layout = lyrics.LAYOUT if cfg["look"].get("lyrics_room", True) else (0.0, 1.0)   # Settings: Make room
         enc = open_encoder(str(part), w, h, f.fps, str(song), f.duration, crf=cfg["video"]["crf"], preset=cfg["video"]["preset"])
         for i in range(f.n):
             t = i / f.fps

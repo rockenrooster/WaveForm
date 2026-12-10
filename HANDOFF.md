@@ -24,7 +24,9 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
 ## Lyrics and weighted kicks (2026-12-09)
 
 - Lyrics on the Default looks (`stviz/lyrics.py` draws them, `stviz/text.py` sets the type, `shaders/post/composite.glsl`
-  composites them). The owner picked three styles from draft videos: karaoke, rise, cinema (halo was dropped).
+  composites them). The owner picked three styles from draft videos: karaoke, rise, cinema (halo was dropped);
+  then asked for highlight (karaoke without the fill: the whole line lights up) and for cinema in normal case.
+  Settings > Lyrics > Make room (look.lyrics_room, on by default): the figure moves up for the lyrics.
 - Where they come from: the song file's lyrics tag, or `lyrics/<title>.txt` (pasted in the app); timed lyrics are
   `lyrics/<title>.lrc` (enhanced LRC, word times). `stviz/timing.py` times written lyrics by listening: faster-whisper
   (Whisper large-v3 turbo, int8 on the CPU, about 2 minutes a song) hears the words, a global alignment matches them

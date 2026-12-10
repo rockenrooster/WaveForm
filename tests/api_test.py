@@ -115,6 +115,11 @@ if True:
     assert code == 0 and out[0]["timed"] is None and (ROOT / "lyrics" / f"{title}.lrc.old").is_file(), out   # the owner's own LRC is kept aside
     code, out, _ = call("speech")
     assert code == 0 and isinstance(out[0]["ready"], bool) and out[0]["to_fetch"] >= 0, out
+    code, out, _ = call("settings", {"look": {"lyrics_room": False, "lyrics_style": "cinema"}})
+    assert code == 0 and out[0]["settings"]["look"]["lyrics_room"] is False and out[0]["settings"]["look"]["lyrics_style"] == "cinema", out
+    code, out, _ = call("settings", {"look": {"lyrics_style": "halo"}})
+    assert code == 2 and "one of" in out[0]["message"], out                   # a style that is not offered is refused
+    call("settings", {})
     with tempfile.TemporaryDirectory() as d:
         code, out, err = call("audio", {"song": title, "start": 20, "seconds": 3, "out": str(Path(d) / "a.wav")})
         print("audio:", code, out)

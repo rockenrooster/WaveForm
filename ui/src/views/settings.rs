@@ -285,14 +285,22 @@ impl App {
                 let mut changed = false;
                 for (value, label, help) in [
                     ("karaoke", "Karaoke", "The line fills with colour as it is sung; the next one waits under it"),
+                    ("highlight", "Highlight", "The line lights up whole when its turn comes; the next one waits under it"),
                     ("rise", "Rise", "Each word rises into place as it is sung"),
-                    ("cinema", "Cinema", "Quiet spaced capitals, a hairline drawn under them"),
+                    ("cinema", "Cinema", "Quiet, with a hairline drawn under the line as it is sung"),
                 ] {
                     changed |= ui.radio_value(&mut style, value.to_string(), label).on_hover_text(help).changed();
                 }
                 if changed {
                     self.set_setting(&["look", "lyrics_style"], json!(style));
                 }
+            });
+            let mut room = self.get_bool(&["look", "lyrics_room"], true);
+            Self::row(ui, "Make room", "In a song with lyrics, the logo and its ring move up a little and shrink, so the words sit under them", |ui| {
+                if views::toggle(ui, &mut room, "Make room").changed() {
+                    self.set_setting(&["look", "lyrics_room"], json!(room));
+                }
+                ui.label(RichText::new(if room { "The logo moves up for lyrics" } else { "The logo stays in the middle" }).color(TEXT));
             });
             Self::row(ui, "Speech model", "Times lyrics to the singing by listening, on this PC. Downloaded once.", |ui| {
                 self.speech_row(ui);

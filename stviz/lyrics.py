@@ -14,12 +14,16 @@ sung, in proportion to their length.
 The styles (config [look] lyrics_style, Settings in the app; the owner chose these three from draft videos):
   karaoke  the line being sung, large, filling with colour from left to right as it is sung; the next one under it,
            small and dim, which moves up when its turn comes
+  highlight  karaoke's layout, but the line lights up whole when its turn comes: no fill that follows the singing
+           (the owner: "a version of #1 that doesn't have the sing along animation and just highlights the whole line")
   rise     one line; each word rises into place and lights up as it is sung, then settles to white
-  cinema   one line in spaced capitals, quiet; a hairline under it draws itself out as the line is sung
+  cinema   one line, quiet and lightly spaced, as written (capitals were "jarring"); a hairline under it draws itself
+           out as the line is sung
 
 To make room the figure (badge, spectrum, clock) rises and shrinks a little in a song with lyrics: LAYOUT, applied
-by the engine to the Default looks (gl.Engine._disc_uniforms). Everything is drawn in the final pass, after the
-grade, like the title card (shaders/post/composite.glsl), so the text never blooms or smears.
+by the engine to the Default looks (gl.Engine._disc_uniforms), unless Settings say not to (config [look] lyrics_room).
+Everything is drawn in the final pass, after the grade, like the title card (shaders/post/composite.glsl), so the
+text never blooms or smears.
 """
 from __future__ import annotations
 
@@ -33,7 +37,7 @@ from PIL import Image, ImageFilter
 
 from .text import Face, fit
 
-STYLES = ("karaoke", "rise", "cinema")
+STYLES = ("karaoke", "highlight", "rise", "cinema")
 LAYOUT = (0.15, 0.85)          # the figure's lift (p units, + is up) and scale in a song with lyrics
 GAP_CLEAR = 4.0                # a gap longer than this between lines clears the screen ...
 PREVIEW = 1.5                  # ... and the next line shows this long before it starts
@@ -177,7 +181,7 @@ class Track:
             "big": (round(0.050 * h), "SemiBold", 0.0, False),
             "small": (round(0.029 * h), "Regular", 0.01, False),
             "rise": (round(0.054 * h), "SemiBold", 0.0, False),
-            "cinema": (round(0.034 * h), "Regular", 0.16, True),
+            "cinema": (round(0.039 * h), "Regular", 0.035, False),
         }[role]
 
     def pic(self, i: int, role: str) -> _Pic:
@@ -289,26 +293,30 @@ class Track:
         k, nxt = self.at(t)
         cur = self.lines[k] if k >= 0 else None
         style = self.style
-        lift = -0.0035 * h * kick if style in ("karaoke", "rise") else 0.0
+        lift = -0.0035 * h * kick if style in ("karaoke", "highlight", "rise") else 0.0
 
         def visible(lyr: Lyric) -> float:                      # a line's own fade in and out
             return _smooth((t - (lyr.t0 - 0.10)) / 0.22) * _smooth((lyr.t1 + 0.18 - t) / 0.30)
 
         small = self._spec("small")[0] / self._spec("big")[0]
-        if style == "karaoke":
+        if style in ("karaoke", "highlight"):
+            whole = style == "highlight"                        # the line lights up whole (mode 5), not as it is sung
             y_cur, y_next = 0.868 * h, 0.936 * h
             if k - 1 >= 0:                                      # the line before: leaves upwards as this one takes its place
                 prev = self.lines[k - 1]
                 o = _smooth((t - prev.t1) / 0.28)
                 if o < 1.0 and t >= prev.t0:
-                    slots.append((self.pic(k - 1, "big"), w / 2, y_cur - 0.045 * h * o + lift, 1.0, 1.0, 1.0 - o, 1.0, 1, None))
+                    slots.append((self.pic(k - 1, "big"), w / 2, y_cur - 0.045 * h * o + lift, 1.0, 1.0, 1.0 - o, 1.0, 5 if whole else 1, None))
             if cur is not None and t < cur.t1 + 0.3:
                 p = self.pic(k, "big")
                 m = _smooth((t - cur.t0) / 0.32)                # it was the small line under: it moves up and grows into place
                 o = _smooth((t - cur.t1) / 0.28)                # after it is sung (and before a pause) it leaves upwards
                 s = small + (1 - small) * m
                 y = y_next + (y_cur - y_next) * m - 0.045 * h * o
-                slots.append((p, w / 2, y + lift, s, s, (0.55 + 0.45 * m) * (1 - o), self._fill(cur, p, t), 1, None))
+                if whole:                                       # lit as its turn comes, in a fifth of a second
+                    slots.append((p, w / 2, y + lift, s, s, (0.55 + 0.45 * m) * (1 - o), _smooth((t - cur.t0 + 0.04) / 0.20), 5, None))
+                else:
+                    slots.append((p, w / 2, y + lift, s, s, (0.55 + 0.45 * m) * (1 - o), self._fill(cur, p, t), 1, None))
             if nxt >= 0:                                        # the line after: small and dim under it
                 lyr = self.lines[nxt]
                 together = cur is not None and lyr.t0 - cur.t1 < GAP_CLEAR
@@ -357,8 +365,8 @@ class Track:
                 p.tex.use(units[n])
                 params[f"u_lb{n}"] = (float(cx), float(cy), float(p.w / 4.0), float(p.h / 4.0))   # half size on screen: 2x texture
                 params[f"u_lk{n}"] = (float(sx), float(sy), float(max(min(alpha, 1.0), 0.0)), float(fill))
-                # cinema: where its hairline goes, pixels under the picture's centre (just under the baseline)
-                rule = (p.base - 0.5) * p.h / 2.0 + 0.30 * p.size if mode == 4 else 0.0
+                # cinema: where its hairline goes, pixels under the picture's centre (under the baseline, clear of g, p, y)
+                rule = (p.base - 0.5) * p.h / 2.0 + 0.42 * p.size if mode == 4 else 0.0
                 params[f"u_lm{n}"] = (float(mode), float(p.left), float(p.ink_w), float(rule))
                 if words and n < 2:
                     arr = np.zeros((MAX_WORDS, 4), np.float32)
