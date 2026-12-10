@@ -11,8 +11,7 @@ every picture; `docs/UI_PLAN.md` is the plan for the desktop app.
 - **Do not open that folder's `.py` or `.md` files** (`music_pipeline.py`, `VISUALIZATION_ENGINE_PLAN.md`): they
   belong to another agent's pipeline, and the owner said not to read them.
 - **Render only when the owner asks.** A render takes the whole GPU for minutes per song and hours for the batch.
-  "Stop all generation" (2026-12-08), and again "stop renders please" (2026-12-10, after the lyrics drafts), is in
-  force until they ask for one. Test stills and the tests are fine.
+  "Stop all generation" (2026-12-08) is in force until they ask for one. Test stills and the tests are fine.
 - **Reviews are whole videos, moved to `D:\Shared`** (the owner's review folder since 2026-12-09). No clips, no reels, and do not send files to
   the owner ("no more sends"): say in a line of text what is where.
 - **Commit, push and release app changes once they are done and tested; no need to ask each time** (the owner,
