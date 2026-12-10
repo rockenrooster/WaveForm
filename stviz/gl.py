@@ -25,7 +25,7 @@ POST = dict(bloom=0.9, threshold=0.7, exposure=1.0, vignette=0.35, ca=1.0, grain
 # Everything a kick does is scaled by how big the moment is (hit_gain: "big"): the owner found the
 # old flat reactions "too much in quiet parts and quiet songs and not enough in big drops".
 HOUSE = dict(
-    punch=0.0124,       # zoom-in on a kick at full size (inside a drop of an intense song), fraction of the frame. Was 0.019: "camera shake/zoom for normal kicks is still a little much, reduce 35%"
+    punch=0.0124,       # zoom-in on a kick at full size (the song's heaviest kicks inside a drop of an intense song), fraction of the frame. Was 0.019: "camera shake/zoom for normal kicks is still a little much, reduce 35%"
     punch_impact=0.045, # ... and on a drop impact
     flash=1.0,          # white flash on drop impact (hides the scene cut)
     ca=0.0015,          # resting chromatic aberration at the corners, uv units
@@ -204,7 +204,7 @@ def _smooth(t):
 
 
 def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: float = 0.0) -> np.ndarray:
-    """[m, 5] float32, one row per drum hit of the song (Features.hits): frame, amp, ring, soft, size.
+    """[m, 6] float32, one row per drum hit of the song (Features.hits): frame, amp, ring, soft, size, zoom.
 
     amp  : what the hit is worth as a kick, 0..1. Every hard hit (strength 0.9 and over) is 1: a
            reaction that follows the raw strength made equal hits unequal ("not all kicks are
@@ -221,7 +221,13 @@ def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: floa
            soft, and so is every hit of a calm song (song_soft). The hit that carries a drop's ring is
            at least as soft as ring_soft asks (a world's meta "ring_soft": its ring slow and broad, its
            kicks as crisp as the song's. Eclipse, skyline: "softer and slower, similar to the clouds one").
-    size : 1.8 for the drop's ring (it goes that much further than x = 1), else 1."""
+    size : 1.8 for the drop's ring (it goes that much further than x = 1), else 1.
+    zoom : what the hit is worth to the camera (the zoom-in, the disc's swell): its kick's weight against the song's
+           heaviest kicks, 0..1. A kick is weighed by how far it lifts the low end over what was sounding (the
+           analysis' kick column, 6 dB nothing .. the song's heavy kicks all of it); a snare, a clap or a synth stab
+           (no low jump) is nothing. The owner: "lighter beats shouldn't have the same weight as heavier beats on
+           the same song". The level of the low end could not do this: a held sub-bass makes every stab in a drop
+           as loud down there as a kick."""
     H = getattr(f, "hits", None)
     H = np.zeros((0, 4), np.float32) if H is None else np.asarray(H, np.float32)
     if H.shape[1] < 4:
@@ -238,41 +244,45 @@ def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: floa
             opens = np.insert(opens, k, True)
     if not len(H):
         return np.zeros((0, 5), np.float32)
-    fr, s, punch = H[:, 0], np.where(opens, np.maximum(H[:, 1], 1.0), H[:, 1]), H[:, 2]
+    fr, s, punch, kk = H[:, 0], np.where(opens, np.maximum(H[:, 1], 1.0), H[:, 1]), H[:, 2], H[:, 3]
     amp = _smooth((s - 0.40) / 0.50)
+    heavy = max(0.65, float(np.percentile(kk[kk > 0], 90))) if (kk > 0).any() else 0.65   # the song's heavy kicks (at least a 9.5 dB jump)
+    zoom = np.clip((kk - 0.40) / (heavy - 0.40), 0.0, 1.0)
     ring = np.where(opens, 1.25 * (0.45 + 0.55 * song), 0.0)
     sm = 1.0 - punch * (1.0 - 0.8 * soft)
     sm = np.where(opens, np.maximum(sm, 1.0 - punch * (1.0 - 0.8 * max(soft, ring_soft))), sm)
-    return np.stack([fr, amp, ring, sm, np.where(opens, 1.8, 1.0)], axis=1).astype(np.float32)
+    return np.stack([fr, amp, ring, sm, np.where(opens, 1.8, 1.0), zoom], axis=1).astype(np.float32)
 
 
-def hits_at(tab: np.ndarray, i: int, fps: int) -> tuple[float, np.ndarray]:
-    """What the drum hits amount to at frame i: the kick impulse (u_kick) and the rows of u_hits
-    ([HITS, 4]: seconds since the hit, its ring's brightness, how soft, its size; newest first).
+def hits_at(tab: np.ndarray, i: int, fps: int) -> tuple[float, np.ndarray, float]:
+    """What the drum hits amount to at frame i: the kick impulse (u_kick), the rows of u_hits
+    ([HITS, 4]: seconds since the hit, its ring's brightness, how soft, its size; newest first) and the
+    camera's impulse (the same shape, from each hit's zoom: only kicks, as heavy as they are).
     A crisp hit's impulse jumps to its amp and decays in 0.18 s; a soft one swells over a tenth of
     a second and takes twice as long to go."""
     rows = np.zeros((HITS, 4), np.float32)
     rows[:, 0] = 99.0
     k1 = int(np.searchsorted(tab[:, 0], i, side="right")) if len(tab) else 0
-    kick, n = 0.0, 0
-    for fr, amp, ring, sm, size in tab[max(0, k1 - 40):k1][::-1]:
+    kick, zoom, n = 0.0, 0.0, 0
+    for fr, amp, ring, sm, size, zw in tab[max(0, k1 - 40):k1][::-1]:
         age = (i - fr) / fps
         if age > 2.2:
             break
         ta, tau = 0.09 * sm, 0.18 + 0.20 * sm
         rise = 1.0 if age >= ta else float(_smooth((age + 1.0 / fps) / (ta + 1.0 / fps)))
-        kick = max(kick, float(amp) * rise * float(np.exp(-max(age - ta, 0.0) / tau)))
+        env = rise * float(np.exp(-max(age - ta, 0.0) / tau))
+        kick, zoom = max(kick, float(amp) * env), max(zoom, float(zw) * env)
         if ring > 0.003 and n < HITS and age < 1.25 * size:
             rows[n] = (age, ring, sm, size)
             n += 1
-    return kick, rows
+    return kick, rows, zoom
 
 
 def disc_radius(r0: float, pulse: float, u: dict) -> float:
     """The disc's radius this frame: it swells with the bass and the kick, as much as the moment
     is big (u["big"], hit_gain; 1 when absent). The only copy of this formula; the shaders get its
     result as u_disc.z."""
-    return r0 * (1.0 + pulse * (0.045 * u["bass"] + 0.035 * u["kick"]) * (0.25 + 0.75 * u.get("big", 1.0)))
+    return r0 * (1.0 + pulse * (0.045 * u["bass"] + 0.035 * u.get("zoom", u["kick"])) * (0.25 + 0.75 * u.get("big", 1.0)))
 
 
 def cover_px(h: int, *scenes) -> int:
@@ -367,7 +377,9 @@ class Engine:
         self.p_up, self.v_up = post("up.glsl")
         self.p_comp, self.v_comp = post("composite.glsl")
         _set(self.p_down, u_a=0, u_b=1, u_r=2)
-        _set(self.p_comp, u_a=0, u_b=1, u_bloom=2, u_overlay=3, u_cover=4, u_r=5)
+        _set(self.p_comp, u_a=0, u_b=1, u_bloom=2, u_overlay=3, u_cover=4, u_r=5, u_l0=6, u_l1=7, u_l2=8)
+        self.lyrics = None                                # a lyrics.Track: drawn in the final pass when set
+        self.layout = (0.0, 1.0)                          # the Default looks' lift and scale (lyrics.LAYOUT when they show)
         self.cover_k = 1.0
         self.song = 1.0                                   # the song's size (song_gain): scales every kick reaction
         self.soft = 0.0                                   # how smooth its hits are drawn (song_soft)
@@ -458,6 +470,10 @@ class Engine:
         mix = float(mix) if b is not None else 0.0
         self._kl = ((1.0 - mix) * a.kick_light + mix * (b or a).kick_light) * float(self.react.get("kick_light", 1.0))
         self._disc = self._disc_uniforms(a, b or a, mix, u)
+        if self.layout != (0.0, 1.0) and a.meta.get("disc_art") == "emblem":   # lyrics: the figure makes room under it
+            lift, s = self.layout
+            x, y, r = self._disc["u_disc"]
+            self._disc["u_disc"], self._disc["u_disc0"] = (x * s, y * s + lift, r * s), self._disc["u_disc0"] * s
         tr = self._draw(circle, u, pal) if circle is not None else None           # first: a world may mirror it (u_ring)
         ta = self._draw(a, u, pal, tr) if mix < 0.999 or a.feedback else None
         tb = self._draw(b, u, pal, tr) if b is not None and (mix > 0.001 or b.feedback) else None
@@ -470,16 +486,17 @@ class Engine:
     def scalars(self, f: Features, i: int) -> dict:
         """Frame i's values as the engine hands them to the shaders: the analysis' scalars, with the
         kick impulse rebuilt from the drum hits (hits_at: kick and snare, every hard hit equal, soft
-        in a calm song), how big the moment is ("big") and the hits themselves ("hits", "soft")."""
+        in a calm song), the camera's ("zoom": kicks only, each as heavy as it is), how big the moment
+        is ("big") and the hits themselves ("hits", "soft")."""
         u = f.scalars(i)
         c = self._hitc
         hs = max(self.soft, self.hit_soft)                  # a world may draw every hit softer than the song asks (its rings slower, broader)
         if c is None or c[0] is not f or c[1:3] != (self.song, (hs, self.ring_soft)):
             c = self._hitc = (f, self.song, (hs, self.ring_soft), hit_table(f, self.song, hs, self.ring_soft))
         if getattr(f, "hits", None) is not None:
-            u["kick"], u["hits"] = hits_at(c[3], i, f.fps)
+            u["kick"], u["hits"], u["zoom"] = hits_at(c[3], i, f.fps)
         else:                                               # an analysis from before the hits existed
-            u["hits"] = hits_at(c[3], i, f.fps)[1]
+            u["hits"], u["zoom"] = hits_at(c[3], i, f.fps)[1], u["kick"]
         u["big"] = self.song * hit_gain(u["energy"], u["drop"])
         u["soft"] = self.soft
         return u
@@ -562,6 +579,10 @@ class Engine:
              u_sat=P["sat"] * (1 - H["build_desat"] * build),
              u_contrast=P["contrast"],
              u_flash=H["flash"] * fl * imp ** 6,     # ~5 frames: a flash, not a fog
-             u_punch=cam * (H["punch"] * kick * big + H["punch_impact"] * imp * self.song))
+             u_punch=cam * (H["punch"] * u.get("zoom", kick) * big + H["punch_impact"] * imp * self.song))
+        if self.lyrics is not None:
+            self.lyrics.bind(self.p_comp, u["time"], u, self._disc["u_disc"])
+        else:
+            _set(self.p_comp, u_lyr_on=0.0)
         self.v_comp.render(moderngl.TRIANGLES, vertices=3)
         return self.out.read(components=3, alignment=1)

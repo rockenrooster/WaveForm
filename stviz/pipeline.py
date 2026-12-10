@@ -16,7 +16,7 @@ from . import cover
 from .config import write_atomic
 from .analyze import Features, analyze, drop_mix
 from .encode import open_encoder
-from .gl import Engine, cover_px, hex_to_linear, palettes, song_gain, song_soft
+from .gl import ROOT, Engine, cover_px, hex_to_linear, palettes, song_gain, song_soft
 from .overlay import title_alpha, title_card
 from .preview import flash_rate, luminance_cells, thumb
 
@@ -65,12 +65,20 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
             eng.set_overlay(title_card(w, h, song.stem, cfg["title"]["artist"], cfg["title"]["font"]))
         mix = drop_mix(f, cfg["look"]["drop_scene_share"]) if b else np.zeros(f.n, np.float32)
         pal = hex_to_linear(colors) if colors else palettes()[look.palette]
+        # Lyrics, on the Default looks, when the song has them (lyrics/<title>.lrc): the figure makes room under it
+        from . import timing
+        if timing.wanted(cfg, song.stem) and a.meta.get("disc_art") == "emblem":
+            from . import lyrics
+            lines = lyrics.load(ROOT, song.stem, f.duration)
+            if lines:
+                eng.lyrics = lyrics.Track(eng, lines, cfg["look"].get("lyrics_style", "karaoke"), pal, cfg["title"]["font"])
+                eng.layout = lyrics.LAYOUT
         enc = open_encoder(str(part), w, h, f.fps, str(song), f.duration, crf=cfg["video"]["crf"], preset=cfg["video"]["preset"])
         for i in range(f.n):
             t = i / f.fps
             fade = _ramp(cfg["timing"]["fade_in"], t) * _ramp(cfg["timing"]["fade_out"], f.duration - t)
-            frame = eng.frame(f, i, a, b, mix[i], pal=pal, seed=look.seed, fade=fade, overlay=title_alpha(t, f.duration, mode),
-                              circle=circle)
+            title = title_alpha(t, f.duration, mode) * (1.0 - eng.lyrics.presence(t) if eng.lyrics else 1.0)   # it gives way to lyrics
+            frame = eng.frame(f, i, a, b, mix[i], pal=pal, seed=look.seed, fade=fade, overlay=title, circle=circle)
             lum[i] = luminance_cells(thumb(frame, w, h))
             try:
                 enc.stdin.write(frame)

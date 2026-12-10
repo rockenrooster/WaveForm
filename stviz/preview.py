@@ -290,11 +290,21 @@ def _ring_name(world, a) -> str:
 
 # ---------------------------------------------------------------------------------- commands
 
+def _lyrics(eng: Engine, song: Song, world, a) -> None:
+    """--lyrics file.lrc [--lyrics-style name]: the song's lyrics on a Default look, as a render shows them."""
+    if getattr(a, "lyrics", None) and world.meta.get("disc_art") == "emblem":
+        from . import lyrics as L
+        lines = L.parse_lrc(Path(a.lyrics).read_text(encoding="utf-8-sig"), song.f.duration)
+        eng.lyrics = L.Track(eng, lines, a.lyrics_style, _pal(song, world, a))
+        eng.layout = L.LAYOUT
+
+
 def still(a):
     song = load_song(a.song, a.fps)
     eng = _engine(a)
     world = _load(eng, a.scene)
     i = _frame_index(song.f, a.at)
+    _lyrics(eng, song, world, a)
     img = shot(eng, song, world, i, a)
     _save(img, Path(a.out) if a.out else OUT / f"{a.scene}_{a.at}.png")
     print(f"  {song.name}, frame {i}, t={i / song.f.fps:.2f}s, {_ring_name(world, a)}, palette {_pal_name(world, a)}")
@@ -602,7 +612,8 @@ def main():
         p.set_defaults(fn=fn, **kw)
         return p
 
-    cmd("still", still, True).add_argument("--at", default="drop", help="calm, groove, drop or seconds")
+    p = cmd("still", still, True); p.add_argument("--at", default="drop", help="calm, groove, drop or seconds")
+    p.add_argument("--lyrics", help="an .lrc file: its lyrics on a Default look"); p.add_argument("--lyrics-style", default="karaoke")
     p = cmd("strip", strip, True)
     p.add_argument("--at", default="0"); p.add_argument("--step", type=float, default=10.0)
     p.add_argument("--n", type=int, default=16); p.add_argument("--cols", type=int, default=4); p.add_argument("--tag", default="")

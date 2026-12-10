@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0.15
+
+- Lyrics in the video, on the Default looks: the line being sung, timed to the singing. Three styles (Settings, Lyrics): Karaoke (the line fills with colour as it is sung, the next one waits under it), Rise (each word rises into place as it is sung) and Cinema (quiet spaced capitals with a hairline drawn under them). The figure in the middle moves up a little to make room.
+- Where lyrics come from: the song file's own lyrics tag (FLAC, MP3, MP4), or the new **Lyrics** sheet (paste them, or use an LRC file with times). Each song has its own switch.
+- WaveForm times lyrics itself, by listening: a speech model (Whisper large-v3 turbo) runs on the PC and the written words are matched to what it hears, word by word. It is downloaded once, on request (Settings, Lyrics, or the Lyrics sheet; about 1.7 GB, every file checked against its checksum), and a song's lyrics are timed when its video is made, or at once in the sheet. Only lyrics that are written down are timed; WaveForm never writes lyrics itself.
+- The camera's zoom on a kick follows the kick: a song's heaviest kicks zoom as before, lighter ones less, and snares, claps and synth stabs not at all (they used to zoom as much as the biggest kick). The same for the Default looks' badge swelling on a kick.
+- Halo, a lyrics style tried in the drafts, is not offered.
+
 ## 0.1.0.14
 
 - Fixed: WaveForm could close in the middle of a render (Windows records it as 0xC0000409 in WaveForm.exe), on some PCs a minute or so into every render. It read the engine's error output in a way Rust's standard library on Windows can abort on (a synchronous read of a pipe opened for asynchronous use); it now reads it the safe way, and keeps its last 64 KB. Found from a user's report: the crash offset led to std's Handle::read_to_end.

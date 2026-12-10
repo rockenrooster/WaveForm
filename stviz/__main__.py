@@ -399,6 +399,12 @@ def run(job: Job, cfg: dict, out_dir: Path, done: set, confirm: bool = False, em
                 tell({"event": "look", "index": k, "title": song.stem, "text": _describe(look), "drops": f.drops, "rings": f.rings,
                       "seconds": f.duration, "look": {"main": look.main, "drop": look.drop, "circle": look.circle,
                                                       "palette": look.palette, "seed": look.seed, "mood": look.mood}})
+                if manifest().get(look.main, {}).get("disc_art") == "emblem":    # lyrics show on the Default looks
+                    from . import timing
+                    say = lambda x, k=k, t=song.stem: tell({"event": "lyrics", "index": k, "title": t, "frac": round(x, 3)})
+                    note = timing.prepare(ROOT, song, cfg, f.duration, say if emit else lambda x: print(f"\r      timing the lyrics {x:4.0%}", end=""))
+                    if note:
+                        print(f"\r      {note}")
                 stats = render_song(song, out, cfg, f, look, progress=_events(tell, k) if emit else _progress())
                 try:
                     remember(look, song.stem)

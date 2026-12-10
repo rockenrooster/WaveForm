@@ -42,7 +42,8 @@ delete.
 ## Tools
 
 - Python is `.\.venv\Scripts\python.exe` (3.14; numpy, pillow, moderngl), with `PYTHONPATH` set to this folder for
-  `-m stviz...`. Nothing else is installed and nothing else is needed.
+  `-m stviz...`. Also faster-whisper (2026-12-09, the owner's yes): it times lyrics (`stviz/timing.py`). The app does
+  not bundle it: an installed copy downloads it with the speech model, on request, to `%LOCALAPPDATA%\WaveForm\speech`.
 - Run anything that renders or encodes from **PowerShell**. Python started from Git Bash does not find ffmpeg, and
   bare `python` in Git Bash is the Windows Store stub: it hangs.
 - In scripts that patch files, write Windows paths in raw strings. `\r`, `\f`, `\v`, `\a`, `\b`, `\n` in a plain

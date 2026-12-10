@@ -169,6 +169,8 @@ pub struct App {
     pub update_error: Option<String>,
     pub installing: bool,
     pub drops: views::drops::Editor,
+    pub lyrics: views::lyrics::Sheet,
+    pub speech: views::lyrics::Speech,
     screenshot: Option<(PathBuf, Instant)>,
     /// Renders started; the last one is `run`'s id.
     pub runs: u64,
@@ -263,6 +265,8 @@ impl App {
             update_error: None,
             installing: false,
             drops: views::drops::Editor::default(),
+            lyrics: views::lyrics::Sheet::default(),
+            speech: views::lyrics::Speech::default(),
             screenshot: std::env::var_os("WAVEFORM_SCREENSHOT").map(|p| (PathBuf::from(p), Instant::now())),
             runs: 0,
             settings_in_flight: 0,
@@ -392,6 +396,13 @@ impl App {
                     if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "drops") {
                         self.info = Some(info.clone());
                         self.open_drops(); // a development aid for screenshots
+                    }
+                    if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "lyrics") {
+                        self.info = Some(info.clone());
+                        if let Ok(title) = std::env::var("WAVEFORM_SELECT") {
+                            self.selected = [title].into();
+                        }
+                        self.open_lyrics(); // a development aid for screenshots
                     }
                 } else {
                     self.selected.retain(|t| info.songs.iter().any(|s| &s.title == t));
@@ -529,6 +540,10 @@ impl App {
             Msg::Timeline { song, result } => self.timeline_arrived(song, result),
             Msg::Drops { song, result } => self.drops_saved(song, result),
             Msg::Audio { out, result } => self.audio_arrived(out, result),
+            Msg::Lyrics { song, result } => self.lyrics_arrived(song, result),
+            Msg::LyricsProgress { song, frac } => self.lyrics_progress(song, frac),
+            Msg::Speech(result) => self.speech_arrived(result),
+            Msg::SpeechProgress { done, total } => self.speech_progress(done, total),
             Msg::CoversDone => {
                 // A song the engine gave no answer for (it stopped part way) has no cover: no endless shimmer.
                 if let Some(info) = &self.info {
@@ -556,7 +571,7 @@ impl App {
         let typing = ctx.text_edit_focused();
         // Esc belongs to an open list or the close dialog first: they close themselves.
         let esc_taken = self.close_asked || egui::Popup::is_any_open(ctx);
-        let sheet = self.settings_open || self.drops.open;
+        let sheet = self.settings_open || self.drops.open || self.lyrics.open;
         // Only read keys inside input_mut: egui's context lock is not re-entrant, so memory_mut in
         // there would hang the window for good.
         let (find, esc, all) = ctx.input_mut(|i| {
@@ -571,7 +586,9 @@ impl App {
             ctx.memory_mut(|m| m.request_focus(search));
         }
         if esc {
-            if self.drops.open {
+            if self.lyrics.open {
+                self.close_lyrics();
+            } else if self.drops.open {
                 self.close_drops();
             } else if self.settings_open {
                 self.settings_open = false;
@@ -745,7 +762,16 @@ impl App {
                         self.settings_open = !self.settings_open;
                         if self.settings_open {
                             self.close_drops();
+                            self.close_lyrics();
                         }
+                    }
+                    let lyrics_label = if self.lyrics.open { "Close lyrics" } else { "Lyrics" };
+                    if ui
+                        .add(egui::Button::new(lyrics_label).min_size(egui::Vec2::new(0.0, 32.0)))
+                        .on_hover_text("A song's lyrics in its video: from the song file or given here, timed by listening")
+                        .clicked()
+                    {
+                        if self.lyrics.open { self.close_lyrics() } else { self.open_lyrics() }
                     }
                     let drops_label = if self.drops.open { "Close drops" } else { "Drops" };
                     if ui
@@ -753,7 +779,12 @@ impl App {
                         .on_hover_text("Place a song's main and soft drops on its timeline")
                         .clicked()
                     {
-                        if self.drops.open { self.close_drops() } else { self.open_drops() }
+                        if self.drops.open {
+                            self.close_drops()
+                        } else {
+                            self.close_lyrics();
+                            self.open_drops()
+                        }
                     }
                     if self.updater.is_update_available() && !self.settings_open {
                         let dot = response.rect.right_top() + egui::Vec2::new(-4.0, 4.0);
@@ -839,7 +870,7 @@ impl eframe::App for App {
                 self.problems(ui, frame);
                 return;
             }
-            let covered = self.settings_open || self.drops.open; // the sheet's columns take no focus under it
+            let covered = self.settings_open || self.drops.open || self.lyrics.open; // the sheet's columns take no focus under it
             egui::Panel::left("songs")
                 .exact_size(320.0)
                 .resizable(false)
@@ -877,6 +908,7 @@ impl eframe::App for App {
             });
             self.settings_sheet(ui, sheet_rect, frame);
             self.drops_sheet(ui, sheet_rect);
+            self.lyrics_sheet(ui, sheet_rect, frame);
         });
     }
 

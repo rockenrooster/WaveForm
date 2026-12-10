@@ -48,3 +48,6 @@ __pycache__/
 /artifacts/
 /WaveForm.exe
 /.claude/settings.local.json
+
+# Lyrics of the owner's songs (lyrics/<title>.lrc): their content, never in the repository.
+/lyrics/

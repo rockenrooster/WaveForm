@@ -46,5 +46,6 @@ jobs:
           python -m compileall -q stviz tools tests
           $env:PYTHONPATH = $PWD
           python -m stviz.analyze --selftest
+          python -m stviz.timing
           python -c "from stviz import api; bad = api.checks(); print(*bad or ['scenes and config.toml are fine'], sep='\n'); raise SystemExit(bool(bad))"
           python -m stviz.api info | python -c "import json, sys; d = json.loads(sys.stdin.readline()); assert 'songs' in d, d; print('info answers')"

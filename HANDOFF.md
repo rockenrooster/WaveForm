@@ -21,6 +21,26 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
 - Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.
 
 
+## Lyrics and weighted kicks (2026-12-09)
+
+- Lyrics on the Default looks (`stviz/lyrics.py` draws them, `stviz/text.py` sets the type, `shaders/post/composite.glsl`
+  composites them). The owner picked three styles from draft videos: karaoke, rise, cinema (halo was dropped).
+- Where they come from: the song file's lyrics tag, or `lyrics/<title>.txt` (pasted in the app); timed lyrics are
+  `lyrics/<title>.lrc` (enhanced LRC, word times). `stviz/timing.py` times written lyrics by listening: faster-whisper
+  (Whisper large-v3 turbo, int8 on the CPU, about 2 minutes a song) hears the words, a global alignment matches them
+  to the written ones, and lines it misheard are placed again by forced alignment with the timed words either side.
+  The owner: it is only for lyrics that are in the file or given ("its only really meant if the lyrics are already
+  included in the file or manually provided"); WaveForm never writes lyrics itself.
+- The model and its packages are not in the installer: `timing.fetch` downloads them on request (pinned, SHA-256 checked)
+  to `%LOCALAPPDATA%\WaveForm\speech`. A render times a song's lyrics before its frames (`__main__.run`, event
+  `lyrics`). The app: the Lyrics sheet (`ui/src/views/lyrics.rs`), Settings > Lyrics, `stviz.api lyrics` and `speech`.
+- Unstoppable's lyrics (from the owner's prompt file for the song) were written into its FLAC (the owner's music
+  library) and its MP4 in the songs folder as a lyrics tag, with the owner's yes, streams copied, dates kept; the
+  untagged originals are in `private\originals` (git-ignored).
+- Camera zoom on kicks follows each kick's weight (`gl.hit_table` column `zoom`: the low end's jump against the song's
+  heavy kicks); snares, claps and stabs no longer zoom. The owner: "lighter beats shouldn't have the same weight as
+  heavier beats on the same song".
+
 Read this section first, then `CLAUDE.md` (the rules), `docs/WORKING_WITH_THE_OWNER.md` (how the owner works and
 what they like, in their words) and, for any work on the visuals, `docs/ART_DIRECTION.md` (the brief: it wins over
 `PLAN.md`, `docs/SCENES.md` and the history below). The app is planned in `docs/UI_PLAN.md`.

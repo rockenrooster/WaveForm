@@ -272,6 +272,33 @@ impl App {
             });
         });
 
+        Self::section(ui, "Lyrics", "A song's words, timed to its singing, on the Default looks. Each song's own are in Lyrics.", |ui| {
+            let mut on = self.get_bool(&["look", "lyrics"], true);
+            Self::row(ui, "Lyrics", "Shown in the video of a song that has them: in the song file's tags, or given in Lyrics", |ui| {
+                if views::toggle(ui, &mut on, "Lyrics").changed() {
+                    self.set_setting(&["look", "lyrics"], json!(on));
+                }
+                ui.label(RichText::new(if on { "When a song has them" } else { "Never" }).color(TEXT));
+            });
+            let mut style = self.get_str(&["look", "lyrics_style"], "karaoke");
+            Self::row(ui, "Style", "How the words are drawn", |ui| {
+                let mut changed = false;
+                for (value, label, help) in [
+                    ("karaoke", "Karaoke", "The line fills with colour as it is sung; the next one waits under it"),
+                    ("rise", "Rise", "Each word rises into place as it is sung"),
+                    ("cinema", "Cinema", "Quiet spaced capitals, a hairline drawn under them"),
+                ] {
+                    changed |= ui.radio_value(&mut style, value.to_string(), label).on_hover_text(help).changed();
+                }
+                if changed {
+                    self.set_setting(&["look", "lyrics_style"], json!(style));
+                }
+            });
+            Self::row(ui, "Speech model", "Times lyrics to the singing by listening, on this PC. Downloaded once.", |ui| {
+                self.speech_row(ui);
+            });
+        });
+
         Self::section(ui, "Start and end", "How each video begins and ends.", |ui| {
             for (label, help, path) in
                 [("Fade in", "Seconds from black at the start", ["timing", "fade_in"]), ("Fade out", "Seconds to black at the end", ["timing", "fade_out"])]

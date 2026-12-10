@@ -459,6 +459,11 @@ impl App {
                     let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(ui.available_width(), 8.0), egui::Sense::hover());
                     views::placeholder(ui, rect, "", 4);
                 }
+                Some(_) if current.lyrics.is_some() => {
+                    let frac = current.lyrics.unwrap_or(0.0) as f32;
+                    views::quiet(ui, format!("Timing the lyrics to the singing · {:.0} %", frac * 100.0));
+                    ui.allocate_ui(egui::Vec2::new(ui.available_width(), 12.0), |ui| views::progress_bar(ui, frac));
+                }
                 Some(text) => {
                     // "ocean + ring spikes | colours from the cover | seed ..." -> "Ocean, spikes ring".
                     let first = text.split(" | ").next().unwrap_or(text);

@@ -19,8 +19,10 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS = {
     "timing": {"drops": True},                                   # false: no drop finding at all (no rings, flashes, builds)
     "react": {"camera": 1.0, "kick_light": 1.0, "flash": 1.0},   # multipliers on the house reactions (gl.HOUSE)
-    "look": {"default": "emblem", "emblem_colors": "cover", "badge": ""},   # badge: a picture for the Default looks' disc; empty: WaveForm's
+    "look": {"default": "emblem", "emblem_colors": "cover", "badge": "",      # badge: a picture for the Default looks' disc; empty: WaveForm's
+             "lyrics": True, "lyrics_style": "karaoke"},         # lyrics in the Default looks, when a song has them (stviz/lyrics.py)
     "added_songs": [],                                           # songs from anywhere, beside the songs folder's (the app's drag and drop)
+    "lyrics_off": [],                                            # songs whose lyrics stay out of their video (the app's Lyrics sheet)
 }
 
 

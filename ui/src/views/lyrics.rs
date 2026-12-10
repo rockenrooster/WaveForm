@@ -1,0 +1,398 @@
+//! Lyrics: one song's words in its video, on the Default looks. They come from the song file's own tags or are
+//! given here (pasted, or an LRC file with times), and WaveForm times them to the singing by listening: a speech
+//! model, downloaded once. Every change goes to the engine at once (`stviz.api lyrics`).
+
+use eframe::egui::{self, Color32, Rect, RichText, Stroke, Vec2};
+use serde_json::{Value, json};
+
+use crate::App;
+use crate::model::Lyrics;
+use crate::theme::{self, CAUTION, ERROR, HAIRLINE, TEXT};
+use crate::views;
+
+#[derive(Default)]
+pub struct Sheet {
+    pub open: bool,
+    pub song: Option<String>,
+    pub state: Option<Lyrics>,
+    /// An answer is awaited for the song shown.
+    pub loading: bool,
+    pub error: Option<String>,
+    /// A song being timed by listening, and how far (one at a time).
+    pub timing: Option<(String, f64)>,
+    /// The text box, while lyrics are pasted or edited.
+    pub editing: Option<String>,
+}
+
+/// The speech model that times lyrics: Settings and the Lyrics sheet both show it.
+#[derive(Default)]
+pub struct Speech {
+    /// None until the engine has said.
+    pub ready: Option<bool>,
+    pub to_fetch: f64,
+    /// Downloading: bytes done and in all.
+    pub fetching: Option<(f64, f64)>,
+    pub error: Option<String>,
+    asked: bool,
+}
+
+fn gb(bytes: f64) -> String {
+    if bytes >= 1e9 { format!("{:.1} GB", bytes / 1e9) } else { format!("{:.0} MB", (bytes / 1e6).max(1.0)) }
+}
+
+impl App {
+    pub fn open_lyrics(&mut self) {
+        self.settings_open = false;
+        self.close_drops();
+        self.lyrics.open = true;
+        let song = self.picture_song().map(|s| s.title.clone()).or_else(|| self.info.as_ref().and_then(|i| i.songs.first()).map(|s| s.title.clone()));
+        if let Some(song) = song {
+            self.load_lyrics(&song);
+        }
+        self.ask_speech();
+    }
+
+    pub fn close_lyrics(&mut self) {
+        self.lyrics.open = false;
+        self.lyrics.editing = None;
+    }
+
+    pub fn load_lyrics(&mut self, song: &str) {
+        if self.lyrics.song.as_deref() == Some(song) && (self.lyrics.state.is_some() || self.lyrics.loading) {
+            return;
+        }
+        self.lyrics.song = Some(song.to_string());
+        (self.lyrics.state, self.lyrics.error, self.lyrics.editing) = (None, None, None);
+        self.change_lyrics(json!({}));
+    }
+
+    /// Sends a change for the song shown (`{}`: none, only asks how it stands).
+    fn change_lyrics(&mut self, change: Value) {
+        if let (Some(engine), Some(song)) = (&self.engine, &self.lyrics.song) {
+            if change.get("time").is_some() {
+                self.lyrics.timing = Some((song.clone(), 0.0));
+            } else {
+                self.lyrics.loading = true;
+            }
+            engine.lyrics(song, change);
+        }
+    }
+
+    pub fn lyrics_arrived(&mut self, song: String, result: Result<Box<Lyrics>, String>) {
+        if self.lyrics.timing.as_ref().is_some_and(|(s, _)| *s == song) {
+            self.lyrics.timing = None;
+        }
+        if let Ok(state) = &result {
+            // The song list and the stills follow what changed (lyrics timed, given, forgotten, switched).
+            let now = if !state.lines.is_empty() {
+                Some("timed")
+            } else if state.written.is_some() {
+                Some("written")
+            } else {
+                None
+            };
+            let row = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| s.title == song));
+            if row.is_some_and(|r| r.lyrics.as_deref() != now || r.lyrics_on != state.on || (now == Some("timed") && state.heard.is_some())) {
+                self.refresh();
+            }
+            if self.speech.ready != Some(state.model) && self.speech.fetching.is_none() {
+                (self.speech.ready, self.speech.to_fetch) = (Some(state.model), state.to_fetch);
+            }
+        }
+        if self.lyrics.song.as_deref() != Some(song.as_str()) {
+            return;
+        }
+        self.lyrics.loading = false;
+        match result {
+            Ok(state) => (self.lyrics.state, self.lyrics.error) = (Some(*state), None),
+            Err(message) => self.lyrics.error = Some(message),
+        }
+    }
+
+    pub fn lyrics_progress(&mut self, song: String, frac: f64) {
+        if let Some((s, f)) = self.lyrics.timing.as_mut()
+            && *s == song
+        {
+            *f = frac;
+        }
+    }
+
+    /// Asks once whether the speech model is here.
+    pub fn ask_speech(&mut self) {
+        if self.speech.ready.is_none()
+            && !self.speech.asked
+            && let Some(engine) = &self.engine
+        {
+            self.speech.asked = true;
+            engine.speech(false);
+        }
+    }
+
+    pub fn fetch_speech(&mut self) {
+        if let Some(engine) = &self.engine {
+            (self.speech.fetching, self.speech.error) = (Some((0.0, self.speech.to_fetch)), None);
+            engine.speech(true);
+        }
+    }
+
+    pub fn speech_arrived(&mut self, result: Result<Value, String>) {
+        let was_fetching = self.speech.fetching.take().is_some();
+        match result {
+            Ok(v) => {
+                self.speech.ready = v.get("ready").and_then(Value::as_bool);
+                self.speech.to_fetch = v.get("to_fetch").and_then(Value::as_f64).unwrap_or(0.0);
+            }
+            Err(message) => self.speech.error = Some(message),
+        }
+        if was_fetching && self.lyrics.open {
+            self.lyrics.state = None;
+            self.change_lyrics(json!({}));
+        }
+    }
+
+    pub fn speech_progress(&mut self, done: f64, total: f64) {
+        if self.speech.fetching.is_some() {
+            self.speech.fetching = Some((done, total));
+        }
+    }
+
+    /// The speech model's state and the way to get it: one line, for Settings and the sheet.
+    pub fn speech_row(&mut self, ui: &mut egui::Ui) {
+        self.ask_speech();
+        if let Some((done, total)) = self.speech.fetching {
+            ui.vertical(|ui| {
+                views::quiet(ui, format!("Downloading the speech model: {} of {}", gb(done), gb(total.max(done))));
+                ui.allocate_ui(Vec2::new(ui.available_width().min(260.0), 10.0), |ui| views::progress_bar(ui, (done / total.max(1.0)) as f32));
+            });
+            return;
+        }
+        match self.speech.ready {
+            Some(true) => {
+                ui.label(RichText::new("Downloaded").color(TEXT)).on_hover_text("Whisper large-v3 turbo, run on this PC");
+            }
+            Some(false) => {
+                let label = format!("Download ({})", gb(self.speech.to_fetch));
+                if views::accent_button(ui, &label, true)
+                    .on_hover_text("Once. It listens to a song to time its lyrics, on this PC; nothing is sent anywhere.")
+                    .clicked()
+                {
+                    self.fetch_speech();
+                }
+            }
+            None => {
+                views::quiet(ui, "Looking…");
+            }
+        }
+        if let Some(error) = &self.speech.error {
+            ui.label(RichText::new(error).font(theme::small()).color(ERROR));
+        }
+    }
+
+    pub fn lyrics_sheet(&mut self, ui: &mut egui::Ui, area: Rect, window: &eframe::Frame) {
+        let t = ui.ctx().animate_bool_with_time(egui::Id::unique("lyrics-sheet"), self.lyrics.open, 0.18);
+        if t <= 0.0 {
+            return;
+        }
+        let rect = Rect::from_min_max(egui::pos2(area.left() + area.width() * (1.0 - t), area.top()), area.max);
+        egui::Area::new(egui::Id::unique("lyrics-area")).order(egui::Order::Foreground).fixed_pos(rect.min).show(ui.ctx(), |ui| {
+            let frame = egui::Frame::new()
+                .fill(theme::PANEL)
+                .stroke(Stroke::new(1.0, HAIRLINE))
+                .corner_radius(theme::R_PANEL)
+                .inner_margin(egui::Margin::same(20))
+                .outer_margin(egui::Margin { left: 8, right: 16, top: 8, bottom: 16 })
+                .shadow(egui::Shadow { offset: [-6, 0], blur: 24, spread: 0, color: Color32::from_black_alpha(140) });
+            frame.show(ui, |ui| {
+                let size = rect.size() - Vec2::new(64.0, 64.0);
+                ui.set_min_size(size);
+                ui.set_max_size(size);
+                self.lyrics_body(ui, window);
+            });
+        });
+    }
+
+    fn lyrics_body(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+        let titles: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.songs.iter().map(|s| s.title.clone()).collect());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Lyrics").font(theme::semibold(theme::HEADING)).color(TEXT));
+            ui.add_space(12.0);
+            let current = self.lyrics.song.clone().unwrap_or_default();
+            let index = titles.iter().position(|t| *t == current);
+            if ui.add_enabled(index.is_some_and(|i| i > 0), egui::Button::new("‹")).on_hover_text("The song before").clicked()
+                && let Some(i) = index
+            {
+                let song = titles[i - 1].clone();
+                self.load_lyrics(&song);
+            }
+            let mut pick = current.clone();
+            egui::ComboBox::from_id_salt("lyrics-song").selected_text(&current).width(260.0).height(420.0).show_ui(ui, |ui| {
+                for title in &titles {
+                    ui.selectable_value(&mut pick, title.clone(), title);
+                }
+            });
+            if pick != current {
+                self.load_lyrics(&pick);
+            }
+            if ui.add_enabled(index.is_some_and(|i| i + 1 < titles.len()), egui::Button::new("›")).on_hover_text("The song after").clicked()
+                && let Some(i) = index
+            {
+                let song = titles[i + 1].clone();
+                self.load_lyrics(&song);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if views::button(ui, "Close").on_hover_text("Esc").clicked() {
+                    self.close_lyrics();
+                }
+            });
+        });
+        ui.add_space(2.0);
+        if let Some(error) = &self.lyrics.error {
+            ui.label(RichText::new(error).font(theme::small()).color(ERROR));
+        }
+        let Some(state) = self.lyrics.state.clone() else {
+            views::quiet(ui, if self.lyrics.loading { "Reading the song's lyrics…" } else { "" });
+            return;
+        };
+        let song = self.lyrics.song.clone().unwrap_or_default();
+        let timing_here = self.lyrics.timing.as_ref().filter(|(s, _)| *s == song).map(|(_, f)| *f);
+        let timing_other = self.lyrics.timing.as_ref().is_some_and(|(s, _)| *s != song);
+        let from = match state.from.as_deref() {
+            Some("app") => "Given here",
+            Some("song") => "From the song file",
+            _ => "",
+        };
+        let status = match (state.timed.as_deref(), state.written.is_some()) {
+            (Some("own"), _) => "Your timed lyrics (an LRC file).".to_string(),
+            (Some(_), _) => match state.heard {
+                Some(h) => format!("{from}, timed by listening: it heard {:.0} % of the words.", h * 100.0),
+                None => format!("{from}, timed by listening."),
+            },
+            (None, true) => format!("{from}. Not timed yet: they are timed when the video is made, or now."),
+            (None, false) => "None. Paste them here, use an LRC file, or put them in the song file's lyrics tag.".to_string(),
+        };
+        views::quiet(ui, status);
+        if self.settings.pointer("/look/lyrics") == Some(&Value::Bool(false)) {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Lyrics are off for every song.").font(theme::small()).color(CAUTION));
+                if views::button(ui, "Turn them on").on_hover_text("Settings, Lyrics").clicked() {
+                    self.set_setting(&["look", "lyrics"], json!(true));
+                }
+            });
+        }
+        ui.add_space(8.0);
+        let has_any = state.written.is_some() || state.timed.is_some();
+        let mut on = state.on;
+        ui.add_enabled_ui(has_any, |ui| {
+            ui.horizontal(|ui| {
+                if views::toggle(ui, &mut on, "In this song's video").on_hover_text("Shown on the Default looks").changed() {
+                    self.change_lyrics(json!({"on": on}));
+                }
+                ui.label(RichText::new(if on { "In this song's video" } else { "Not in this song's video" }).color(TEXT));
+            });
+        });
+        ui.add_space(8.0);
+        let rendering = self.rendering();
+        ui.horizontal_wrapped(|ui| {
+            let can_time = state.written.is_some() && state.timed.as_deref() != Some("own");
+            if can_time {
+                if self.speech.ready == Some(false) || !state.model {
+                    if self.speech.fetching.is_none() {
+                        let label = format!("Get the speech model ({})", gb(self.speech.to_fetch.max(state.to_fetch)));
+                        if views::accent_button(ui, &label, true)
+                            .on_hover_text("Downloaded once. It listens to a song to time its lyrics, on this PC.")
+                            .clicked()
+                        {
+                            self.fetch_speech();
+                        }
+                    }
+                } else {
+                    let label = if state.timed.is_some() { "Time them again" } else { "Time them now" };
+                    let free = timing_here.is_none() && !timing_other && !rendering;
+                    let response = if state.timed.is_some() {
+                        ui.add_enabled_ui(free, |ui| views::button(ui, label)).inner
+                    } else {
+                        views::accent_button(ui, label, free)
+                    };
+                    let response = response.on_hover_text("Listens to the song, a minute or two").on_disabled_hover_text(if rendering {
+                        "After the render"
+                    } else {
+                        "One song at a time"
+                    });
+                    if response.clicked() {
+                        self.change_lyrics(json!({"time": true}));
+                    }
+                }
+            }
+            if views::button(ui, if state.from.as_deref() == Some("app") { "Edit…" } else { "Paste lyrics…" })
+                .on_hover_text("One sung line a line. Lines like [Chorus] are left out.")
+                .clicked()
+            {
+                self.lyrics.editing = Some(state.written.clone().unwrap_or_default());
+            }
+            if views::button(ui, "Use an LRC file…").on_hover_text("Lyrics with their times, from a lyrics editor").clicked()
+                && let Some(file) = rfd::FileDialog::new().set_parent(window).set_title("Timed lyrics").add_filter("LRC", &["lrc", "txt"]).pick_file()
+            {
+                match std::fs::read(&file) {
+                    Ok(bytes) => {
+                        let text = String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string();
+                        self.change_lyrics(json!({"text": text}));
+                    }
+                    Err(e) => self.lyrics.error = Some(format!("{}: {e}", file.display())),
+                }
+            }
+            if state.from.as_deref() == Some("app")
+                && views::button(ui, "Forget them").on_hover_text("The lyrics given here go; the song file's own, if any, are used").clicked()
+            {
+                self.change_lyrics(json!({"text": ""}));
+            }
+        });
+        if let Some(frac) = timing_here {
+            ui.add_space(6.0);
+            views::quiet(ui, format!("Listening to the song… {:.0} %", frac * 100.0));
+            ui.allocate_ui(Vec2::new(ui.available_width().min(360.0), 10.0), |ui| views::progress_bar(ui, frac as f32));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        if let Some((done, total)) = self.speech.fetching {
+            ui.add_space(6.0);
+            views::quiet(ui, format!("Downloading the speech model: {} of {}", gb(done), gb(total.max(done))));
+            ui.allocate_ui(Vec2::new(ui.available_width().min(360.0), 10.0), |ui| views::progress_bar(ui, (done / total.max(1.0)) as f32));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        if let Some(error) = &self.speech.error {
+            ui.label(RichText::new(error).font(theme::small()).color(ERROR));
+        }
+        ui.add_space(10.0);
+        if let Some(mut text) = self.lyrics.editing.take() {
+            let mut keep = true;
+            ui.add(egui::TextEdit::multiline(&mut text).desired_rows(14).desired_width(f32::INFINITY).hint_text("The lyrics, one sung line a line"));
+            ui.horizontal(|ui| {
+                if views::accent_button(ui, "Save", true).clicked() {
+                    self.change_lyrics(json!({"text": text}));
+                    keep = false;
+                }
+                if views::button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+                views::quiet(ui, "Saved lyrics are timed again.");
+            });
+            if keep {
+                self.lyrics.editing = Some(text);
+            }
+            return;
+        }
+        // The lines: with their times once timed, else as written.
+        egui::ScrollArea::vertical().id_salt(("lyrics-lines", song.as_str())).auto_shrink([false, false]).show(ui, |ui| {
+            if !state.lines.is_empty() {
+                egui::Grid::new("lyrics-grid").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+                    for (t, line) in &state.lines {
+                        ui.label(RichText::new(super::drops::player_clock(*t)).font(theme::small()).color(theme::QUIET));
+                        ui.label(RichText::new(line).color(TEXT));
+                        ui.end_row();
+                    }
+                });
+            } else if let Some(text) = &state.written {
+                ui.label(RichText::new(text).color(TEXT.gamma_multiply(0.75)));
+            }
+        });
+    }
+}

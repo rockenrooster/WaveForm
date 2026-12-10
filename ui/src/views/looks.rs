@@ -210,13 +210,19 @@ impl App {
         let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
         let setting = |path: &str| self.settings.pointer(path).map_or(String::new(), |v| v.to_string());
         let look = format!(
-            "{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}",
             setting("/look/emblem_colors"),
             setting("/look/badge"), // the Default looks' badge
             setting("/look/circle"),
             setting("/timing/drops"),
             setting("/react"), // camera, kick brightness and drop flash change the picture too
-            song.drops.as_ref().map_or(String::new(), |d| d.to_string())
+            song.drops.as_ref().map_or(String::new(), |d| d.to_string()),
+            // The Default looks show the song's timed lyrics: their timing, the style, and the switches.
+            if song.lyrics_stamp > 0.0 && song.lyrics_on {
+                format!("{}|{}|{}", song.lyrics_stamp, setting("/look/lyrics"), setting("/look/lyrics_style"))
+            } else {
+                String::new()
+            }
         );
         crate::cache::still_path(&root, &song.title, &song.file, visual, moment.word(), &look)
     }

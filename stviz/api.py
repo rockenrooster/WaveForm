@@ -60,6 +60,8 @@ SETTINGS = {
     ("look", "emblem_colors"): (str, ("cover", "emblem")),
     ("look", "badge"): (str, None),                          # a picture of one's own in the Default looks' disc; "": WaveForm's
     ("look", "circle"): (bool, None),
+    ("look", "lyrics"): (bool, None),                        # lyrics in the Default looks, when a song has them
+    ("look", "lyrics_style"): (str, ("karaoke", "rise", "cinema")),
     ("look", "title_pairing"): (bool, None),
     ("title", "show"): (str, ("intro", "always", "off")),
     ("title", "artist"): (str, None),
@@ -156,6 +158,27 @@ def _has_added(songs: list, songs_dir: Path | None) -> bool:
     return songs_dir is None or any(s.parent != songs_dir for s in songs)
 
 
+def _tag_lyrics(songs: list) -> dict:
+    """Which songs hold lyrics in their tags, cached in .cache/lyric_tags.json like the durations."""
+    from . import gl, timing
+    path = gl.ROOT / ".cache" / "lyric_tags.json"
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    new, out = {}, {}
+    for s in songs:
+        st = s.stat()
+        key = f"{s}|{st.st_size}|{int(st.st_mtime)}"
+        new[key] = out[s] = old[key] if key in old else bool(timing.tag_text(s))
+    if new != old:
+        try:
+            config.write_atomic(path, json.dumps(new))
+        except OSError:
+            pass
+    return out
+
+
 def _durations(songs: list) -> dict:
     """Each song's length in seconds, cached in .cache/durations.json by path, size and modified time (ffprobe
     costs about 40 ms a song, and info runs at every start of the app)."""
@@ -205,8 +228,10 @@ def info() -> int:
     songs_dir, out_dir, songs, done, preflight, saved_look = _world(cfg)
     try:
         secs = _durations(songs) if songs else {}
+        tagged = _tag_lyrics(songs) if songs else {}
     except OSError:                                                  # no ffprobe: the preflight below says so in words
-        secs = {}
+        secs, tagged = {}, {}
+    from . import lyrics as lyr, timing
     with quiet():
         problems = preflight(cfg, songs_dir, cfg["video"]["quality"], _has_added(songs, songs_dir))
     if not problems and not songs and songs_dir:                     # no folder and no songs: an empty list, not a problem
@@ -226,9 +251,14 @@ def info() -> int:
     for s in songs:
         out = out_dir / (s.stem + ".mp4")
         lk = saved_look(out)
+        lrc = lyr.path_for(gl.ROOT, s.stem)
+        stamp = lrc.stat().st_mtime_ns if lrc.is_file() else 0             # a still with lyrics follows their timing
         rows.append({"title": s.stem, "file": str(s), "added": s.parent != songs_dir, "done": s in done, "video": str(out) if s in done else None,
                      "look": None if lk is None else {"main": lk.main, "circle": lk.circle, "palette": lk.palette, "seed": lk.seed},
-                     "drops": cfg.get("drops", {}).get(s.stem), "seconds": secs.get(s, 180.0)})
+                     "drops": cfg.get("drops", {}).get(s.stem), "seconds": secs.get(s, 180.0),
+                     "lyrics": "timed" if stamp else "written" if tagged.get(s) or timing.text_path(gl.ROOT, s.stem).is_file() else None,
+                     "lyrics_stamp": stamp,
+                     "lyrics_on": s.stem not in (cfg.get("lyrics_off") or [])})
     estimate = {}
     for name, q in cfg["quality"].items():                     # the same size formula as the runner's plan
         scale = (q["width"] * q["height"] * q["fps"] / (2560 * 1440 * 60)) ** 0.6
@@ -301,6 +331,9 @@ def still(req: dict) -> int:
     man, colors = gl.manifest(), cfg["look"].get("emblem_colors", "cover")
     if "ring" not in req and not cfg["look"].get("circle", True):
         a.ring = "none"
+    from . import lyrics as lyr, timing
+    lrc = lyr.path_for(gl.ROOT, song.name)
+    lines = lyr.parse_lrc(lrc.read_text(encoding="utf-8-sig"), song.f.duration) if timing.wanted(cfg, song.name) and lrc.is_file() else []
     for it in items:
         scene, at = it.get("look", "default"), str(it.get("at", "drop"))
         try:
@@ -309,6 +342,11 @@ def still(req: dict) -> int:
                 a.palette = colors if man.get(scene, {}).get("disc_art") == "emblem" else "cover"
             with quiet():
                 world = preview._load(eng, scene)
+                eng.lyrics, eng.layout = None, (0.0, 1.0)
+                if lines and world.meta.get("disc_art") == "emblem":      # the song's lyrics, as its video shows them
+                    eng.lyrics = lyr.Track(eng, lines, cfg["look"].get("lyrics_style", "karaoke"), preview._pal(song, world, a),
+                                           cfg["title"]["font"])
+                    eng.layout = lyr.LAYOUT
                 img = preview.shot(eng, song, world, preview._frame_index(song.f, at), a)
                 preview._save(img, Path(it["out"]))
             say({"path": str(it["out"]), "look": scene, "at": at})
@@ -363,9 +401,9 @@ def settings(given: dict) -> int:
     merged = config.load(new, user=False)
     if merged["songs_dir"] and config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
         raise ValueError("The videos folder cannot be the songs folder or inside it: the songs folder is only read.")
-    drops = old.get("drops")                                      # the drops placed in the app are not settings: they stay
-    if drops:
-        new["drops"] = drops
+    for kept in ("drops", "lyrics_off"):                          # the drops placed in the app and the songs whose lyrics
+        if old.get(kept):                                         # are off are not settings: they stay
+            new[kept] = old[kept]
     _write_user(new)
     say({"saved": str(path), "settings": _settings(config.load())})
     return 0
@@ -516,6 +554,94 @@ def audio(req: dict) -> int:
     return 0
 
 
+def lyrics(req: dict) -> int:
+    """{"song": title} -> the song's lyrics as they stand: {"lines": [[start, text], ...] (timed; else []),
+    "timed": "auto" (by listening) | "own" (an LRC given) | null, "written": text | null, "from": "app" | "song" |
+    null, "on": bool, "model": bool (the speech model is here), "to_fetch": bytes}.
+
+    What changes them, in the same request, before the answer:
+      "text": "..."  lyrics given in the app. Plain text is kept to be timed (lyrics/<title>.txt) and wins over the
+                     song's tags; LRC text (with times) is used as it is; "" forgets what the app was given. The old
+                     timing goes either way (the owner's own LRC is kept beside it as <title>.lrc.old).
+      "on": bool     the song's lyrics in its video, or not (user.json "lyrics_off").
+      "time": true   time the written lyrics now, by listening ({"event": "progress", "frac"} lines first; the
+                     answer then has "heard": the share of the words the model heard). Needs the speech model."""
+    from . import gl, lyrics as lyr, timing
+    song = _song_path(req["song"])
+    title, root = song.stem, gl.ROOT
+    lrc, txt = lyr.path_for(root, title), timing.text_path(root, title)
+
+    def own() -> bool:
+        try:
+            return lrc.is_file() and f"[re:{timing.AUTO}]" not in lrc.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            return False
+
+    if "text" in req:
+        text = str(req["text"] or "").replace("\r\n", "\n").strip()
+        if lrc.is_file():
+            if own():
+                config.replace(lrc, lrc.with_name(lrc.name + ".old"))
+            else:
+                lrc.unlink()
+        if text and timing.is_lrc(text):
+            config.write_atomic(lrc, text + "\n")
+            txt.unlink(missing_ok=True)
+        elif text:
+            config.write_atomic(txt, text + "\n")
+        else:
+            txt.unlink(missing_ok=True)
+    if "on" in req:
+        if not isinstance(req["on"], bool):
+            raise ValueError('"on" must be true or false')
+        user = _user()
+        off = [t for t in user.get("lyrics_off", []) if t != title] + ([] if req["on"] else [title])
+        if off:
+            user["lyrics_off"] = off
+        else:
+            user.pop("lyrics_off", None)
+        _write_user(user)
+    heard = None
+    if req.get("time"):
+        text, _ = timing.written(root, song)
+        if not text:
+            raise ValueError(f"{title} has no lyrics to time: give them in the app, or in the song file's tags")
+        if timing.is_lrc(text):
+            config.write_atomic(lrc, text)
+        else:
+            if not timing.ready():
+                raise ValueError("The speech model is not downloaded yet (Settings, Lyrics).")
+            with quiet():
+                body, heard = timing.time_lyrics(song, text, 0.0, title, lambda x: say({"event": "progress", "frac": round(x, 3)}))
+            config.write_atomic(lrc, body)
+    cfg = config.load()
+    text, src = timing.written(root, song)
+    lines = []
+    if lrc.is_file():
+        lines = [[round(l.t0, 2), l.text] for l in lyr.parse_lrc(lrc.read_text(encoding="utf-8-sig"))]
+    say({"song": title, "lines": lines, "timed": None if not lrc.is_file() else "own" if own() else "auto",
+         "written": text, "from": src, "on": title not in (cfg.get("lyrics_off") or []), "model": timing.ready(),
+         "to_fetch": timing.to_fetch(), **({"heard": round(heard, 3)} if heard is not None else {})})
+    return 0
+
+
+def speech(req: dict) -> int:
+    """{} -> {"ready": bool, "to_fetch": bytes}: is the speech model (that times lyrics) here. {"fetch": true}
+    downloads what is missing first, with {"event": "progress", "done": bytes, "total": bytes} lines."""
+    import time
+    from . import timing
+    if req.get("fetch"):
+        last = [0.0]
+
+        def show(done, total):
+            if time.time() - last[0] >= 0.25 or done >= total:
+                last[0] = time.time()
+                say({"event": "progress", "done": done, "total": total})
+        timing.fetch(show)
+    say({"ready": timing.ready(), "to_fetch": timing.to_fetch()})
+    return 0
+
+
 def main(argv=None) -> int:
     global _out
     # A crash inside a native library (the graphics driver, ffmpeg's pipe) leaves no Python traceback: this writes where
@@ -528,14 +654,15 @@ def main(argv=None) -> int:
     try:
         if cmd == "info":
             return info()
-        if cmd not in ("render", "still", "covers", "settings", "timeline", "drops", "audio"):
-            raise ValueError("say what to do: info, render, still, covers, settings, timeline, drops or audio (python -m stviz.api)")
+        if cmd not in ("render", "still", "covers", "settings", "timeline", "drops", "audio", "lyrics", "speech"):
+            raise ValueError("say what to do: info, render, still, covers, settings, timeline, drops, audio, lyrics or speech "
+                             "(python -m stviz.api)")
         src = Path(argv[1]).read_text(encoding="utf-8") if len(argv) > 1 else sys.stdin.buffer.read().decode("utf-8-sig")
         req = json.loads(src or "{}")
         if not isinstance(req, dict):
             raise ValueError("the request must be a JSON object")
         return {"render": render, "still": still, "covers": covers, "settings": settings, "timeline": timeline, "drops": drops,
-                "audio": audio}[cmd](req)
+                "audio": audio, "lyrics": lyrics, "speech": speech}[cmd](req)
     except (ValueError, KeyError, OSError) as e:                     # a wrong request, a broken settings file
         say({"event": "error", "message": str(e) if not isinstance(e, KeyError) else f"missing: {e}"})
         return 2

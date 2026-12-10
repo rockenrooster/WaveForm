@@ -24,6 +24,22 @@ They are the unmodified binaries of gyan.dev's FFmpeg 8.0.1 essentials build, fr
 <https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz>; `runtime\ffmpeg\README.txt` lists the libraries built into it
 and where their sources are. You may replace these two programs with any other FFmpeg build.
 
+## The speech model (downloaded on request)
+
+Not in the installer. When asked to (Settings, Lyrics), WaveForm downloads these to
+`%LOCALAPPDATA%\WaveForm\speech`, each file pinned by version and SHA-256 (`stviz/timing.py`), to time lyrics:
+
+| Component | Version | Licence |
+|-----------|---------|---------|
+| Whisper large-v3 turbo, converted for CTranslate2 (mobiuslabsgmbh/faster-whisper-large-v3-turbo) | commit 0a363e9 | MIT (OpenAI's Whisper weights) |
+| faster-whisper | 1.2.1 | MIT |
+| CTranslate2 | 4.9.2 | MIT (bundles Intel oneAPI libraries under their own licences) |
+| tokenizers | 0.23.3 | Apache-2.0 |
+| PyAV | 19.0.2 | BSD-3-Clause (bundles FFmpeg libraries: LGPL-2.1-or-later) |
+| huggingface_hub | 2.6.0 | Apache-2.0 |
+| tqdm | 4.70.1 | MPL-2.0 and MIT |
+| colorama | 0.4.6 | BSD-3-Clause |
+
 ## The app (WaveForm.exe)
 
 Built from Rust crates under MIT or Apache-2.0 licences (egui, eframe, egui_extras, image, rfd, serde, serde_json,

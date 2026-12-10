@@ -63,6 +63,22 @@ pub enum Msg {
         out: PathBuf,
         result: Result<(PathBuf, f64), String>,
     },
+    /// A song's lyrics as they stand after a change (`lyrics`).
+    Lyrics {
+        song: String,
+        result: Result<Box<crate::model::Lyrics>, String>,
+    },
+    /// How far the timing of a song's lyrics is (0..1).
+    LyricsProgress {
+        song: String,
+        frac: f64,
+    },
+    /// The speech model: here or not, and what is left to download (`speech`).
+    Speech(Result<Value, String>),
+    SpeechProgress {
+        done: f64,
+        total: f64,
+    },
 }
 
 /// Where the engine is: the folder with `stviz\`, and the Python that runs it.
@@ -301,6 +317,9 @@ impl Engine {
         done: impl FnOnce(Result<(Option<i32>, String), String>) + Send + 'static,
     ) {
         let location = self.location.clone();
+        // A song's lyrics switched on or off is a write to user.json: in turn with the settings. Timing them takes
+        // minutes, so that runs on its own.
+        let writes_user = matches!(api_command, "settings" | "drops") || (api_command == "lyrics" && request.as_ref().is_some_and(|r| r.get("on").is_some()));
         let task = move || {
             let Some(job) = Job::new() else {
                 done(Err("Windows refused to make a job object for the engine.".into()));
@@ -308,7 +327,7 @@ impl Engine {
             };
             done(location.run(api_command, request.as_ref(), &job, &mut on_line));
         };
-        if matches!(api_command, "settings" | "drops") {
+        if writes_user {
             let _ = self.writer.send(Box::new(task));
         } else if api_command == "timeline" {
             // It reads user.json, so it waits for the saves asked for before it; but a first analysis takes 10 to
@@ -380,6 +399,17 @@ impl Engine {
 
     /// One command whose answer is its last line; an engine refusal comes back as Err.
     fn ask(&self, api_command: &'static str, request: Value, reply: impl FnOnce(Result<Value, String>) -> Msg + Send + 'static) {
+        self.ask_with_progress(api_command, request, |_| {}, reply);
+    }
+
+    /// `ask`, for a command that says how far it is first (`{"event": "progress", ...}` lines go to `progress`).
+    fn ask_with_progress(
+        &self,
+        api_command: &'static str,
+        request: Value,
+        mut progress: impl FnMut(&Value) + Send + 'static,
+        reply: impl FnOnce(Result<Value, String>) -> Msg + Send + 'static,
+    ) {
         let send = self.sender();
         let last: Arc<Mutex<Option<Value>>> = Arc::default();
         let keep = last.clone();
@@ -387,7 +417,9 @@ impl Engine {
             api_command,
             Some(request),
             move |line| {
-                if let Ok(mut slot) = keep.lock() {
+                if line.get("event").and_then(Value::as_str) == Some("progress") {
+                    progress(&line);
+                } else if let Ok(mut slot) = keep.lock() {
                     *slot = Some(line);
                 }
             },
@@ -419,6 +451,40 @@ impl Engine {
     pub fn save_drops(&self, song: &str, drops: Option<Vec<Value>>) {
         let title = song.to_string();
         self.ask("drops", json!({"song": song, "drops": drops}), move |result| Msg::Drops { song: title, result });
+    }
+
+    /// A song's lyrics as they stand, after `change` (`{"text"}`, `{"on"}`, `{"time": true}` or nothing: see
+    /// `stviz.api lyrics`). A timing says how far it is as `Msg::LyricsProgress`.
+    pub fn lyrics(&self, song: &str, change: Value) {
+        let mut request = json!({"song": song});
+        if let (Some(r), Value::Object(c)) = (request.as_object_mut(), change) {
+            r.extend(c);
+        }
+        let (title, for_progress) = (song.to_string(), song.to_string());
+        let send = self.sender();
+        self.ask_with_progress(
+            "lyrics",
+            request,
+            move |line| send(Msg::LyricsProgress { song: for_progress.clone(), frac: line.get("frac").and_then(Value::as_f64).unwrap_or(0.0) }),
+            move |result| Msg::Lyrics {
+                song: title,
+                result: result.and_then(|v| serde_json::from_value(v).map(Box::new).map_err(|e| format!("The engine's answer was not understood: {e}"))),
+            },
+        );
+    }
+
+    /// Whether the speech model (that times lyrics) is here; with `fetch`, downloads it first.
+    pub fn speech(&self, fetch: bool) {
+        let send = self.sender();
+        self.ask_with_progress(
+            "speech",
+            json!({"fetch": fetch}),
+            move |line| {
+                let n = |k: &str| line.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+                send(Msg::SpeechProgress { done: n("done"), total: n("total") });
+            },
+            Msg::Speech,
+        );
     }
 
     /// A stretch of the song as a WAV file, to listen to.

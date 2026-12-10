@@ -137,7 +137,7 @@ def test_scenes():
     assert at(0.40, -0.44)[0] > at(0.40, -0.44)[1] + 20, f"disc_art must reflect the cover: {at(0.40, -0.44)}"
     u = eng.scalars(f, i)                              # the analysis' scalars as the engine uses them: its kick is built from the drum hits, "big" is how big the moment is (song size 1)
     R = gl.disc_radius(0.2, 1.0, u)
-    assert R > 0.2 and abs(R - 0.2 * (1 + 0.045 * u["bass"] + 0.035 * u["kick"])) < 1e-9, "one pulse formula"
+    assert R > 0.2 and abs(R - 0.2 * (1 + 0.045 * u["bass"] + 0.035 * u["zoom"])) < 1e-9, "one pulse formula"
     assert abs(eng._disc["u_disc"][2] - R) < 1e-6 and eng._disc["u_disc"][:2] == (0.5, 0.2), eng._disc
     eng.close()
 

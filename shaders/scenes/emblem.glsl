@@ -84,7 +84,7 @@ vec4 scene(vec2 p, vec2 uv){
     col = mix(col, bar, cov);
 
     // ---- the song's clock: an orbit, and a bead that goes round it once
-    float RO = 0.90, t = progress();
+    float RO = 0.90 * u_disc0 / 0.38, t = progress();             // with the disc: lyrics shrink the figure (gl.Engine.layout)
     float ang = fract(atan(d.x, d.y) / TAU);                                       // 0 at the top, clockwise
     float line = circle_line(r, RO, 0.0012 + PX);
     float gone = smoothstep(t + 0.0015, t - 0.0015, ang);                          // the way it has come

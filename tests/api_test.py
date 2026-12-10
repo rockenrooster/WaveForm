@@ -95,6 +95,26 @@ if True:
     assert code == 2 and "outside" in out[0]["message"], out
     code, out, _ = call("drops", {"song": title, "drops": None})
     assert code == 0 and out[0]["source"] != "app", out
+    # Lyrics: given in the app, switched off and on for the song, an LRC used as it is, forgotten. (Timing them by
+    # listening needs the speech model, a download: not tested here. python -m stviz.timing checks the matching.)
+    code, out, err = call("lyrics", {"song": title, "text": "[Chorus]\nFirst line here\n\nSecond line"})
+    ly = out[0]
+    print("lyrics:", code, {k: ly.get(k) for k in ("timed", "from", "on", "model")})
+    assert code == 0 and ly["from"] == "app" and ly["written"].startswith("[Chorus]") and ly["timed"] is None and ly["lines"] == [], err[-800:]
+    code, out, _ = call("lyrics", {"song": title, "on": False})
+    assert code == 0 and out[0]["on"] is False and json.loads(USER.read_text(encoding="utf-8"))["lyrics_off"] == [title], out
+    call("settings", {"react": {"camera": 0.9}})
+    assert json.loads(USER.read_text(encoding="utf-8"))["lyrics_off"] == [title], "settings dropped the songs whose lyrics are off"
+    code, out, _ = call("lyrics", {"song": title, "on": True})
+    assert code == 0 and out[0]["on"] is True and "lyrics_off" not in json.loads(USER.read_text(encoding="utf-8")), out
+    code, out, _ = call("lyrics", {"song": title, "text": "[00:10.00]First line here\n[00:14.50]Second line\n"})
+    assert code == 0 and out[0]["timed"] == "own" and out[0]["lines"] == [[10.0, "First line here"], [14.5, "Second line"]], out
+    code, out, _ = call("info")
+    assert next(s for s in out[0]["songs"] if s["title"] == title)["lyrics"] == "timed", "the song list does not know its lyrics"
+    code, out, _ = call("lyrics", {"song": title, "text": ""})
+    assert code == 0 and out[0]["timed"] is None and (ROOT / "lyrics" / f"{title}.lrc.old").is_file(), out   # the owner's own LRC is kept aside
+    code, out, _ = call("speech")
+    assert code == 0 and isinstance(out[0]["ready"], bool) and out[0]["to_fetch"] >= 0, out
     with tempfile.TemporaryDirectory() as d:
         code, out, err = call("audio", {"song": title, "start": 20, "seconds": 3, "out": str(Path(d) / "a.wav")})
         print("audio:", code, out)

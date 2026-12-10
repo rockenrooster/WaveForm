@@ -79,6 +79,15 @@ light. Click to add a **main drop** (the ring and the flash), right-click to mak
 drag to move it (it settles on the nearest beat), and press **Space** to listen round it. Ctrl+Z undoes. A song that
 should have no drop effects at all: switch **Drops in this song** off. Your list is saved as you go.
 
+## Lyrics
+
+The Default looks can show a song's lyrics, the line being sung, timed to the singing: as **Karaoke** (the line
+fills with colour as it is sung), **Rise** (word by word) or **Cinema** (quiet capitals). WaveForm takes them from
+the song file's own lyrics tag, or from the **Lyrics** sheet, where you can paste them or use an LRC file. It times
+them itself by listening to the song: the first time, it asks to download its speech model (about 1.7 GB, once; it
+runs on your PC and sends nothing anywhere). A song's lyrics are timed when its video is made, or at once with
+**Time them now**. Each song has its own switch, and Settings has the style and a switch for all songs.
+
 ## Settings
 
 Everything is saved as you change it.
@@ -87,13 +96,14 @@ Everything is saved as you change it.
 - **The default look:** which version Default means, its colours (from each cover, or cyan and violet) and the
   **badge** in the middle: WaveForm's, or a picture of your own, such as your channel's logo.
 - **The picture:** the ring round the cover, the title card (at the start, always, or never) and the artist name on it.
+- **Lyrics:** on or off, the style, and the speech model that times them.
 - **Start and end:** how long each video fades in from black and out to black.
 - **Songs and videos:** where songs come from, where videos go, and the songs you added from other folders.
 
 ## Updates
 
 WaveForm looks for updates by itself. When one is out, a banner says so: **Install now** downloads it, checks its
-signature, closes WaveForm, installs it and opens WaveForm again. Your settings, queue, drops and videos stay.
+signature, closes WaveForm, installs it and opens WaveForm again. Your settings, queue, drops, lyrics and videos stay.
 
 ## Good to know
 

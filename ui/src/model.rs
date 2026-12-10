@@ -40,6 +40,31 @@ pub struct Song {
     pub seconds: f64,
     /// The song's drop list by ear, as the engine reads it (null: the finder's). Part of a still's key.
     pub drops: Option<Value>,
+    /// "timed" (its video shows them), "written" (not timed yet) or none. Part of a still's key.
+    pub lyrics: Option<String>,
+    /// Its lyrics are not turned off for it (the Lyrics sheet).
+    pub lyrics_on: bool,
+    /// When its timed lyrics were last written (0: none). Part of a still's key.
+    pub lyrics_stamp: f64,
+}
+
+/// One song's lyrics as the engine's `lyrics` command tells them.
+#[derive(Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct Lyrics {
+    /// The timed lines: start in seconds, text.
+    pub lines: Vec<(f64, String)>,
+    /// "auto" (timed by listening), "own" (timed lyrics given) or none.
+    pub timed: Option<String>,
+    /// The written lyrics, and where they are from: "app" (given here) or "song" (the file's tags).
+    pub written: Option<String>,
+    pub from: Option<String>,
+    pub on: bool,
+    /// The speech model is downloaded, and how much is left to download when it is not.
+    pub model: bool,
+    pub to_fetch: f64,
+    /// The share of the words the model heard, when they were timed just now.
+    pub heard: Option<f64>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -175,6 +200,12 @@ pub enum Event {
     Error {
         message: String,
     },
+    /// The song's lyrics being timed by listening, before its frames.
+    Lyrics {
+        index: usize,
+        #[serde(default)]
+        frac: f64,
+    },
     #[serde(other)]
     Other,
 }
@@ -191,6 +222,8 @@ pub struct Current {
     pub fps: f64,
     pub eta_s: f64,
     pub at: Instant,
+    /// How far the timing of its lyrics is, while that runs.
+    pub lyrics: Option<f64>,
 }
 
 pub struct Finished {
@@ -255,7 +288,19 @@ impl Run {
             }
             Event::Song { index, of, title } => {
                 let song_seconds = self.lengths.get(&title).copied().unwrap_or(180.0);
-                self.current = Some(Current { index, of, title, look: None, song_seconds, frame: 0.0, frames: 0.0, fps: 0.0, eta_s: 0.0, at: Instant::now() });
+                self.current = Some(Current {
+                    index,
+                    of,
+                    title,
+                    look: None,
+                    song_seconds,
+                    frame: 0.0,
+                    frames: 0.0,
+                    fps: 0.0,
+                    eta_s: 0.0,
+                    at: Instant::now(),
+                    lyrics: None,
+                });
             }
             Event::Look { index, text, seconds } => {
                 if let Some(current) = self.current.as_mut().filter(|c| c.index == index) {
@@ -266,6 +311,12 @@ impl Run {
             Event::Progress { index, frame, frames, fps, eta_s } => {
                 if let Some(current) = self.current.as_mut().filter(|c| c.index == index) {
                     (current.frame, current.frames, current.fps, current.eta_s, current.at) = (frame, frames, fps, eta_s, Instant::now());
+                    current.lyrics = None;
+                }
+            }
+            Event::Lyrics { index, frac } => {
+                if let Some(current) = self.current.as_mut().filter(|c| c.index == index) {
+                    (current.lyrics, current.at) = (Some(frac), Instant::now());
                 }
             }
             Event::Done { title, path, seconds, flash, flash_over_s } => {
