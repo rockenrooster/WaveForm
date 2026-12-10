@@ -142,7 +142,12 @@ impl App {
         }
 
         ui.add_space(12.0);
-        // The song being made first, then what is next, then how the run ended and the songs finished.
+        // The song being made first, then what is next, then how the run ended and the songs finished: they scroll
+        // together in what is left of the column, so a long queue never runs out of the card.
+        egui::ScrollArea::vertical().id_salt("render-lower").auto_shrink([false, false]).show(ui, |ui| self.render_lower(ui));
+    }
+
+    fn render_lower(&mut self, ui: &mut egui::Ui) {
         if let Some(run) = self.run.as_ref().filter(|r| !r.ended) {
             self.current_song(ui, run);
         }
@@ -211,30 +216,27 @@ impl App {
             return;
         }
         let mut remove = None;
-        let height = (ui.available_height() - 110.0).clamp(80.0, 200.0);
-        egui::ScrollArea::vertical().id_salt("queue").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
-            for (i, item) in self.queue.iter().enumerate() {
-                egui::Sides::new().shrink_left().show(
-                    ui,
-                    |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
-                            let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
-                            let again = if made && item.redo != Redo::Skip { " · its video made again" } else { "" };
-                            let detail = format!("{} · {}{again}", item.look_words, item.quality);
-                            ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
-                        });
-                    },
-                    |ui| {
-                        if views::button(ui, "×").on_hover_text("Take it out of the queue").clicked() {
-                            remove = Some(i);
-                        }
-                    },
-                );
-                ui.add_space(2.0);
-            }
-        });
+        for (i, item) in self.queue.iter().enumerate() {
+            egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
+                        let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
+                        let again = if made && item.redo != Redo::Skip { " · its video made again" } else { "" };
+                        let detail = format!("{} · {}{again}", item.look_words, item.quality);
+                        ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
+                    });
+                },
+                |ui| {
+                    if views::button(ui, "×").on_hover_text("Take it out of the queue").clicked() {
+                        remove = Some(i);
+                    }
+                },
+            );
+            ui.add_space(2.0);
+        }
         if let Some(i) = remove {
             self.queue.remove(i);
         }
@@ -349,7 +351,9 @@ impl App {
             ui.add_enabled_ui(enabled && made > 0, |ui| {
                 // What is shown is what will be done; the choice itself is kept for "Fits each song".
                 let mut shown = redo;
-                egui::ComboBox::from_id_salt("redo").selected_text(words(redo)).width(ui.available_width()).show_ui(ui, |ui| {
+                // Cut to the room left: "Make again, same look" is wider than that, and a row wider than the column
+                // pushed the Look column over it.
+                egui::ComboBox::from_id_salt("redo").selected_text(words(redo)).width(ui.available_width()).truncate().show_ui(ui, |ui| {
                     ui.selectable_value(&mut shown, Redo::Skip, words(Redo::Skip)).on_hover_text("Leave their videos as they are");
                     ui.selectable_value(&mut shown, Redo::New, words(Redo::New)).on_hover_text("Make them again; the look is picked again");
                     ui.add_enabled_ui(self.mode == LookMode::Fits, |ui| {
@@ -514,11 +518,9 @@ impl App {
         if run.finished.is_empty() {
             return;
         }
-        egui::ScrollArea::vertical().id_salt("finished").auto_shrink([false, true]).show(ui, |ui| {
-            for (i, done) in run.finished.iter().enumerate().rev() {
-                self.finished_row(ui, (run.id, i), done);
-            }
-        });
+        for (i, done) in run.finished.iter().enumerate().rev() {
+            self.finished_row(ui, (run.id, i), done);
+        }
     }
 
     /// `key`: the render and the row, so a row of the next render does not open as this one was left.

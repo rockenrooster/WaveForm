@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.19
+
+- Fixed: the Look column could spread over the Render column (after a render, when the next one was set up). Anything in the Render column wider than it, such as "Make again, same look" in its menu, moved the line between them; each column now has a fixed place and nothing in one can reach into the other. That menu shortens its choice to fit.
+- The Render column's lower part (the song being made, the queue, the songs finished) scrolls inside the column, so a long queue no longer runs out of the bottom of its card.
+
 ## 0.1.0.18
 
 - Skyline: the ring round the sun is a dim reflection in the water now, like the bars' (it was nearly as bright as the ring itself).

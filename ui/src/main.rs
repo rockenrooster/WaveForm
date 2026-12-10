@@ -829,6 +829,25 @@ impl App {
     }
 }
 
+impl App {
+    /// One column: a card in `rect` (less `margin`), its content cut at the rectangle's edges, so nothing in it can
+    /// widen it or reach into its neighbour. `covered`: a sheet is over it (it takes no input).
+    fn column(&mut self, ui: &mut egui::Ui, rect: egui::Rect, margin: egui::Margin, covered: bool, body: impl FnOnce(&mut App, &mut egui::Ui)) {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
+            ui.shrink_clip_rect(rect);
+            if covered {
+                ui.disable();
+            }
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                theme::card().show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    body(self, ui);
+                });
+            });
+        });
+    }
+}
+
 impl eframe::App for App {
     /// Everything that is not drawing. eframe calls this before each ui(), and also while the window is minimized,
     /// when ui() is not called at all: a render's messages, saves and a close from the taskbar are handled then too.
@@ -883,29 +902,15 @@ impl eframe::App for App {
                     });
                 });
             let sheet_rect = ui.available_rect_before_wrap();
-            egui::Panel::right("render")
-                .exact_size(320.0)
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 16, top: 8, bottom: 16 }))
-                .show(ui, |ui| {
-                    if covered {
-                        ui.disable();
-                    }
-                    theme::card().show(ui, |ui| {
-                        ui.set_min_size(ui.available_size());
-                        self.render_panel(ui, frame);
-                    });
-                });
-            egui::CentralPanel::no_frame().frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 16 })).show(ui, |ui| {
-                if covered {
-                    ui.disable();
-                }
-                theme::card().show(ui, |ui| {
-                    ui.set_min_size(ui.available_size());
-                    self.looks(ui);
-                });
-            });
+            // The Look and Render columns each in a fixed rectangle, cut at its edges. As egui panels, a line wider
+            // than the Render column (a long word, a path) moved the edge egui gives back to the central panel, and the
+            // Look column was drawn over the Render one (the owner: "the LOOK tab overlaps the Render tab").
+            let split = sheet_rect.right() - 320.0;
+            let render_rect = egui::Rect::from_min_max(egui::pos2(split, sheet_rect.top()), sheet_rect.max);
+            let look_rect = egui::Rect::from_min_max(sheet_rect.min, egui::pos2(split, sheet_rect.bottom()));
+            let window: &eframe::Frame = frame;
+            self.column(ui, render_rect, egui::Margin { left: 8, right: 16, top: 8, bottom: 16 }, covered, |app, ui| app.render_panel(ui, window));
+            self.column(ui, look_rect, egui::Margin { left: 8, right: 8, top: 8, bottom: 16 }, covered, |app, ui| app.looks(ui));
             self.settings_sheet(ui, sheet_rect, frame);
             self.drops_sheet(ui, sheet_rect);
             self.lyrics_sheet(ui, sheet_rect, frame);
