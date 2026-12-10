@@ -36,6 +36,15 @@ pub struct Speech {
     asked: bool,
 }
 
+fn style_name(style: &str) -> &'static str {
+    match style {
+        "highlight" => "Highlight",
+        "rise" => "Rise",
+        "cinema" => "Cinema",
+        _ => "Karaoke",
+    }
+}
+
 fn gb(bytes: f64) -> String {
     if bytes >= 1e9 { format!("{:.1} GB", bytes / 1e9) } else { format!("{:.0} MB", (bytes / 1e6).max(1.0)) }
 }
@@ -92,7 +101,9 @@ impl App {
                 None
             };
             let row = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| s.title == song));
-            if row.is_some_and(|r| r.lyrics.as_deref() != now || r.lyrics_on != state.on || (now == Some("timed") && state.heard.is_some())) {
+            if row.is_some_and(|r| {
+                r.lyrics.as_deref() != now || r.lyrics_on != state.on || r.lyrics_style != state.style || (now == Some("timed") && state.heard.is_some())
+            }) {
                 self.refresh();
             }
             if self.speech.ready != Some(state.model) && self.speech.fetching.is_none() {
@@ -289,6 +300,25 @@ impl App {
                 }
                 ui.label(RichText::new(if on { "In this song's video" } else { "Not in this song's video" }).color(TEXT));
             });
+        });
+        // This song's own style, or Settings' for every song.
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Style").color(TEXT));
+            ui.add_space(8.0);
+            let mut style = state.style.clone();
+            let default = format!("As in Settings ({})", style_name(&state.default_style));
+            let mut changed = ui.radio_value(&mut style, None, default).on_hover_text("Settings, Lyrics, Style: the same for every song").changed();
+            for (value, help) in [
+                ("karaoke", "The line fills with colour as it is sung; the next one waits under it"),
+                ("highlight", "The line lights up whole when its turn comes; the next one waits under it"),
+                ("rise", "Each word rises into place as it is sung"),
+                ("cinema", "Quiet, with a hairline drawn under the line as it is sung"),
+            ] {
+                changed |= ui.radio_value(&mut style, Some(value.to_string()), style_name(value)).on_hover_text(help).changed();
+            }
+            if changed {
+                self.change_lyrics(json!({"style": style}));
+            }
         });
         ui.add_space(8.0);
         let rendering = self.rendering();

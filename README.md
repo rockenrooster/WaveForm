@@ -88,7 +88,7 @@ the song file's own lyrics tag, or from the Lyrics editor (**Edit…** beside th
 where you can paste them or use an LRC file. It times
 them itself by listening to the song: the first time, it asks to download its speech model (about 1.7 GB, once; it
 runs on your PC and sends nothing anywhere). A song's lyrics are timed when its video is made, or at once with
-**Time them now**. Each song has its own switch, and Settings has the style, a switch for all songs and **Make room**
+**Time them now**. Each song has its own switch and can have its own style, and Settings has the style, a switch for all songs and **Make room**
 (the logo moves up a little for the words; off, it stays in the middle).
 
 ## Settings

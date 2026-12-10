@@ -259,7 +259,8 @@ def info() -> int:
                      "drops": cfg.get("drops", {}).get(s.stem), "seconds": secs.get(s, 180.0),
                      "lyrics": "timed" if stamp else "written" if tagged.get(s) or timing.text_path(gl.ROOT, s.stem).is_file() else None,
                      "lyrics_stamp": stamp,
-                     "lyrics_on": s.stem not in (cfg.get("lyrics_off") or [])})
+                     "lyrics_on": s.stem not in (cfg.get("lyrics_off") or []),
+                     "lyrics_style": (cfg.get("lyrics_styles") or {}).get(s.stem)})
     estimate = {}
     for name, q in cfg["quality"].items():                     # the same size formula as the runner's plan
         scale = (q["width"] * q["height"] * q["fps"] / (2560 * 1440 * 60)) ** 0.6
@@ -345,7 +346,7 @@ def still(req: dict) -> int:
                 world = preview._load(eng, scene)
                 eng.lyrics, eng.layout = None, (0.0, 1.0)
                 if lines:                                                   # the song's lyrics, as its video shows them
-                    eng.lyrics = lyr.Track(eng, lines, cfg["look"].get("lyrics_style", "karaoke"), preview._pal(song, world, a),
+                    eng.lyrics = lyr.Track(eng, lines, timing.style_for(cfg, song.name), preview._pal(song, world, a),
                                            cfg["title"]["font"], world=world.meta.get("disc_art") != "emblem")
                     eng.layout = lyr.LAYOUT if cfg["look"].get("lyrics_room", True) else (0.0, 1.0)
                 img = preview.shot(eng, song, world, preview._frame_index(song.f, at), a)
@@ -358,21 +359,28 @@ def still(req: dict) -> int:
 
 def covers(req: dict) -> int:
     """{"out_dir": folder, "size": 160} -> one {"title", "path"} per song as its cover is written (or found there
-    already, newer than the song), then {"event": "end", "count": n}. A song without a cover has "path": null."""
+    already, made from this very file), then {"event": "end", "count": n}. A song without a cover has "path": null.
+
+    Beside each <title>.jpg a <title>.key holds the file it was made from: its path, size and modified time. Any
+    change makes a new one. "Newer than the song" was not enough: the owner's songs moved to FLACs dated before the
+    pictures (made from the old MP4s), and a tagger that puts new art in keeps the file's date."""
     from . import cover
     cfg = config.load()
     _, _, songs, _, _, _ = _world(cfg)
     dst, size, n = Path(req["out_dir"]), int(req.get("size", 160)), 0
     dst.mkdir(parents=True, exist_ok=True)
     for s in songs:
-        out = dst / (s.stem + ".jpg")
+        out, key = dst / (s.stem + ".jpg"), dst / (s.stem + ".key")
         try:
-            if not out.exists() or out.stat().st_mtime < s.stat().st_mtime:
+            st = s.stat()
+            stamp = f"{s.resolve()}|{st.st_size}|{st.st_mtime_ns}|{size}"
+            if not (out.exists() and key.exists() and key.read_text(encoding="utf-8") == stamp):
                 with quiet():
                     img = cover.square(cover.load(str(s))).convert("RGB").resize((size, size))
                 buf = io.BytesIO()                                   # whole or not at all: a killed run leaves no half cover
                 img.save(buf, "JPEG", quality=88)
                 config.write_atomic(out, buf.getvalue())
+                config.write_atomic(key, stamp)
             say({"title": s.stem, "path": str(out)})
             n += 1
         except Exception:                                        # no cover in the file, or one that cannot be read
@@ -402,8 +410,8 @@ def settings(given: dict) -> int:
     merged = config.load(new, user=False)
     if merged["songs_dir"] and config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
         raise ValueError("The videos folder cannot be the songs folder or inside it: the songs folder is only read.")
-    for kept in ("drops", "lyrics_off"):                          # the drops placed in the app and the songs whose lyrics
-        if old.get(kept):                                         # are off are not settings: they stay
+    for kept in ("drops", "lyrics_off", "lyrics_styles"):         # the drops placed in the app, the songs whose lyrics are
+        if old.get(kept):                                         # off and their own styles are not settings: they stay
             new[kept] = old[kept]
     _write_user(new)
     say({"saved": str(path), "settings": _settings(config.load())})
@@ -565,6 +573,8 @@ def lyrics(req: dict) -> int:
                      song's tags; LRC text (with times) is used as it is; "" forgets what the app was given. The old
                      timing goes either way (the owner's own LRC is kept beside it as <title>.lrc.old).
       "on": bool     the song's lyrics in its video, or not (user.json "lyrics_off").
+      "style": name  the song's own lyrics style (karaoke, highlight, rise, cinema), or null for Settings' (user.json
+                     "lyrics_styles"). The answer has "style" (its own or null) and "default_style" (Settings').
       "time": true   time the written lyrics now, by listening ({"event": "progress", "frac"} lines first; the
                      answer then has "heard": the share of the words the model heard). Needs the speech model."""
     from . import gl, lyrics as lyr, timing
@@ -592,6 +602,19 @@ def lyrics(req: dict) -> int:
             config.write_atomic(txt, text + "\n")
         else:
             txt.unlink(missing_ok=True)
+    if "style" in req:
+        style = req["style"]
+        if style is not None and style not in lyr.STYLES:
+            raise ValueError(f'"style" must be one of: {", ".join(lyr.STYLES)}, or null')
+        user = _user()
+        styles = {t: s for t, s in (user.get("lyrics_styles") or {}).items() if t != title}
+        if style:
+            styles[title] = style
+        if styles:
+            user["lyrics_styles"] = styles
+        else:
+            user.pop("lyrics_styles", None)
+        _write_user(user)
     if "on" in req:
         if not isinstance(req["on"], bool):
             raise ValueError('"on" must be true or false')
@@ -622,6 +645,7 @@ def lyrics(req: dict) -> int:
         lines = [[round(l.t0, 2), l.text] for l in lyr.parse_lrc(lrc.read_text(encoding="utf-8-sig"))]
     say({"song": title, "lines": lines, "timed": None if not lrc.is_file() else "own" if own() else "auto",
          "written": text, "from": src, "on": title not in (cfg.get("lyrics_off") or []), "model": timing.ready(),
+         "style": (cfg.get("lyrics_styles") or {}).get(title), "default_style": cfg["look"].get("lyrics_style", "karaoke"),
          "to_fetch": timing.to_fetch(), **({"heard": round(heard, 3)} if heard is not None else {})})
     return 0
 

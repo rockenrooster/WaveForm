@@ -1,6 +1,8 @@
 //! Pictures on disk: song covers and look stills, in %LOCALAPPDATA%\WaveForm. A still's file name
-//! is a hash of everything that changes the picture (song, its file's age, visual, moment, the
-//! shader's age), so a changed shader or cover gets a new picture and nothing else is redone.
+//! is a hash of everything that changes the picture (song, its file's age and size, visual, moment,
+//! the shader's age), so a changed shader or cover gets a new picture and nothing else is redone.
+//! The size is there because new art put in a song file by a tagger that keeps the file's date
+//! changes nothing else.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -22,9 +24,9 @@ fn stills_dir() -> PathBuf {
     data_dir().join("stills")
 }
 
-/// Files' modified times, remembered until `forget_times` (each new `info`): still_path runs for every
+/// Files' modified times and sizes, remembered until `forget_times` (each new `info`): still_path runs for every
 /// tile on every frame, and asking the disk each time stalls the window on a slow or sleeping drive.
-static TIMES: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, u64>>> = std::sync::Mutex::new(None);
+static TIMES: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, (u64, u64)>>> = std::sync::Mutex::new(None);
 
 pub fn forget_times() {
     if let Ok(mut times) = TIMES.lock() {
@@ -32,13 +34,22 @@ pub fn forget_times() {
     }
 }
 
-fn modified(path: &Path) -> u64 {
-    let read =
-        || std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+/// (modified time in seconds, size in bytes); (0, 0) when the file is not there.
+fn stamp(path: &Path) -> (u64, u64) {
+    let read = || {
+        std::fs::metadata(path).ok().map_or((0, 0), |m| {
+            let secs = m.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+            (secs, m.len())
+        })
+    };
     match TIMES.lock() {
         Ok(mut times) => *times.get_or_insert_default().entry(path.to_path_buf()).or_insert_with(read),
         Err(_) => read(),
     }
+}
+
+fn modified(path: &Path) -> u64 {
+    stamp(path).0
 }
 
 /// FNV-1a: a stable 64-bit name for a key (std's hasher is not stable across builds).
@@ -50,7 +61,8 @@ fn fnv(text: &str) -> u64 {
 /// changes the picture: the colours and ring settings, and the song's drop list (the "drop" moment).
 pub fn still_path(engine_root: &Path, song_title: &str, song_file: &str, visual: &str, moment: &str, look: &str) -> PathBuf {
     let shader = engine_root.join("shaders").join("scenes").join(format!("{visual}.glsl"));
-    let key = format!("{song_title}|{}|{visual}|{}|{moment}|{look}", modified(Path::new(song_file)), modified(&shader));
+    let (age, size) = stamp(Path::new(song_file));
+    let key = format!("{song_title}|{age}:{size}|{visual}|{}|{moment}|{look}", modified(&shader));
     stills_dir().join(format!("{:016x}.jpg", fnv(&key)))
 }
 

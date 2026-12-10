@@ -46,6 +46,8 @@ pub struct Song {
     pub lyrics_on: bool,
     /// When its timed lyrics were last written (0: none). Part of a still's key.
     pub lyrics_stamp: f64,
+    /// Its own lyrics style (the Lyrics sheet); none: Settings'. Part of a still's key.
+    pub lyrics_style: Option<String>,
 }
 
 /// One song's lyrics as the engine's `lyrics` command tells them.
@@ -65,6 +67,9 @@ pub struct Lyrics {
     pub to_fetch: f64,
     /// The share of the words the model heard, when they were timed just now.
     pub heard: Option<f64>,
+    /// The song's own style (none: Settings'), and Settings' style for every song.
+    pub style: Option<String>,
+    pub default_style: String,
 }
 
 #[derive(Deserialize, Default, Clone)]

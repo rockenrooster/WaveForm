@@ -24,6 +24,7 @@ DEFAULTS = {
              "lyrics_room": True},                                # and the figure moves up a little to make room for them
     "added_songs": [],                                           # songs from anywhere, beside the songs folder's (the app's drag and drop)
     "lyrics_off": [],                                            # songs whose lyrics stay out of their video (the app's Lyrics sheet)
+    "lyrics_styles": {},                                         # song title = its own lyrics style, over [look] lyrics_style
 }
 
 

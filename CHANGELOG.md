@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.22
+
+- Each song can have its own lyrics style: Style in its Lyrics editor (Edit… beside the Lyrics switch), or "As in Settings".
+- Fixed: song covers in the list could be old art. They were kept while they were newer than the song file, so songs moved to other files dated earlier (MP4s replaced by FLACs) or given new art by a tagger that keeps the date kept the old picture. Each cover now remembers the file it was made from (path, size, date) and is made again when any of it changes; every cover is made once more after this update. The pictures in the Look column follow the file's size as well as its date.
+
 ## 0.1.0.21
 
 - Lyrics show on every look now, not only the Default looks (a song that kept a world, such as Bokeh, made its video without them). On a world a soft dark band under them keeps them readable over bright floors and water; Cinema's band no longer turns on and off with each line.

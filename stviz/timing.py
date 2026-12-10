@@ -448,6 +448,13 @@ def is_lrc(text: str) -> bool:
     return sum(bool(re.match(r"\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]", l)) for l in text.splitlines()) >= 2
 
 
+def style_for(cfg: dict, title: str) -> str:
+    """A song's lyrics style: its own (the Lyrics sheet, user.json "lyrics_styles"), else Settings' for every song."""
+    from .lyrics import STYLES
+    own = (cfg.get("lyrics_styles") or {}).get(title)
+    return own if own in STYLES else cfg["look"].get("lyrics_style", "karaoke")
+
+
 def wanted(cfg: dict, title: str) -> bool:
     """Lyrics show in this song's video, when it has them: on in Settings and not turned off for the song."""
     return bool(cfg["look"].get("lyrics", True)) and title not in (cfg.get("lyrics_off") or [])

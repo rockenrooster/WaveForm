@@ -285,7 +285,14 @@ impl App {
             song.drops.as_ref().map_or(String::new(), |d| d.to_string()),
             // The Default looks show the song's timed lyrics: their timing, the style, and the switches.
             if song.lyrics_stamp > 0.0 && song.lyrics_on {
-                format!("{}|{}|{}|{}", song.lyrics_stamp, setting("/look/lyrics"), setting("/look/lyrics_style"), setting("/look/lyrics_room"))
+                format!(
+                    "{}|{}|{}|{}|{}",
+                    song.lyrics_stamp,
+                    setting("/look/lyrics"),
+                    setting("/look/lyrics_style"),
+                    setting("/look/lyrics_room"),
+                    song.lyrics_style.as_deref().unwrap_or("")
+                )
             } else {
                 String::new()
             }

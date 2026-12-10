@@ -113,6 +113,14 @@ if True:
     assert code == 0 and out[0]["on"] is False and json.loads(USER.read_text(encoding="utf-8"))["lyrics_off"] == [title], out
     call("settings", {"react": {"camera": 0.9}})
     assert json.loads(USER.read_text(encoding="utf-8"))["lyrics_off"] == [title], "settings dropped the songs whose lyrics are off"
+    code, out, _ = call("lyrics", {"song": title, "style": "rise"})
+    assert code == 0 and out[0]["style"] == "rise" and json.loads(USER.read_text(encoding="utf-8"))["lyrics_styles"] == {title: "rise"}, out
+    call("settings", {"react": {"camera": 0.9}})
+    assert json.loads(USER.read_text(encoding="utf-8"))["lyrics_styles"] == {title: "rise"}, "settings dropped the songs' own styles"
+    code, out, _ = call("lyrics", {"song": title, "style": "halo"})
+    assert code == 2, out
+    code, out, _ = call("lyrics", {"song": title, "style": None})
+    assert code == 0 and out[0]["style"] is None and "lyrics_styles" not in json.loads(USER.read_text(encoding="utf-8")), out
     code, out, _ = call("lyrics", {"song": title, "on": True})
     assert code == 0 and out[0]["on"] is True and "lyrics_off" not in json.loads(USER.read_text(encoding="utf-8")), out
     code, out, _ = call("lyrics", {"song": title, "text": "[00:10.00]First line here\n[00:14.50]Second line\n"})
