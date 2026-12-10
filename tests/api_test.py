@@ -127,8 +127,29 @@ if True:
     assert code == 0 and out[0]["skip_parens"] is False and "lyrics_no_parens" not in json.loads(USER.read_text(encoding="utf-8")), out
     code, out, _ = call("lyrics", {"song": title, "on": True})
     assert code == 0 and out[0]["on"] is True and "lyrics_off" not in json.loads(USER.read_text(encoding="utf-8")), out
+    # Timing by hand (the app's timing editor): a line kept without a time and a doubt survive; the written lyrics stay.
+    hand = [{"t0": 10.0, "text": "First line here", "words": [10.0, 10.4, 10.9], "end": 11.6, "check": None},
+            {"t0": None, "text": "Second line", "words": [], "end": None, "check": "moved"}]
+    code, out, err = call("lyrics", {"song": title, "timing": {"lines": hand}})
+    tl = out[0].get("timed_lines", []) if code == 0 else []
+    print("timing by hand:", code, {k: out[0].get(k) for k in ("timed", "from", "before", "marked")}, tl)
+    assert code == 0 and out[0]["timed"] == "hand" and out[0]["from"] == "app" and (ROOT / "lyrics" / f"{title}.txt").is_file(), err[-800:]
+    assert [l["t0"] for l in tl] == [10.0, None] and tl[1]["check"] == "moved" and tl[0]["words"] == [10.0, 10.4, 10.9] and tl[0]["end"] == 11.6, tl
+    assert out[0]["lines"] == [[10.0, "First line here"]] and out[0]["before"] is False and out[0]["marked"] is True, out
+    code, out, _ = call("lyrics", {"song": title, "timing": {"lines": [{"t0": 5, "text": "a"}, {"t0": 4, "text": "b"}]}})
+    assert code == 2, out                                                   # times that do not rise are refused
+    code, out, _ = call("lyrics", {"song": title, "forget_timing": True})
+    assert code == 0 and out[0]["timed"] is None and out[0]["written_lines"] == ["First line here", "Second line"], out
     code, out, _ = call("lyrics", {"song": title, "text": "[00:10.00]First line here\n[00:14.50]Second line\n"})
     assert code == 0 and out[0]["timed"] == "own" and out[0]["lines"] == [[10.0, "First line here"], [14.5, "Second line"]], out
+    # Over an LRC that was given: it is kept once, beside, and "forget_timing" brings it back.
+    two = lambda a: {"lines": [{"t0": a, "text": "First line here"}, {"t0": 14.5, "text": "Second line"}]}
+    code, out, _ = call("lyrics", {"song": title, "timing": two(10.2)})
+    assert code == 0 and out[0]["timed"] == "hand" and out[0]["before"] is True and out[0]["lines"][0] == [10.2, "First line here"], out
+    call("lyrics", {"song": title, "timing": two(10.3)})
+    assert "[00:10.00]First line here" in (ROOT / "lyrics" / f"{title}.before.lrc").read_text(encoding="utf-8"), "the timing before was not kept"
+    code, out, _ = call("lyrics", {"song": title, "forget_timing": True})
+    assert code == 0 and out[0]["timed"] == "own" and out[0]["lines"][0] == [10.0, "First line here"] and out[0]["before"] is False, out
     code, out, _ = call("info")
     assert next(s for s in out[0]["songs"] if s["title"] == title)["lyrics"] == "timed", "the song list does not know its lyrics"
     code, out, _ = call("lyrics", {"song": title, "text": ""})

@@ -22,6 +22,12 @@ pub struct Sheet {
     pub timing: Option<(String, f64)>,
     /// The text box, while lyrics are pasted or edited.
     pub editing: Option<String>,
+    /// Timing by hand (lyric_timing.rs): shown in the sheet's place while open.
+    pub editor: super::lyric_timing::Editor,
+    /// "Forget my timing…" was clicked once: the second click forgets.
+    forget_asked: bool,
+    /// A development aid (WAVEFORM_SHEET=timing): the editor opens once the lyrics are read.
+    pub editor_on_start: bool,
 }
 
 /// The speech model that times lyrics: Settings and the Lyrics sheet both show it.
@@ -62,6 +68,12 @@ impl App {
     }
 
     pub fn close_lyrics(&mut self) {
+        if self.lyrics.editor.open {
+            self.leave_lyric_editor();
+        }
+        self.save_lyric_timing_now();
+        self.stop_lyric_playing();
+        self.drop_lyric_sound();
         self.lyrics.open = false;
         self.lyrics.editing = None;
     }
@@ -70,8 +82,12 @@ impl App {
         if self.lyrics.song.as_deref() == Some(song) && (self.lyrics.state.is_some() || self.lyrics.loading) {
             return;
         }
+        self.save_lyric_timing_now();
+        self.stop_lyric_playing();
+        self.lyrics.editor.clear(); // the next song's lines come with its answer
         self.lyrics.song = Some(song.to_string());
         (self.lyrics.state, self.lyrics.error, self.lyrics.editing) = (None, None, None);
+        self.lyrics.forget_asked = false;
         self.change_lyrics(json!({}));
     }
 
@@ -115,7 +131,13 @@ impl App {
         }
         self.lyrics.loading = false;
         match result {
-            Ok(state) => (self.lyrics.state, self.lyrics.error) = (Some(*state), None),
+            Ok(state) => {
+                (self.lyrics.state, self.lyrics.error) = (Some(*state), None);
+                self.lyric_lines_arrived(&song);
+                if std::mem::take(&mut self.lyrics.editor_on_start) {
+                    self.lyric_editor_for_screenshot();
+                }
+            }
             Err(message) => self.lyrics.error = Some(message),
         }
     }
@@ -222,32 +244,43 @@ impl App {
         });
     }
 
-    fn lyrics_body(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+    /// ‹ the song › : returns a song chosen.
+    pub fn lyrics_song_picker(&mut self, ui: &mut egui::Ui) -> Option<String> {
         let titles: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.songs.iter().map(|s| s.title.clone()).collect());
+        let current = self.lyrics.song.clone().unwrap_or_default();
+        let index = titles.iter().position(|t| *t == current);
+        let mut chosen = None;
+        if ui.add_enabled(index.is_some_and(|i| i > 0), egui::Button::new("‹")).on_hover_text("The song before").clicked()
+            && let Some(i) = index
+        {
+            chosen = Some(titles[i - 1].clone());
+        }
+        let mut pick = current.clone();
+        egui::ComboBox::from_id_salt("lyrics-song").selected_text(&current).width(260.0).height(420.0).show_ui(ui, |ui| {
+            for title in &titles {
+                ui.selectable_value(&mut pick, title.clone(), title);
+            }
+        });
+        if pick != current {
+            chosen = Some(pick);
+        }
+        if ui.add_enabled(index.is_some_and(|i| i + 1 < titles.len()), egui::Button::new("›")).on_hover_text("The song after").clicked()
+            && let Some(i) = index
+        {
+            chosen = Some(titles[i + 1].clone());
+        }
+        chosen
+    }
+
+    fn lyrics_body(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+        if self.lyrics.editor.open {
+            self.lyric_editor(ui);
+            return;
+        }
         ui.horizontal(|ui| {
             ui.label(RichText::new("Lyrics").font(theme::semibold(theme::HEADING)).color(TEXT));
             ui.add_space(12.0);
-            let current = self.lyrics.song.clone().unwrap_or_default();
-            let index = titles.iter().position(|t| *t == current);
-            if ui.add_enabled(index.is_some_and(|i| i > 0), egui::Button::new("‹")).on_hover_text("The song before").clicked()
-                && let Some(i) = index
-            {
-                let song = titles[i - 1].clone();
-                self.load_lyrics(&song);
-            }
-            let mut pick = current.clone();
-            egui::ComboBox::from_id_salt("lyrics-song").selected_text(&current).width(260.0).height(420.0).show_ui(ui, |ui| {
-                for title in &titles {
-                    ui.selectable_value(&mut pick, title.clone(), title);
-                }
-            });
-            if pick != current {
-                self.load_lyrics(&pick);
-            }
-            if ui.add_enabled(index.is_some_and(|i| i + 1 < titles.len()), egui::Button::new("›")).on_hover_text("The song after").clicked()
-                && let Some(i) = index
-            {
-                let song = titles[i + 1].clone();
+            if let Some(song) = self.lyrics_song_picker(ui) {
                 self.load_lyrics(&song);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -274,10 +307,15 @@ impl App {
         };
         let status = match (state.timed.as_deref(), state.written.is_some()) {
             (Some("own"), _) => "Your timed lyrics (an LRC file).".to_string(),
-            (Some(_), _) => match state.heard {
-                Some(h) => format!("{from}, timed by listening: it heard {:.0} % of the words.", h * 100.0),
-                None => format!("{from}, timed by listening."),
-            },
+            (Some("hand"), _) => "Your timing.".to_string(),
+            (Some(_), _) => {
+                // "From the song file, timed by listening", or "Timed by listening" when the words are not here.
+                let timed = if from.is_empty() { "Timed by listening".to_string() } else { format!("{from}, timed by listening") };
+                match state.heard {
+                    Some(h) => format!("{timed}: it heard {:.0} % of the words.", h * 100.0),
+                    None => format!("{timed}."),
+                }
+            }
             (None, true) => format!("{from}. Not timed yet: they are timed when the video is made, or now."),
             (None, false) => "None. Paste them here, use an LRC file, or put them in the song file's lyrics tag.".to_string(),
         };
@@ -332,7 +370,26 @@ impl App {
         ui.add_space(8.0);
         let rendering = self.rendering();
         ui.horizontal_wrapped(|ui| {
-            let can_time = state.written.is_some() && state.timed.as_deref() != Some("own");
+            let hand = state.timed.as_deref() == Some("hand");
+            let can_time = state.written.is_some() && !matches!(state.timed.as_deref(), Some("own" | "hand"));
+            if hand {
+                // Two steps: the timing set by hand goes, and the one before it comes back.
+                let label = if self.lyrics.forget_asked { "Forget it?" } else { "Forget my timing…" };
+                let free = timing_here.is_none() && !rendering;
+                let response = ui
+                    .add_enabled_ui(free, |ui| views::button(ui, label))
+                    .inner
+                    .on_hover_text(if state.before { "Back to the timing before yours" } else { "Your timing goes: they are timed again when the video is made, or now" });
+                if response.clicked() {
+                    if self.lyrics.forget_asked {
+                        self.lyrics.forget_asked = false;
+                        self.lyrics.editor.clear();
+                        self.change_lyrics(json!({"forget_timing": true}));
+                    } else {
+                        self.lyrics.forget_asked = true;
+                    }
+                }
+            }
             if can_time {
                 if self.speech.ready == Some(false) || !state.model {
                     if self.speech.fetching.is_none() {
@@ -412,26 +469,82 @@ impl App {
                 if views::button(ui, "Cancel").clicked() {
                     keep = false;
                 }
-                views::quiet(ui, "Saved lyrics are timed again.");
+                if state.timed.as_deref() == Some("hand") {
+                    ui.label(RichText::new("Saved lyrics are timed again: your timing goes.").font(theme::small()).color(CAUTION));
+                } else {
+                    views::quiet(ui, "Saved lyrics are timed again.");
+                }
             });
             if keep {
                 self.lyrics.editing = Some(text);
             }
             return;
         }
-        // The lines: with their times once timed, else as written.
-        egui::ScrollArea::vertical().id_salt(("lyrics-lines", song.as_str())).auto_shrink([false, false]).show(ui, |ui| {
-            if !state.lines.is_empty() {
-                egui::Grid::new("lyrics-grid").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
-                    for (t, line) in &state.lines {
-                        ui.label(RichText::new(super::drops::player_clock(*t)).font(theme::small()).color(theme::QUIET));
-                        ui.label(RichText::new(line).color(TEXT));
-                        ui.end_row();
-                    }
+        // The way into the timing editor, and the lines (read here; a click opens the editor on that line).
+        let rows: Vec<(Option<f64>, String, bool)> = if !state.timed_lines.is_empty() {
+            state.timed_lines.iter().map(|l| (l.t0, l.text.clone(), l.check.is_some())).collect()
+        } else {
+            state.written_lines.iter().map(|t| (None, t.clone(), false)).collect()
+        };
+        if rows.is_empty() {
+            if let Some(text) = &state.written {
+                egui::ScrollArea::vertical().id_salt(("lyrics-lines", song.as_str())).auto_shrink([false, false]).show(ui, |ui| {
+                    ui.label(RichText::new(text).color(TEXT.gamma_multiply(0.75)));
                 });
-            } else if let Some(text) = &state.written {
-                ui.label(RichText::new(text).color(TEXT.gamma_multiply(0.75)));
+            }
+            return;
+        }
+        let any_time = rows.iter().any(|r| r.0.is_some());
+        let to_check = rows.iter().filter(|r| r.2).count();
+        let mut open_at: Option<Option<usize>> = None;
+        ui.horizontal(|ui| {
+            let label = if any_time { "Check the timing…" } else { "Time them by hand…" };
+            let free = timing_here.is_none();
+            let response = ui.add_enabled_ui(free, |ui| views::bright_button(ui, label)).inner;
+            let response = response
+                .on_hover_text("Listen to the lines as they are sung, and set the ones that are off")
+                .on_disabled_hover_text("While the song is being timed by listening");
+            if response.clicked() {
+                open_at = Some(None);
+            }
+            ui.add_space(6.0);
+            views::quiet(ui, format!("{} lines", rows.len()));
+            if to_check > 0 {
+                ui.add_space(4.0);
+                let (dot, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4.0, CAUTION);
+                ui.label(RichText::new(format!("{to_check} to check")).font(theme::semibold(12.0)).color(CAUTION));
             }
         });
+        ui.add_space(6.0);
+        let can_open = timing_here.is_none();
+        egui::ScrollArea::vertical().id_salt(("lyrics-lines", song.as_str())).auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let width = ui.available_width() - 12.0;
+            for (i, (t0, text, check)) in rows.iter().enumerate() {
+                let sense = if can_open { egui::Sense::click() } else { egui::Sense::hover() };
+                let (row, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), sense);
+                let painter = ui.painter();
+                if can_open && response.is_pointer_button_down_on() {
+                    painter.rect_filled(row, theme::R_CONTROL, theme::PRESSED);
+                } else if can_open && response.hovered() {
+                    painter.rect_filled(row, theme::R_CONTROL, theme::HOVER);
+                }
+                let y = row.center().y;
+                if *check {
+                    painter.circle_filled(egui::pos2(row.left() + 10.0, y), 4.0, CAUTION);
+                }
+                let time = t0.map_or("–".to_string(), super::drops::player_clock);
+                painter.text(egui::pos2(row.left() + 68.0, y), egui::Align2::RIGHT_CENTER, time, theme::small(), theme::QUIET);
+                let color = if response.hovered() { TEXT } else { TEXT.gamma_multiply(0.85) };
+                painter.text(egui::pos2(row.left() + 84.0, y), egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(theme::BODY), color);
+                if can_open && response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    open_at = Some(Some(i));
+                }
+            }
+        });
+        if let Some(at) = open_at {
+            self.open_lyric_editor(at);
+        }
     }
 }

@@ -49,7 +49,8 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 | `settings` | settings object | `{"saved", "settings"}`: user.json keeps what differs from config.toml (so a later default still arrives) and what was chosen before until it is changed back to the default, and the drops placed in the app; a quality or default look that no longer exists is let go; a videos folder in the songs folder is refused |
 | `timeline` | `{"song", "points"}` | `{"title", "seconds", "level": [0..1], "hits": [[s, strength]], "found": [{"t", "main"}], "pinned", "source"}` |
 | `drops` | `{"song", "drops": [73.4, "113.0 soft"] \| null}` | `{"saved", "pinned", "source"}`: the song's list goes to user.json `drops` and wins over config.toml's; `[]` means no drops; null removes it |
-| `audio` | `{"song", "start", "seconds", "out"}` | `{"path", "start", "seconds"}`: that stretch as a WAV, to listen round a drop |
+| `audio` | `{"song", "start", "seconds", "out"}` | `{"path", "start", "seconds"}`: that stretch as a WAV (at most 900 s: the timing editor takes the whole song), to listen round a drop |
+| `lyrics` | `{"song"}` and a change: `text`, `on`, `style`, `skip_parens`, `time`, `timing: {"lines"}` (a timing by hand), `forget_timing` | the song's lyrics as they stand: `lines`, `timed` (auto, hand, own or null), `timed_lines` (every line with `t0` or null, `words`, `end`, `check`), `written_lines`, `marked`, `before`, ... (the docstring of `stviz/api.py lyrics`) |
 
 `info.songs[]`: `title`, `file`, `done` (has a video), `video` (its path or null), `look` (the saved look or
 null: `main`, `circle`, `palette`, `seed`), `drops` (the owner's list for the song or null).
@@ -237,6 +238,13 @@ nudge by 0.01 s (Shift 0.1 s). Wheel zooms round the pointer, Shift+wheel or the
 plays from 3 s before the selected drop for 8 s, with a playhead. The clock reads like a player's (1:05.9). Every
 change is saved at once (`drops`), into user.json, so config.toml's hand-written list stays as it is and an update
 of the installed app keeps it; "Undo my list" goes back to config.toml's list or the finder.
+
+**Lyric timing** (2026-12-10, the art director's design: `docs/LYRIC_TIMING_PLAN.md`, which is the reference). In the
+Lyrics sheet, **Check the timing…** (or a click on a line) turns the sheet into the editor: the lines as a lyrics
+screen, the sung one lit word by word, the song bar under them, buttons that name their keys. Enter sets the selected
+line at the playhead, ←/→ trim it, R clears a doubt, N goes to the next, Tap through times a whole song. The whole
+song is played from memory through waveOut (`ui/src/player.rs`). Saves go through the writer's line as
+`lyrics {"timing"}` a second after the last change.
 
 ## 6. Order of work, and how to know each step is done
 

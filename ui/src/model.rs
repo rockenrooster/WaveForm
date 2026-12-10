@@ -56,7 +56,7 @@ pub struct Song {
 pub struct Lyrics {
     /// The timed lines: start in seconds, text.
     pub lines: Vec<(f64, String)>,
-    /// "auto" (timed by listening), "own" (timed lyrics given) or none.
+    /// "auto" (timed by listening), "hand" (set in the timing editor), "own" (timed lyrics given) or none.
     pub timed: Option<String>,
     /// The written lyrics, and where they are from: "app" (given here) or "song" (the file's tags).
     pub written: Option<String>,
@@ -72,6 +72,29 @@ pub struct Lyrics {
     pub default_style: String,
     /// The song's words in ( ) are left out of its timed lyrics.
     pub skip_parens: bool,
+    /// For the timing editor: every line in song order (a line without a time has none), and the written lines when
+    /// nothing is timed yet.
+    pub timed_lines: Vec<TimedLine>,
+    pub written_lines: Vec<String>,
+    /// The timing carries its doubts (false: timed by listening before they were marked).
+    pub marked: bool,
+    /// A timing by hand keeps the one it replaced ("Forget my timing" brings it back).
+    pub before: bool,
+}
+
+/// One line of a song's lyrics as the timing editor gets it (`stviz.api lyrics` "timed_lines").
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct TimedLine {
+    /// Its start; none for a line kept without a time.
+    pub t0: Option<f64>,
+    pub text: String,
+    /// Each word's start, when the timing has them (else the engine spreads the words over the line).
+    pub words: Vec<f64>,
+    /// When the line has been sung, when the timing says.
+    pub end: Option<f64>,
+    /// Why its time is doubted: "unheard", "odd" or "moved".
+    pub check: Option<String>,
 }
 
 #[derive(Deserialize, Default, Clone)]

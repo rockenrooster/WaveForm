@@ -6,6 +6,7 @@
 mod cache;
 mod engine;
 mod model;
+mod player;
 mod report;
 mod theme;
 mod update;
@@ -351,6 +352,7 @@ impl App {
     pub fn flush_saves(&mut self) {
         self.save_settings_now();
         self.save_drops_now();
+        self.save_lyric_timing_now();
         if let Some(engine) = &self.engine {
             engine.wait_for_writes(Duration::from_secs(8));
         }
@@ -400,7 +402,8 @@ impl App {
                         self.info = Some(info.clone());
                         self.open_drops(); // a development aid for screenshots
                     }
-                    if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "lyrics") {
+                    if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "lyrics" || s == "timing") {
+                        self.lyrics.editor_on_start = std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "timing");
                         self.info = Some(info.clone());
                         if let Ok(title) = std::env::var("WAVEFORM_SELECT") {
                             self.selected = [title].into();
@@ -542,8 +545,13 @@ impl App {
             }
             Msg::Timeline { song, result } => self.timeline_arrived(song, result),
             Msg::Drops { song, result } => self.drops_saved(song, result),
-            Msg::Audio { out, result } => self.audio_arrived(out, result),
+            Msg::Audio { out, result } => {
+                if !self.lyric_audio_arrived(&out, &result, ctx) {
+                    self.audio_arrived(out, result)
+                }
+            }
             Msg::Lyrics { song, result } => self.lyrics_arrived(song, result),
+            Msg::LyricTiming { song, result } => self.lyric_timing_saved(song, result),
             Msg::LyricsProgress { song, frac } => self.lyrics_progress(song, frac),
             Msg::Speech(result) => self.speech_arrived(result),
             Msg::SpeechProgress { done, total } => self.speech_progress(done, total),
@@ -589,7 +597,9 @@ impl App {
             ctx.memory_mut(|m| m.request_focus(search));
         }
         if esc {
-            if self.lyrics.open {
+            if self.lyrics.open && self.lyrics.editor.open {
+                self.lyric_escape(); // tapping ends first; then the editor goes back to the sheet
+            } else if self.lyrics.open {
                 self.close_lyrics();
             } else if self.drops.open {
                 self.close_drops();
@@ -840,6 +850,7 @@ impl eframe::App for App {
         }
         self.save_settings_when_settled(ctx);
         self.save_drops_when_settled(ctx);
+        self.save_lyric_timing_when_settled(ctx);
         self.close_request(ctx);
         self.finish_update(ctx);
         self.fit_window(ctx);

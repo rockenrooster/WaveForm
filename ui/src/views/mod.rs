@@ -3,6 +3,7 @@
 
 pub mod drops;
 pub mod looks;
+pub mod lyric_timing;
 pub mod lyrics;
 pub mod problems;
 pub mod run;

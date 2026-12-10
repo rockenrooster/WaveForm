@@ -68,6 +68,11 @@ pub enum Msg {
         song: String,
         result: Result<Box<crate::model::Lyrics>, String>,
     },
+    /// A timing by hand saved (the timing editor's own saves, told apart from the sheet's answers).
+    LyricTiming {
+        song: String,
+        result: Result<Box<crate::model::Lyrics>, String>,
+    },
     /// How far the timing of a song's lyrics is (0..1).
     LyricsProgress {
         song: String,
@@ -317,11 +322,14 @@ impl Engine {
         done: impl FnOnce(Result<(Option<i32>, String), String>) + Send + 'static,
     ) {
         let location = self.location.clone();
-        // A song's lyrics switched on or off is a write to user.json: in turn with the settings. Timing them takes
+        // A song's lyrics switched on or off is a write to user.json: in turn with the settings. A timing by hand goes
+        // in turn too, so that the saves arrive in order and flush_saves waits for them. Timing by listening takes
         // minutes, so that runs on its own.
         let writes_user = matches!(api_command, "settings" | "drops")
             || (api_command == "lyrics"
-                && request.as_ref().is_some_and(|r| r.get("on").is_some() || r.get("style").is_some() || r.get("skip_parens").is_some()));
+                && request.as_ref().is_some_and(|r| {
+                    ["on", "style", "skip_parens", "timing", "forget_timing"].iter().any(|k| r.get(*k).is_some())
+                }));
         let task = move || {
             let Some(job) = Job::new() else {
                 done(Err("Windows refused to make a job object for the engine.".into()));
@@ -473,6 +481,15 @@ impl Engine {
                 result: result.and_then(|v| serde_json::from_value(v).map(Box::new).map_err(|e| format!("The engine's answer was not understood: {e}"))),
             },
         );
+    }
+
+    /// Saves a timing set by hand (`{"timing": {"lines": [...]}}`); the answer comes as `Msg::LyricTiming`.
+    pub fn save_lyric_timing(&self, song: &str, lines: Value) {
+        let title = song.to_string();
+        self.ask("lyrics", json!({"song": song, "timing": {"lines": lines}}), move |result| Msg::LyricTiming {
+            song: title,
+            result: result.and_then(|v| serde_json::from_value(v).map(Box::new).map_err(|e| format!("The engine's answer was not understood: {e}"))),
+        });
     }
 
     /// Whether the speech model (that times lyrics) is here; with `fetch`, downloads it first.

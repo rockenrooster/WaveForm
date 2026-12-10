@@ -21,6 +21,21 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
 - Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.
 
 
+## Lyric timing by hand (2026-12-10)
+
+- The owner turned down the first editor ("I do not like their plan") and had the art director (Fable) design it:
+  `docs/LYRIC_TIMING_PLAN.md` is the design, built as written. `ui/src/views/lyric_timing.rs` (the editor, a second
+  view of the Lyrics sheet), `ui/src/player.rs` (the whole song in memory through waveOut; its clock is the
+  device's), `stviz/api.py lyrics` (`timing`, `forget_timing`, `timed: "hand"`, `timed_lines` with `check`),
+  `stviz/timing.py` (`hand_lrc`, `doubts()`, RULES 3), `stviz/lyrics.py` (`editor_lines`, `checks_of`).
+- Doubt marks: the plan's starting rule (`timing.DOUBT_*`). Not tuned against lines known right or wrong: no song has
+  exact timed lyrics. On the 16 library songs (timed again under it, 2026-12-10) it marks 0 to 3 lines on 12 of them,
+  5 to 7 on Skyward, Unseen and Weightless, and 11 to 17 on Feather Light (of 50), Break The Sky (of 44) and Before We
+  Fall (of 37), the three heard worst (57 to 79 %). Hand timings the owner makes are the first ground truth: compare
+  `lyrics/<title>.lrc` (hand) with `<title>.before.lrc` (listening) to tune it.
+- Screenshots: `WAVEFORM_SHEET=timing` with `WAVEFORM_TIMING_LINE`, `WAVEFORM_TIMING_AT`, `WAVEFORM_TIMING_TAP`.
+- `TAP_LEAD_S` (0.06 s taken off each Enter) is an estimate; only the owner's ear can confirm it.
+
 ## Lyrics and weighted kicks (2026-12-09)
 
 - Lyrics on the Default looks (`stviz/lyrics.py` draws them, `stviz/text.py` sets the type, `shaders/post/composite.glsl`

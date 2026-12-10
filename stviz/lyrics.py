@@ -57,6 +57,7 @@ class Lyric:
     text: str
     words: list[float] = field(default_factory=list)      # start of each word, seconds
     timed_words: bool = False                               # the file gave them (else estimated)
+    end: float | None = None                                # when it has been sung, when the file says
 
 
 def _secs(m: str, s: str) -> float:
@@ -105,12 +106,75 @@ def parse_lrc(src: str, duration: float | None = None) -> list[Lyric]:
             sung = max(1.6, 0.42 * n_words + 0.6)             # how long a line of n words takes to sing, about
             hold = t + max(sung * 1.5, 2.5)
         t1 = min(nxt, hold) if nxt - t > GAP_CLEAR + sung else nxt
-        lyr = Lyric(t - offset, t1 - offset, text)
+        lyr = Lyric(t - offset, t1 - offset, text, end=None if end is None else end - offset)
         if len(words) == n_words:
             lyr.words, lyr.timed_words = [w - offset for w in words], True
         else:
             lyr.words = _estimate(text, lyr.t0, min(lyr.t1, lyr.t0 + sung * 1.1))
         out.append(lyr)
+    return out
+
+
+_UNTIMED = re.compile(r"\[--:--(?:\.--)?\]")
+_CHECK = re.compile(r"^\[check:(.*)\]\s*$", re.I)
+CHECKS = ("unheard", "odd", "moved")     # why a line's time is doubted: not heard clearly, timing looks odd, pushed later
+
+
+def checks_of(src: str) -> dict[int, str]:
+    """The lines an LRC's timing doubts, from its [check:3 unheard,7 moved] header: line number (from 1) -> reason."""
+    out: dict[int, str] = {}
+    for raw in src.splitlines():
+        m = _CHECK.match(raw.strip())
+        if m:
+            for part in m.group(1).split(","):
+                k, _, why = part.strip().partition(" ")
+                if k.isdigit() and why.strip() in CHECKS:
+                    out[int(k)] = why.strip()
+    return out
+
+
+def editor_lines(src: str) -> list[dict]:
+    """Every line of an LRC for the app's timing editor, in song order: {"t0": seconds | None (a line kept without a
+    time, written [--:--.--]), "text", "words": word starts (only when the file times every word), "end": when it has
+    been sung | None, "check": why its time is doubted | None}. parse_lrc gives the same timed lines to the video."""
+    offset = 0.0
+    out: list[dict] = []
+    for raw in src.replace("﻿", "").splitlines():
+        line = raw.strip()
+        meta = _META.match(line)
+        if meta and not _TAG.match(line):
+            if meta.group(1).lower() == "offset":
+                try:
+                    offset = float(meta.group(2)) / 1000.0
+                except ValueError:
+                    pass
+            continue
+        tags, pos = [], 0
+        if (m := _UNTIMED.match(line)):
+            tags, pos = [None], m.end()
+        while (m := _TAG.match(line, pos)):
+            tags.append(_secs(m.group(1), m.group(2)))
+            pos = m.end()
+        tags = [t for t in tags if t is not None] or tags
+        rest = line[pos:]
+        text = " ".join(_WORD.sub(" ", rest).split())
+        if not tags or not text:
+            continue
+        words = [_secs(m.group(1), m.group(2)) for m in _WORD.finditer(rest)] if len(tags) == 1 else []
+        n, end = len(text.split()), None
+        if len(words) == n + 1:
+            words, end = words[:-1], words[-1]
+        if len(words) != n:
+            words = []
+        for t in tags:
+            out.append({"t0": None if t is None else round(t - offset, 3), "text": text,
+                        "words": [round(w - offset, 3) for w in words] if t is not None else [],
+                        "end": None if end is None or t is None else round(end - offset, 3), "check": None})
+    if all(l["t0"] is not None for l in out):                 # a line said twice ([00:14][00:40]) goes in twice, in order
+        out.sort(key=lambda l: l["t0"])
+    for k, why in checks_of(src).items():
+        if 1 <= k <= len(out):
+            out[k - 1]["check"] = why
     return out
 
 
@@ -410,4 +474,19 @@ if __name__ == "__main__":                                  # a self-check of th
     assert ls[2].t1 == 20.5                                                                   # the empty line ends it
     assert ls[1].words == sorted(ls[1].words) and ls[1].words[0] == ls[1].t0                   # estimated, in order
     assert ls[-1].t1 < 60.0 - 5                                                               # cleared after it is sung
+    # the app's timing editor: every line in song order, with the ones kept without a time, and its doubts
+    hand = """[ti:Test]
+[re:WaveForm, timed by hand]
+[check:2 moved,3 unheard]
+[00:05.00]<00:05.00>One <00:05.50>two <00:06.20>
+[00:08.00]Three four
+[--:--.--]Not yet timed
+[00:12.00]Five
+"""
+    ed = editor_lines(hand)
+    assert [l["t0"] for l in ed] == [5.0, 8.0, None, 12.0], ed
+    assert ed[0]["words"] == [5.0, 5.5] and ed[0]["end"] == 6.2 and ed[1]["words"] == [] and ed[1]["end"] is None, ed
+    assert [l["check"] for l in ed] == [None, "moved", "unheard", None], ed
+    assert [l.text for l in parse_lrc(hand)] == ["One two", "Three four", "Five"]               # the video: timed ones only
+    assert [round(l["t0"], 2) for l in editor_lines(src)] == [9.5, 13.5, 17.5, 29.5, 39.5]     # as parse_lrc
     print("lyrics OK")

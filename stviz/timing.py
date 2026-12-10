@@ -190,16 +190,24 @@ def fill(words: list[str], times: list[tuple[float, float] | None], duration: fl
     return out
 
 
+def _check_header(checks: dict[int, str]) -> str:
+    return "[check:" + ",".join(f"{k} {why}" for k, why in sorted(checks.items())) + "]"
+
+
 def _stamp(t: float) -> str:
     t = max(0.0, t)
     return f"{int(t // 60):02d}:{t % 60:05.2f}"
 
 
-def to_lrc(lines: list[str], times: list[tuple[float, float]], title: str = "", note: str = "") -> str:
-    """Enhanced LRC: each line's start, each word's start, and the line's end after its last word."""
+def to_lrc(lines: list[str], times: list[tuple[float, float]], title: str = "", note: str = "",
+           checks: dict[int, str] | None = None) -> str:
+    """Enhanced LRC: each line's start, each word's start, and the line's end after its last word. checks: the lines
+    whose time is doubted (line number from 1 -> reason, lyrics.CHECKS), as a [check:] header the app's editor shows."""
     out = [f"[ti:{title}]"] if title else []
     if note:
         out.append(f"[re:{note}]")
+    if checks:
+        out.append(_check_header(checks))
     k = 0
     for line in lines:
         ws = line.split()
@@ -393,7 +401,8 @@ def _window(times, k: int, n: int, duration: float) -> tuple[float, float]:
 
 def time_lyrics(path: Path, text: str, duration: float = 0.0, title: str = "",
                 say=lambda frac: None, skip_parens: bool = False) -> tuple[str, float]:
-    """The LRC for a song and its written lyrics, and the share of written words the model heard (0..1)."""
+    """The LRC for a song and its written lyrics, and the share of written words the model heard (0..1). The lines it
+    is not sure of are marked in the LRC (doubts())."""
     lines = written_lines(text, skip_parens)
     words = [w for l in lines for w in l.split()]
     if not words:
@@ -401,8 +410,10 @@ def time_lyrics(path: Path, text: str, duration: float = 0.0, title: str = "",
     ear = _Ear(path, text)
     duration = duration or len(ear.audio) / 16000.0
     times, hits = match(words, ear.hear(lambda f: say(0.92 * f)))
+    heard = list(times)                      # what was heard, before any placing: the doubts are read from it
+    placed = [False] * len(lines)
     k = 0
-    for line in lines:                       # a line with words it did not hear, or heard far apart: placed again
+    for i, line in enumerate(lines):         # a line with words it did not hear, or heard far apart: placed again
         n = len(line.split())
         own = [t for t in times[k:k + n] if t]
         if len(own) < n or own[-1][1] - own[0][0] > 2.0 * n + 4.0:
@@ -423,20 +434,97 @@ def time_lyrics(path: Path, text: str, duration: float = 0.0, title: str = "",
             got = ear.place(text, lo, hi) if hi - lo >= 0.25 * n else None
             if got:
                 times[k:k + n] = got[len(before):len(before) + n]
+                placed[i] = True
         k += n
     say(1.0)
-    return to_lrc(lines, fill(words, times, duration), title, f"{AUTO} ({RULES})"), hits / len(words)
+    full = fill(words, times, duration)
+    return (to_lrc(lines, full, title, f"{AUTO} ({RULES})", doubts(lines, heard, placed, full)),
+            hits / len(words))
+
+
+# The lines whose time may be wrong, for the app's timing editor to point at (the art director's starting rule,
+# docs/LYRIC_TIMING_PLAN.md 10.4). Not tuned against lines known right or wrong: no song has exact timed lyrics yet.
+DOUBT_HEARD = 0.5            # unheard: fewer than this share of a line's words heard
+DOUBT_FAST, DOUBT_SLOW = 0.15, (2.0, 4.0)   # odd: under 0.15 s a word (3 words or more), over 2 s a word + 4 s
+DOUBT_CLOSE = 0.3            # odd: starts this soon after the line before
+
+
+def doubts(lines: list[str], heard: list, placed: list[bool], full: list[tuple[float, float]]) -> dict[int, str]:
+    """Line number (from 1) -> "unheard" or "odd" for the lines whose timing is in doubt. heard: each word's times as
+    the model heard them (None: not heard); placed: the line was aligned to the sound again; full: the final times."""
+    out: dict[int, str] = {}
+    k, prev = 0, None
+    for i, line in enumerate(lines):
+        n = len(line.split())
+        h = sum(1 for t in heard[k:k + n] if t)
+        s, e = full[k][0], full[k + n - 1][1]
+        if h < DOUBT_HEARD * n or not (heard[k] or placed[i]):
+            out[i + 1] = "unheard"
+        elif (n >= 3 and e - s < DOUBT_FAST * n) or e - s > DOUBT_SLOW[0] * n + DOUBT_SLOW[1] or (
+                prev is not None and s - prev < DOUBT_CLOSE):
+            out[i + 1] = "odd"
+        prev = s
+        k += n
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ a song's lyrics
 AUTO = "WaveForm, timed automatically"          # the [re:] line of an LRC this module wrote (else it is the owner's)
-RULES = 2                                        # how lyrics are timed; an LRC timed under older rules is timed again
-                                                 # (2: words in ( ) left out)
+RULES = 3                                        # how lyrics are timed; an LRC timed under older rules is timed again
+                                                 # (2: words in ( ) left out; 3: doubted lines marked)
+HAND = "WaveForm, timed by hand"                 # the [re:] line of a timing set in the app's editor: never timed again
 
 
 def is_auto(lrc_text: str) -> bool:
     """An LRC this module wrote (else the owner's own, never touched)."""
     return f"[re:{AUTO}" in lrc_text
+
+
+def is_hand(lrc_text: str) -> bool:
+    """A timing set by hand in the app's editor."""
+    return f"[re:{HAND}" in lrc_text
+
+
+def rules_of(lrc_text: str) -> int | None:
+    """The rules an automatic timing was made under (None: not automatic)."""
+    m = re.search(r"\[re:" + re.escape(AUTO) + r"(?: \((\d+)\))?\]", lrc_text)
+    return int(m.group(1) or 1) if m else None
+
+
+def hand_lrc(title: str, lines: list) -> str:
+    """The LRC of a timing set by hand (the app's editor): every line in song order, each {"t0": seconds | None,
+    "text", "words": [word starts], "end": seconds | None, "check": reason | None}. A line without a time is kept as
+    [--:--.--] (not in the video); word times and the end only when every word has one. Times never go back (two
+    lines may start together: a timing by listening can place them so)."""
+    from .lyrics import CHECKS
+    if not isinstance(lines, list) or not lines:
+        raise ValueError('"timing" needs "lines": a list of {"t0", "text", ...}')
+    body, checks, prev = [], {}, None
+    for k, l in enumerate(lines, 1):
+        if not isinstance(l, dict):
+            raise ValueError(f"timing line {k} is not an object")
+        text = " ".join(str(l.get("text") or "").split())
+        if not text:
+            raise ValueError(f"timing line {k} has no words")
+        if l.get("check") in CHECKS:
+            checks[k] = l["check"]
+        t0 = l.get("t0")
+        if t0 is None:
+            body.append(f"[--:--.--]{text}")
+            continue
+        t0 = max(0.0, float(t0))
+        if prev is not None and round(t0, 2) < round(prev, 2):
+            raise ValueError(f"timing line {k} ({text[:40]}) starts before the line before it")
+        prev = t0
+        ws, wt = text.split(), [float(w) for w in (l.get("words") or [])]
+        if len(wt) == len(ws):
+            end = l.get("end")
+            body.append(f"[{_stamp(t0)}]" + " ".join(f"<{_stamp(t)}>{w}" for w, t in zip(ws, wt))
+                        + (f" <{_stamp(float(end))}>" if end is not None else ""))
+        else:
+            body.append(f"[{_stamp(t0)}]{text}")
+    head = [f"[ti:{title}]", f"[re:{HAND}]"] + ([_check_header(checks)] if checks else [])
+    return "\n".join(head + body) + "\n"
 
 
 def stale(lrc_text: str) -> bool:
@@ -545,6 +633,32 @@ def _selfcheck() -> None:
     assert [p.text for p in parsed] == lines and all(p.timed_words for p in parsed), parsed
     assert abs(parsed[0].t0 - 10.0) < 0.01 and abs(parsed[1].words[3] - 16.2) < 0.01, parsed
     assert parsed[0].t1 <= parsed[1].t0
+    # doubts: line 1 heard well; line 2 ("Up here, I’m safe as I can be") heard in full; line 3 heard, then a line
+    # nothing was heard of and that was not placed again
+    marks = doubts(lines + ["never heard here"], times + [None, None, None], [False] * 4,
+                   full + [(25.0, 25.3), (25.3, 25.6), (25.6, 26.0)])
+    assert marks == {4: "unheard"}, marks
+    assert doubts(["a b c d"], [(1.0, 1.1)] * 4, [False], [(1.0, 1.05), (1.05, 1.1), (1.1, 1.15), (1.15, 1.2)]) == {1: "odd"}
+    lrc = to_lrc(lines, full, "Song", f"{AUTO} ({RULES})", {2: "odd"})
+    from .lyrics import editor_lines
+    assert [l["check"] for l in editor_lines(lrc)] == [None, "odd", None] and rules_of(lrc) == RULES and not stale(lrc)
+    assert rules_of(f"[re:{AUTO} (2)]") == 2 and rules_of(f"[re:{AUTO}]") == 1 and rules_of("[re:x]") is None
+    # a timing set by hand: kept lines without a time, its doubts, word times only when every word has one
+    hand = hand_lrc("Song", [{"t0": 10.0, "text": "One two", "words": [10.0, 10.4], "end": 11.0},
+                             {"t0": None, "text": "Not yet"},
+                             {"t0": 12.5, "text": "Three four", "words": [12.5], "check": "moved"}])
+    assert is_hand(hand) and not is_auto(hand) and not stale(hand), hand
+    assert "[00:10.00]<00:10.00>One <00:10.40>two <00:11.00>" in hand and "[--:--.--]Not yet" in hand, hand
+    assert "[00:12.50]Three four" in hand and "[check:3 moved]" in hand, hand
+    ed = editor_lines(hand)
+    assert [l["t0"] for l in ed] == [10.0, None, 12.5] and ed[2]["check"] == "moved" and ed[0]["end"] == 11.0, ed
+    assert [p.text for p in parse_lrc(hand)] == ["One two", "Three four"]
+    for bad in ([{"t0": 5.0, "text": "a"}, {"t0": 4.9, "text": "b"}], [{"t0": 1.0, "text": " "}], []):
+        try:
+            hand_lrc("Song", bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
     print("timing OK")
 
 

@@ -549,7 +549,7 @@ def audio(req: dict) -> int:
     song = _song_path(req["song"])
     out = Path(req["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
-    start, dur = max(0.0, float(req.get("start", 0.0))), max(0.5, min(60.0, float(req.get("seconds", 10.0))))
+    start, dur = max(0.0, float(req.get("start", 0.0))), max(0.5, min(900.0, float(req.get("seconds", 10.0))))   # a whole song: tapping lyrics
     part = out.with_name(f"{out.stem}.{os.getpid()}.part.wav")          # a killed cut leaves no half clip under the name
     try:
         r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(song), "-vn",
@@ -565,13 +565,22 @@ def audio(req: dict) -> int:
 
 def lyrics(req: dict) -> int:
     """{"song": title} -> the song's lyrics as they stand: {"lines": [[start, text], ...] (timed; else []),
-    "timed": "auto" (by listening) | "own" (an LRC given) | null, "written": text | null, "from": "app" | "song" |
-    null, "on": bool, "model": bool (the speech model is here), "to_fetch": bytes}.
+    "timed": "auto" (by listening) | "hand" (set in the app's timing editor) | "own" (an LRC given) | null,
+    "written": text | null, "from": "app" | "song" | null, "on": bool, "model": bool (the speech model is here),
+    "to_fetch": bytes, "timed_lines": [{"t0": seconds | null, "text", "words": [word starts], "end": seconds | null,
+    "check": "unheard" | "odd" | "moved" | null}, ...] (every line in song order, for the timing editor; from the
+    song's own LRC tag when nothing is timed yet), "written_lines": [the lines to time, when not timed], "marked":
+    bool (the timing carries its doubts: false for an automatic one made before they were marked), "before": bool
+    (a timing by hand keeps the one it replaced, which "forget_timing" brings back)}.
 
     What changes them, in the same request, before the answer:
       "text": "..."  lyrics given in the app. Plain text is kept to be timed (lyrics/<title>.txt) and wins over the
                      song's tags; LRC text (with times) is used as it is; "" forgets what the app was given. The old
                      timing goes either way (the owner's own LRC is kept beside it as <title>.lrc.old).
+      "timing": {"lines": [...]}  a timing set by hand (the shape of "timed_lines"), saved as lyrics/<title>.lrc: never
+                     timed again. The timing it replaces (by listening, or an LRC given) is kept as <title>.before.lrc;
+                     the written lyrics (<title>.txt, the song's tags) are not touched. Times never go back.
+      "forget_timing": true  the timing by hand goes (kept as <title>.lrc.old) and the one before it comes back.
       "on": bool     the song's lyrics in its video, or not (user.json "lyrics_off").
       "skip_parens": bool  leave the song's words in ( ) out (user.json "lyrics_no_parens"); the timing made with the
                      other choice goes, so they are timed again.
@@ -583,6 +592,7 @@ def lyrics(req: dict) -> int:
     song = _song_path(req["song"])
     title, root = song.stem, gl.ROOT
     lrc, txt = lyr.path_for(root, title), timing.text_path(root, title)
+    before = lrc.with_name(f"{title}.before.lrc")
 
     def own() -> bool:
         try:
@@ -597,6 +607,7 @@ def lyrics(req: dict) -> int:
                 config.replace(lrc, lrc.with_name(lrc.name + ".old"))
             else:
                 lrc.unlink()
+        before.unlink(missing_ok=True)                          # new words: a timing of the old ones is no way back
         if text and timing.is_lrc(text):
             config.write_atomic(lrc, text + "\n")
             txt.unlink(missing_ok=True)
@@ -604,6 +615,16 @@ def lyrics(req: dict) -> int:
             config.write_atomic(txt, text + "\n")
         else:
             txt.unlink(missing_ok=True)
+    if "timing" in req:
+        body = timing.hand_lrc(title, (req["timing"] or {}).get("lines") if isinstance(req["timing"], dict) else None)
+        if lrc.is_file() and not timing.is_hand(lrc.read_text(encoding="utf-8-sig")):
+            config.replace(lrc, before)                         # the first save by hand keeps what it replaces
+        config.write_atomic(lrc, body)
+    if req.get("forget_timing"):
+        if lrc.is_file() and timing.is_hand(lrc.read_text(encoding="utf-8-sig")):
+            config.replace(lrc, lrc.with_name(lrc.name + ".old"))
+        if before.is_file():
+            config.replace(before, lrc)
     if "style" in req:
         style = req["style"]
         if style is not None and style not in lyr.STYLES:
@@ -629,6 +650,7 @@ def lyrics(req: dict) -> int:
         _write_user(user)
         if lrc.is_file() and not own():                           # the timing it had was made with the other choice
             lrc.unlink()
+        before.unlink(missing_ok=True)
     if "on" in req:
         if not isinstance(req["on"], bool):
             raise ValueError('"on" must be true or false')
@@ -655,13 +677,21 @@ def lyrics(req: dict) -> int:
             config.write_atomic(lrc, body)
     cfg = config.load()
     text, src = timing.written(root, song)
-    lines = []
+    lines, timed, kind, marked = [], [], None, True
     if lrc.is_file():
-        lines = [[round(l.t0, 2), l.text] for l in lyr.parse_lrc(lrc.read_text(encoding="utf-8-sig"))]
-    say({"song": title, "lines": lines, "timed": None if not lrc.is_file() else "own" if own() else "auto",
+        body = lrc.read_text(encoding="utf-8-sig")
+        lines = [[round(l.t0, 2), l.text] for l in lyr.parse_lrc(body)]
+        timed = lyr.editor_lines(body)                            # for the app's timing editor: every line, in order
+        kind = "hand" if timing.is_hand(body) else "auto" if timing.is_auto(body) else "own"
+        marked = kind != "auto" or (timing.rules_of(body) or 0) >= 3
+    elif text and timing.is_lrc(text):
+        timed = lyr.editor_lines(text)                            # the song's own timed lyrics, not copied yet
+    say({"song": title, "lines": lines, "timed": kind, "marked": marked, "before": before.is_file(),
          "written": text, "from": src, "on": title not in (cfg.get("lyrics_off") or []), "model": timing.ready(),
          "style": (cfg.get("lyrics_styles") or {}).get(title), "default_style": cfg["look"].get("lyrics_style", "highlight"),
          "skip_parens": timing.skip_parens(cfg, title),
+         "timed_lines": timed,
+         "written_lines": timing.written_lines(text, timing.skip_parens(cfg, title)) if text and not timing.is_lrc(text) else [],
          "to_fetch": timing.to_fetch(), **({"heard": round(heard, 3)} if heard is not None else {})})
     return 0
 

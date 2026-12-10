@@ -24,6 +24,8 @@ pub const R_CONTROL: u8 = 6;
 pub const BODY: f32 = 14.0;
 pub const SMALL: f32 = 12.0;
 pub const HEADING: f32 = 20.0;
+/// The lines of the lyric timing editor.
+pub const LYRIC: f32 = 15.0;
 /// How long hover and selection take to ease in.
 pub const EASE: f32 = 0.12;
 

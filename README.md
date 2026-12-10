@@ -91,6 +91,12 @@ runs on your PC and sends nothing anywhere). A song's lyrics are timed when its 
 **Time them now**. Each song has its own switch and can have its own style, and Settings has the style, a switch for all songs and **Make room**
 (the logo moves up a little for the words; off, it stays in the middle).
 
+Listening gets most lines right, not always all. **Check the timing…** in the Lyrics editor plays the song with its
+lines lit as they are sung, and marks the lines WaveForm is not sure of (**N** goes to the next one). Press **Enter**
+the moment a line is sung to set it, **←** and **→** to move it by 0.1 s (Shift: 0.5 s; Alt: the lines after it too),
+**R** when it is right. **Tap through** times a whole song: press Enter as each line starts. Your timing is saved as
+you go and is never timed again; **Forget my timing…** brings back the one before it.
+
 ## Settings
 
 Everything is saved as you change it.

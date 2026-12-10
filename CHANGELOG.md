@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.27
+
+- Lyrics: time them yourself. **Check the timing…** in a song's Lyrics editor plays it with the line being sung lit word by word, and marks the lines WaveForm is not sure of. Enter the moment a line is sung sets it; ← and → move it by 0.1 s (Shift: 0.5 s; Alt: it and every line after it); R says it is right; Tap through times a whole song, one Enter a line. Changes are saved as you go, never timed again, and **Forget my timing…** brings back the timing before yours.
+- Lyrics timed by listening mark the lines they are unsure of. Lyrics timed before this are timed again when their song is made, to get the marks.
+
 ## 0.1.0.26
 
 - Lyrics: leaving out words in ( ) is a song's own choice now, off unless you tick "Leave out words in ( )" in its Lyrics editor (they are then timed again).
