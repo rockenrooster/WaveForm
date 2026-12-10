@@ -13,7 +13,7 @@ owner works, what they like, and the rules they gave.
 
 - The owner follows from their phone and sends short notes, often several in a row. Fold each one in; do not ask
   back what a note already answers. "I just have a hard time verbalizing what I want, but I know when I see it."
-- They review **whole videos** on the phone from `D:\PhoneBackups\Shared`. "No just do full renders from now on."
+- They review **whole videos** on the phone from `D:\Shared`. "No just do full renders from now on."
   "No more sends." No clips, no reels, nothing sent: render, move the file there, say so in a line of text.
 - They start and stop rendering themselves, in words. "Stop all generation" (2026-12-08) is in force until they
   ask for a render.

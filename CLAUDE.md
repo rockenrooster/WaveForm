@@ -12,7 +12,7 @@ every picture; `docs/UI_PLAN.md` is the plan for the desktop app.
   belong to another agent's pipeline, and the owner said not to read them.
 - **Render only when the owner asks.** A render takes the whole GPU for minutes per song and hours for the batch.
   "Stop all generation" (2026-12-08) is in force until they ask for one. Test stills and the tests are fine.
-- **Reviews are whole videos, moved to `D:\PhoneBackups\Shared`.** No clips, no reels, and do not send files to
+- **Reviews are whole videos, moved to `D:\Shared`** (the owner's review folder since 2026-12-09). No clips, no reels, and do not send files to
   the owner ("no more sends"): say in a line of text what is where.
 - **Commit, push and release app changes once they are done and tested; no need to ask each time** (the owner,
   2026-12-09: "you don't have to ask everytime"). Still ask first for history rewrites, deleting releases, or changing

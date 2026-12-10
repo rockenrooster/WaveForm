@@ -156,7 +156,7 @@ Round 3 (2026-12-08), after the owner watched the 38 finished videos:
   - "We need a UI for this, build a plan to make this have a nice UI with options (like turning off drop
     detection). Rust. Will be handled by an Opus agent that I will start manually." (`docs/UI_PLAN.md`)
   - How they review now: "no just do full renders from now on" and "no more sends": complete videos, put in
-    `D:\PhoneBackups\Shared` when they ask; no clips, no reels, nothing sent. And "stop all generation" before
+    `D:\Shared` when they ask; no clips, no reels, nothing sent. And "stop all generation" before
     this list: render nothing until they say so.
 - Eclipse: "the eclipse light visuals need to be higher quality and tuned to have a lower height when quiet, maybe
   reduce 1/2. Overall should be normalized around the actual volume or average volume, it just doesn't look right

@@ -21,7 +21,7 @@ uniform float u_lyr_on;
 uniform sampler2D u_l0, u_l1, u_l2;
 uniform vec4 u_lb0, u_lb1, u_lb2;       // centre x, y (pixels from the top left) and half size on screen at scale 1
 uniform vec4 u_lk0, u_lk1, u_lk2;       // scale x, y, opacity, fill (texture u sung so far)
-uniform vec4 u_lm0, u_lm1, u_lm2;       // mode, letters' left (u), ink width (px), words (rise) or hairline offset (px)
+uniform vec4 u_lm0, u_lm1, u_lm2;       // mode, letters' left (u; rise: one em in u), ink width (px), words (rise) or hairline offset (px)
 uniform vec4 u_lw0[32], u_lw1[32];      // rise: each word's x0, x1 (u), how far it has risen 0..1, its glow 0..1
 uniform vec3 u_lyr_accent;              // the sung colour (display space)
 uniform float u_lyr_glow;               // how much the sung part glows (more on a kick, most when a drop lands)
@@ -48,20 +48,31 @@ vec3 tonemap(vec3 c){
     return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);   // ACES fit (Narkowicz)
 }
 
-// Rise: the word nearest to texture u (it decides where its letters are and how far they have risen), and the glow
-// of all words at u, each through a soft window round its own span (so a glow never ends in a hard edge).
-vec4 rise_word(int slot, float x, float n, out float near, out float glow){
-    near = 1e9;
-    glow = 0.0;
-    vec4 best = vec4(0.0, 0.0, 1.0, 0.0);
+// Rise: the word nearest to texture u (wa) and, when u is in the gap between two words, the one across it (wb), with
+// how much of wb to take: 0 in a word, a half in the middle of a gap. What a word looks like (its height while it
+// rises, its opacity, its shadow) so blends across the gap and never changes at a line. par: for the glow, which is
+// in two layers (B: the 1st, 3rd ... word's, A: the 2nd, 4th ...'s), each layer's height and how lit it is, as an
+// average over its words weighted by how near they are (em: one em in u): smooth everywhere, so no edge.
+void rise_words(int slot, float x, float n, float em, out vec4 wa, out vec4 wb, out float mb, out vec4 par){
+    float da = 1e9, db = 1e9;
+    wa = vec4(0.0, 0.0, 1.0, 0.0);
+    wb = wa;
+    vec4 acc = vec4(0.0);
+    vec2 sum = vec2(1e-6);
     for (int i = 0; i < 32; i++){
         if (float(i) >= n) break;
         vec4 w = slot == 0 ? u_lw0[i] : u_lw1[i];
-        float dist = max(w.x - x, x - w.y);                // < 0 inside the word
-        if (dist < near){ near = dist; best = w; }
-        glow += w.w * smoothstep(w.x - 0.035, w.x + 0.01, x) * smoothstep(w.y + 0.035, w.y - 0.01, x);
+        float d = max(w.x - x, x - w.y);                   // < 0 inside the word
+        if (d < da){ db = da; wb = wa; da = d; wa = w; }
+        else if (d < db){ db = d; wb = w; }
+        float o = max(d, 0.0) / (0.6 * em);
+        float k = exp(-o * o) + 1e-4;
+        if ((i & 1) == 0){ acc.xy += k * vec2(1.0 - w.z, w.w); sum.x += k; }
+        else             { acc.zw += k * vec2(1.0 - w.z, w.w); sum.y += k; }
     }
-    return best;
+    bool between = da >= 0.0 && db < 1e8 && (x - 0.5 * (wa.x + wa.y)) * (x - 0.5 * (wb.x + wb.y)) < 0.0;
+    mb = between ? 0.5 * (1.0 - smoothstep(0.0, 1.0, (db - da) / max(da + db, 1e-5))) : 0.0;
+    par = vec4(acc.xy / sum.x, acc.zw / sum.y);
 }
 
 // One line picture over c (display space). px: this pixel, from the top left.
@@ -85,15 +96,21 @@ vec3 lyric(vec3 c, vec2 px, sampler2D tex, vec4 box, vec4 look, vec4 mode, int s
     } else if (m < 2.5){                           // the next line: quiet
         rest = vec3(0.80);
         edge = 0.45;
-    } else if (m < 3.5){                           // rise: word by word
-        float near, g;
-        vec4 w = rise_word(slot, uv.x, mode.w, near, g);
-        if (near > 0.06) return c;
-        uv.y -= (1.0 - w.z) * 0.14;                // still rising from below
-        a *= w.z;
-        lit = w.w;
-        glow = 0.8 * g;
-        rest = vec3(0.95);                         // a word once sung settles to white
+    } else if (m < 3.5){                           // rise: word by word, each at its own height and opacity
+        vec4 wa, wb, par;
+        float mb;
+        rise_words(slot, uv.x, mode.w, max(mode.y, 1e-4), wa, wb, mb, par);
+        vec4 sa = textureGrad(tex, vec2(uv.x, uv.y - (1.0 - wa.z) * 0.14), gx, gy);   // still rising from below
+        vec4 sb = textureGrad(tex, vec2(uv.x, uv.y - (1.0 - wb.z) * 0.14), gx, gy);
+        float vwin = smoothstep(0.0, 0.22, uv.y) * smoothstep(1.0, 0.78, uv.y);        // nothing reaches the top or bottom
+        float letters = mix(sa.r * wa.z, sb.r * wb.z, mb) * a * vwin;
+        float shade = mix(sa.g * wa.z, sb.g * wb.z, mb) * a * vwin;
+        vec3 ink_r = mix(vec3(0.95), sung, mix(wa.w, wb.w, mb));                       // a word once sung settles to white
+        c *= 1.0 - 0.55 * shade;
+        float ge = textureGrad(tex, vec2(uv.x, uv.y - par.x * 0.14), gx, gy).b * par.y;   // each word's own glow
+        float go = textureGrad(tex, vec2(uv.x, uv.y - par.z * 0.14), gx, gy).a * par.w;
+        c += u_lyr_accent * (ge + go) * 0.8 * u_lyr_glow * inside * look.z * u_fade;
+        return mix(c, ink_r, clamp(letters, 0.0, 1.0));
     } else {                                       // cinema: quiet capitals, and a hairline that draws itself
         rest = vec3(0.94);
         edge = 0.40;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.16
+
+- Lyrics, Rise: a word's glow is its own and soft all round. It had hard edges: a box round a word as it rose, a glow cut off in a straight line beside the last word, and a faint glow where the next words were still hidden.
+
 ## 0.1.0.15
 
 - Lyrics in the video, on the Default looks: the line being sung, timed to the singing. Three styles (Settings, Lyrics): Karaoke (the line fills with colour as it is sung, the next one waits under it), Rise (each word rises into place as it is sung) and Cinema (quiet spaced capitals with a hairline drawn under them). The figure in the middle moves up a little to make room.

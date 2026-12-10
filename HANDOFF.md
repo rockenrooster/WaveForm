@@ -89,7 +89,7 @@ measurement of every changed look on Velvet Eclipse (`preview qa`: none over 2.0
 **Videos.** The folder this project was built in, `%USERPROFILE%\Videos\StaticTrapeze Visualizer`, still holds
 25 finished videos in `output\` (13 GB). They were made before round 4 and are out of date; they were left there
 and are not in this folder. `output\` here holds only the 38 sidecars (`*.look.json`), so every song keeps its
-world, ring and seed when it is rendered. The owner's review copies are in `D:\PhoneBackups\Shared`
+world, ring and seed when it is rendered. The owner's review copies are in `D:\Shared`
 (`Velvet Eclipse - NN name.mp4`, all 15, and `Unseen (Halloween Edition) - 01..09`), also from before round 4.
 
 ## What comes next, in the owner's order of interest
@@ -107,7 +107,7 @@ world, ring and seed when it is rendered. The owner's review copies are in `D:\P
 
 ## Rendering for the owner
 
-They review whole videos on their phone from `D:\PhoneBackups\Shared`. Their words: "no just do full renders from
+They review whole videos on their phone from `D:\Shared`. Their words: "no just do full renders from
 now on", "no more sends", "Move finished velvet ones to d phone backups shared as they finish". So: full songs at
 full quality, moved there as each finishes, and a line of text saying what is there. No clips, no reels, no files
 sent to them.

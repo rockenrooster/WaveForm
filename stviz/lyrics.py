@@ -214,10 +214,26 @@ class Track:
             words += [((off2 + x0 * scale) / mask.width, (off2 + x1 * scale) / mask.width) for _, _, x0, x1 in line_rows[1].words]
         cov = np.asarray(mask, np.float32) / 255.0
         tight = np.asarray(mask.filter(ImageFilter.GaussianBlur(0.055 * size * scale)), np.float32) / 255.0
-        wide = np.asarray(mask.filter(ImageFilter.GaussianBlur(0.26 * size * scale)), np.float32) / 255.0
         tight = np.clip(tight * 2.0, 0, 1)
-        wide = np.clip(wide / max(float(wide.max()), 1e-3), 0, 1)
-        rgba = np.dstack([cov, tight, wide, np.ones_like(cov)])
+        glow = lambda im: np.asarray(im.filter(ImageFilter.GaussianBlur(0.26 * size * scale)), np.float32) / 255.0
+        if role == "rise" and words:
+            # Each word glows on its own as it is sung: B holds the glow of the 1st, 3rd, 5th ... word, A of the 2nd,
+            # 4th ... So a word's glow never carries its neighbours' (one not shown yet would show through it), and
+            # nothing has to be cut out of a shared glow, which is what drew boxes round the words.
+            em = rows[0].size * scale
+            split = tops[0] + rows[0].ascent * scale + 0.34 * em        # between a wrapped line's two rows
+            n0 = len(row0.words)
+            halves = [Image.new("L", mask.size, 0), Image.new("L", mask.size, 0)]
+            for j, (u0, u1) in enumerate(words):
+                x0, x1 = max(int(u0 * mask.width) - 2, 0), min(int(u1 * mask.width) + 3, mask.width)
+                y0, y1 = (0, mask.height) if len(line_rows) == 1 else ((0, int(split)) if j < n0 else (int(split), mask.height))
+                halves[j % 2].paste(mask.crop((x0, y0, x1, y1)), (x0, y0))
+            even, odd = glow(halves[0]), glow(halves[1])
+            top = max(float(even.max()), float(odd.max()), 1e-3)
+            rgba = np.dstack([cov, tight, np.clip(even / top, 0, 1), np.clip(odd / top, 0, 1)])
+        else:
+            wide = glow(mask)
+            rgba = np.dstack([cov, tight, np.clip(wide / max(float(wide.max()), 1e-3), 0, 1), np.ones_like(cov)])
         tex = self.eng.ctx.texture((mask.width, mask.height), 4, (rgba * 255 + 0.5).astype(np.uint8).tobytes())
         tex.build_mipmaps()
         import moderngl
@@ -351,7 +367,8 @@ class Track:
                     m = prog.get(f"u_lw{n}", None)
                     if m is not None:
                         m.write(arr.tobytes())
-                    params[f"u_lm{n}"] = (float(mode), float(p.left), float(p.ink_w), float(min(len(words), MAX_WORDS)))
+                    em = 2.0 * p.size / p.w                     # one em in texture u (the picture is at 2x)
+                    params[f"u_lm{n}"] = (float(mode), float(em), float(p.ink_w), float(min(len(words), MAX_WORDS)))
             else:
                 self.eng.black.use(units[n])
                 params[f"u_lk{n}"] = (1.0, 1.0, 0.0, 0.0)
