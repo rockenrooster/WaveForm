@@ -584,7 +584,7 @@ def lyrics(req: dict) -> int:
 
     def own() -> bool:
         try:
-            return lrc.is_file() and f"[re:{timing.AUTO}]" not in lrc.read_text(encoding="utf-8-sig")
+            return lrc.is_file() and not timing.is_auto(lrc.read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError):
             return False
 

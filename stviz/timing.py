@@ -81,12 +81,17 @@ def tag_text(path: Path) -> str | None:
 
 
 def written_lines(text: str) -> list[str]:
-    """The sung lines of a lyrics text: section labels ("[Chorus]", "Intro:") and empty lines left out."""
+    """The sung lines of a lyrics text: section labels ("[Chorus]", "Intro:"), words in ( ) and empty lines left out.
+    Words in ( ) are backing vocals and echoes, sung over or under the line, which the model cannot place (the owner:
+    "ignore lyrics in "()" it seems to have a hard time with them"); they may run over a line's end."""
+    text = re.sub(r"\([^()]*\)", " ", text)                  # ( ... ), also across lines; then a stray ( or ) goes
+    text = text.replace("(", " ").replace(")", " ")
     out = []
     for raw in text.splitlines():
         line = " ".join(raw.strip().split())
-        if line and not _SECTION.match(line) and not (line[0] in "[(" and line[-1] in "])" and len(line.split()) <= 3
-                                                       and not re.search(r"\d:\d", line)):
+        line = re.sub(r"\s+([,.!?;:])", r"\1", line)           # "be (oh) ," -> "be,"
+        if line and re.search(r"\w", line) and not _SECTION.match(line) and not (
+                line[0] == "[" and line[-1] == "]" and len(line.split()) <= 3 and not re.search(r"\d:\d", line)):
             out.append(line)
     return out
 
@@ -418,11 +423,24 @@ def time_lyrics(path: Path, text: str, duration: float = 0.0, title: str = "",
                 times[k:k + n] = got[len(before):len(before) + n]
         k += n
     say(1.0)
-    return to_lrc(lines, fill(words, times, duration), title, AUTO), hits / len(words)
+    return to_lrc(lines, fill(words, times, duration), title, f"{AUTO} ({RULES})"), hits / len(words)
 
 
 # ------------------------------------------------------------------------------------------------ a song's lyrics
 AUTO = "WaveForm, timed automatically"          # the [re:] line of an LRC this module wrote (else it is the owner's)
+RULES = 2                                        # how lyrics are timed; an LRC timed under older rules is timed again
+                                                 # (2: words in ( ) left out)
+
+
+def is_auto(lrc_text: str) -> bool:
+    """An LRC this module wrote (else the owner's own, never touched)."""
+    return f"[re:{AUTO}" in lrc_text
+
+
+def stale(lrc_text: str) -> bool:
+    """Timed automatically under rules older than RULES: timed again when its song is made."""
+    m = re.search(r"\[re:" + re.escape(AUTO) + r"(?: \((\d+)\))?\]", lrc_text)
+    return bool(m) and int(m.group(1) or 1) < RULES
 
 
 def text_path(root: Path, title: str) -> Path:
@@ -466,8 +484,15 @@ def prepare(root: Path, song: Path, cfg: dict, duration: float, say=lambda frac:
     few words ("" when nothing was needed); a failure is said, not raised: the video is made without lyrics."""
     from .lyrics import path_for
     out = path_for(root, song.stem)
-    if not wanted(cfg, song.stem) or out.is_file():
+    if not wanted(cfg, song.stem):
         return ""
+    if out.is_file():
+        try:
+            old = out.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            return ""
+        if not (stale(old) and ready()):                      # timed already, or the owner's own: as it is
+            return ""
     text, src = written(root, song)
     if not text:
         return ""
@@ -488,9 +513,11 @@ def prepare(root: Path, song: Path, cfg: dict, duration: float, say=lambda frac:
 
 # ------------------------------------------------------------------------------------------------ self-check
 def _selfcheck() -> None:
-    text = '"Intro"\n[Chorus]\nAbove the clouds, a sea of white\n\nUp here, I’m safe as I can be\nUnstoppable\n'
+    text = '"Intro"\n[Chorus]\nAbove the clouds, a sea of white (white)\n(Oh-oh, oh-oh)\n\nUp here (up here), I’m safe as I can be\nUnstoppable (Unstop-\npable)\n'
     lines = written_lines(text)
     assert lines == ["Above the clouds, a sea of white", "Up here, I’m safe as I can be", "Unstoppable"], lines
+    assert stale(f"[re:{AUTO}]\n") and not stale(f"[re:{AUTO} ({RULES})]\n") and not stale("[00:01.00]own\n")
+    assert is_auto(f"[re:{AUTO} ({RULES})]") and not is_auto("[re:my editor]")
     words = [w for l in lines for w in l.split()]
     # heard: a made-up word in the intro, "sea" misheard as "see", "of white" missed, an extra "oh", "I’m" as "Im"
     heard = [("Thanks", 1.0, 1.4), ("above", 10.0, 10.4), ("the", 10.4, 10.5), ("clouds", 10.5, 11.0),

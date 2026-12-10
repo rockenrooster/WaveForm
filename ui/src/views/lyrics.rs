@@ -354,7 +354,7 @@ impl App {
                 }
             }
             if views::button(ui, if state.from.as_deref() == Some("app") { "Edit…" } else { "Paste lyrics…" })
-                .on_hover_text("One sung line a line. Lines like [Chorus] are left out.")
+                .on_hover_text("One sung line a line. Lines like [Chorus] and words in ( ) are left out.")
                 .clicked()
             {
                 self.lyrics.editing = Some(state.written.clone().unwrap_or_default());
