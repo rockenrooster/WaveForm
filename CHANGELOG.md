@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.20
+
+- Nebula answers the kicks: a kick lights the gas, the rim of the opening and the young stars, and the flight steps forward through the clouds. The cover swells with the bass and the kicks like the badge in the other looks, and the corners are darker (a stronger vignette).
+
 ## 0.1.0.19
 
 - Fixed: the Look column could spread over the Render column (after a render, when the next one was set up). Anything in the Render column wider than it, such as "Make again, same look" in its menu, moved the line between them; each column now has a fixed place and nothing in one can reach into the other. That menu shortens its choice to fit.
