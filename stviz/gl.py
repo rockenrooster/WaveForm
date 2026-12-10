@@ -206,9 +206,10 @@ def _smooth(t):
 def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: float = 0.0) -> np.ndarray:
     """[m, 6] float32, one row per drum hit of the song (Features.hits): frame, amp, ring, soft, size, zoom.
 
-    amp  : what the hit is worth as a kick, 0..1. Every hard hit (strength 0.9 and over) is 1: a
-           reaction that follows the raw strength made equal hits unequal ("not all kicks are
-           weighted equal"). Ordinary ones are a half to two thirds, the weakest nothing.
+    amp  : what the hit is worth to the light (u_kick: the glow, the bloom pump, the colour fringe, each
+           world's flares), 0..1: the same as zoom, its kick's weight. It used to be every hard hit at full
+           strength, snares, claps and synth stabs included; the owner: "the brightness hits should follow
+           the same logic as the badge zoom hits".
     ring : how bright its ring is, and for all hits but one per drop that is 0. A song has one big
            ring per drop (ring_drops), on the kick the drop starts on (analyze._drop_starts pins the
            drop to it, to the frame), as bright as the song is big. Every other hit is brightness only: u_kick's
@@ -243,11 +244,11 @@ def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: floa
             H = np.insert(H, k, (fa, 1.0, 1.0, 1.0), axis=0)
             opens = np.insert(opens, k, True)
     if not len(H):
-        return np.zeros((0, 5), np.float32)
-    fr, s, punch, kk = H[:, 0], np.where(opens, np.maximum(H[:, 1], 1.0), H[:, 1]), H[:, 2], H[:, 3]
-    amp = _smooth((s - 0.40) / 0.50)
+        return np.zeros((0, 6), np.float32)
+    fr, punch, kk = H[:, 0], H[:, 2], H[:, 3]
     heavy = max(0.65, float(np.percentile(kk[kk > 0], 90))) if (kk > 0).any() else 0.65   # the song's heavy kicks (at least a 9.5 dB jump)
     zoom = np.clip((kk - 0.40) / (heavy - 0.40), 0.0, 1.0)
+    amp = np.where(opens, 1.0, zoom)                          # the light follows the kicks as the camera does; a drop's first is full
     ring = np.where(opens, 1.25 * (0.45 + 0.55 * song), 0.0)
     sm = 1.0 - punch * (1.0 - 0.8 * soft)
     sm = np.where(opens, np.maximum(sm, 1.0 - punch * (1.0 - 0.8 * max(soft, ring_soft))), sm)
@@ -485,8 +486,8 @@ class Engine:
 
     def scalars(self, f: Features, i: int) -> dict:
         """Frame i's values as the engine hands them to the shaders: the analysis' scalars, with the
-        kick impulse rebuilt from the drum hits (hits_at: kick and snare, every hard hit equal, soft
-        in a calm song), the camera's ("zoom": kicks only, each as heavy as it is), how big the moment
+        kick impulse rebuilt from the drum hits (hits_at: kicks only, each as heavy as it is, soft in a
+        calm song; the light's and the camera's ("zoom") are the same now), how big the moment
         is ("big") and the hits themselves ("hits", "soft")."""
         u = f.scalars(i)
         c = self._hitc

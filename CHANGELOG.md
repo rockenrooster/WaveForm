@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.23
+
+- Releases are built faster: the tests run on the optimized build, so its libraries are compiled once, not twice.
+- A kick's light (the glow round the badge, the bloom, the colour fringe, each world's flares) follows the same kicks as the zoom now: each kick as heavy as it is, snares, claps and synth stabs not at all. Every hard hit used to light up at full strength.
+
 ## 0.1.0.22
 
 - Each song can have its own lyrics style: Style in its Lyrics editor (Edit… beside the Lyrics switch), or "As in Settings".

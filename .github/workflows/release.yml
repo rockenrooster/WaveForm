@@ -74,7 +74,9 @@ jobs:
 
       - name: Tests
         working-directory: ui
-        run: cargo test --locked
+        # On the optimized build: its libraries are the installer's, so the build below compiles only WaveForm itself
+        # (a debug test build compiled every library twice: about two minutes of every release).
+        run: cargo test --release --locked
 
       - name: Build the installer
         shell: pwsh
