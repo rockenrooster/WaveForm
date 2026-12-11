@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.37
+
+- The eight new circle looks (Opal, Galaxy Bloom, Screenprint, Ferrofluid, Crystal, Wave Flower, Holo Sphere, Neon Vinyl) are out of the app again: they go back to testing. A song made with one keeps its video; made again with "same look", it gets another look.
+
 ## 0.1.0.36
 
 - Render: a song already in the queue can be added again with another look, for a second video in another style. With a queued song selected, the Render column offers **Update in queue** (the choices made now replace its own) and **Add another** (it waits a second time; the new video goes beside the first, its look in its name). The Songs list says how many times a song waits and in which looks.

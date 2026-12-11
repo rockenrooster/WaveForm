@@ -1,5 +1,5 @@
 /* meta
-{"title": "Wave Flower", "family": "spectrum", "roles": ["pick"], "energy": 2, "mood": [0.55, 0.50], "demo_palette": "vapor",
+{"title": "Wave Flower", "family": "spectrum", "roles": ["test"], "energy": 2, "mood": [0.55, 0.50], "demo_palette": "vapor",
  "disc": [0.0, 0.0, 0.25], "rings": ["none"], "hit_soft": 0.5,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.40, "rim": 0.0},
  "post": {"bloom": 0.85, "threshold": 0.80, "vignette": 0.70}}

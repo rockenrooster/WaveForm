@@ -24,7 +24,7 @@ and helper (`pal`, `palc`, `spec`, `specAt`, `wave`, `fbm`, `fbm3`, `tnoise`, `c
 |---|---|
 | `title` | Display name. |
 | `family` | `spectrum`, `space`, `nature`, `geometry`, `fluid`, `abstract`. The picker avoids pairing main and drop scenes of the same family. |
-| `roles` | `["main"]`, `["drop"]` or both. Drop scenes must read as *more* than a main scene. A new world starts as `["pick"]`: it is in the app's Pick gallery and can be asked for by name, but "Fits each song" never chooses it until the owner says it may and it becomes `["main"]`. Others: `optin` (the channel looks), `legacy` (retired, shown last), `circle` (ring styles). |
+| `roles` | `["main"]`, `["drop"]` or both. Drop scenes must read as *more* than a main scene. A new world starts as `["pick"]`: it is in the app's Pick gallery and can be asked for by name, but "Fits each song" never chooses it until the owner says it may and it becomes `["main"]`. Others: `test` (in testing: not in the app at all, not even Pick, and not rendered; `python -m stviz.preview` still draws it), `optin` (the channel looks), `legacy` (retired, shown last), `circle` (ring styles). |
 | `energy` | 1 calm, 2 medium, 3 intense. A drop scene is never calmer than its main scene. |
 | `feedback` | `true` if the scene reads `u_prev`. It is then rendered with 1 sub-sample and keeps state. |
 | `demo_palette` | Palette the contact sheet uses for this scene. |
@@ -216,7 +216,8 @@ section 5 (and the mood map in section 6). That file is the brief they were writ
 The scenes as they were before this round are in `previews/old/scenes_before_round2`; the
 retired ones stay in `shaders/scenes/` as `_*.glsl` and are never picked.
 
-New circle looks (2026-12-10, role `pick`), one for each of eight mockups the owner sent, reworked the same day by the
+New circle looks (2026-12-10; role `pick` in 0.1.0.32 to 0.1.0.36, then `test` again: the owner, 2026-12-11, "they
+should still be in testing as they still look pretty bad"), one for each of eight mockups the owner sent, reworked the same day by the
 art director against the mockups: `opal` (a pearl orb in a crown of frosted-glass rods laid across a circle of beads, in
 twelve fans), `galaxy_bloom` (one unbroken waveform wrapped round a circle, swelling into twelve diamond bursts, round
 two hoops of glass), `screenprint` (a record printed in flat inks, the cover as its label), `ferro` (dark liquid chrome

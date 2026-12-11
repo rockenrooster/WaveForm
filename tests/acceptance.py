@@ -81,7 +81,7 @@ def test_scenes():
         px = np.frombuffer(eng.frame(f, i, sc, pal=pals["static"], seed=0.5), np.uint8)
         assert px.size == 320 * 180 * 3, sid
         assert 1.0 < px.mean() < 200.0, f"{sid}: frame is black or blown out (mean {px.mean():.1f})"
-        if {"main", "pick", "optin"} & set(meta["roles"]) and not sc.feedback:
+        if {"main", "pick", "test", "optin"} & set(meta["roles"]) and not sc.feedback:
             # alpha is disc visibility: in 0..1 everywhere
             vis = _vis(eng, sc, f, i, pals["static"])[::-1]
             assert vis.min() > -0.01 and vis.max() < 1.01, f"{sid}: alpha must be 0..1, is {vis.min():.2f}..{vis.max():.2f}"

@@ -30,7 +30,9 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   made crystal's gem read as a stone (white, near black and fire, not a tinted mosaic) and ferro's metal dark chrome,
   and replaced every `pow(x, 2.0)` with a square. All pass `qa` on Break The Sky and Sea of Glass, a sweep of 11 seeds
   for black pixels, and run in 8 to 18 ms a frame at 2560x1440. Side-by-sides with the mockups: `previews\new circles\`.
-- Not chosen for any song by themselves: the owner picks them. Role `main` and a `mood` when they say so.
+- 2026-12-11 (0.1.0.37): back to testing, role `test` (not in the app; `stviz.preview` still draws them). The owner:
+  "also remove the (new) visualizations, they should still be in testing as they still look pretty bad". Ids and
+  files kept: a video's sidecar may name one. Role `pick` again only when the owner says they are ready.
 - 0.1.0.33: the owner, on my offer of the Defaults' soft cover backdrop: "yes do that, every visual needs the cover art
   in some way", "and if the scene needs anything else". All eight have `cover_stage` (common.glsl; screenprint a halftone
   of the cover instead). Five world scenes show the cover only in their disc (clouds, eclipse, mandala, ocean, saturn):

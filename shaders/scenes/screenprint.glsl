@@ -1,5 +1,5 @@
 /* meta
-{"title": "Screenprint", "family": "spectrum", "roles": ["pick"], "energy": 2, "mood": [0.40, 0.35], "demo_palette": "sunset",
+{"title": "Screenprint", "family": "spectrum", "roles": ["test"], "energy": 2, "mood": [0.40, 0.35], "demo_palette": "sunset",
  "disc": [0.0, 0.0, 0.20], "rings": ["none"], "hit_soft": 0.5,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0},
  "post": {"bloom": 0.08, "threshold": 1.6, "vignette": 0.45}}

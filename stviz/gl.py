@@ -92,8 +92,9 @@ def manifest() -> dict:
 
 
 # What a scene's "roles" may hold (docs/SCENES.md section 1). "pick": a new world that is only used when it is picked
-# by name (the app's Pick gallery) until the owner moves it to "main", where "Fits each song" can choose it.
-ROLES = {"main", "drop", "pick", "optin", "legacy", "circle"}
+# by name (the app's Pick gallery) until the owner moves it to "main", where "Fits each song" can choose it. "test": in
+# testing, not in the app at all (no gallery, no render); the preview tool still draws it.
+ROLES = {"main", "drop", "pick", "test", "optin", "legacy", "circle"}
 
 
 def _checked(stem: str, pals: dict) -> tuple[dict, list[str]]:

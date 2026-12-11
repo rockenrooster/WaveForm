@@ -1,5 +1,5 @@
 /* meta
-{"title": "Ferrofluid", "family": "spectrum", "roles": ["pick"], "energy": 3, "mood": [0.65, 0.40], "demo_palette": "royal",
+{"title": "Ferrofluid", "family": "spectrum", "roles": ["test"], "energy": 3, "mood": [0.65, 0.40], "demo_palette": "royal",
  "disc": [0.0, 0.0, 0.21], "rings": ["none"], "hit_soft": 0.3,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.35, "rim": 0.0},
  "post": {"bloom": 0.60, "threshold": 0.95, "vignette": 0.70}}

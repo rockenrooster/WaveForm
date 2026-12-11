@@ -1,5 +1,5 @@
 /* meta
-{"title": "Crystal", "family": "spectrum", "roles": ["pick"], "energy": 2, "mood": [0.55, 0.60], "demo_palette": "ice",
+{"title": "Crystal", "family": "spectrum", "roles": ["test"], "energy": 2, "mood": [0.55, 0.60], "demo_palette": "ice",
  "disc": [0.0, 0.0, 0.235], "rings": ["none"], "hit_soft": 0.5,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.35, "rim": 0.0},
  "post": {"bloom": 0.80, "threshold": 0.85, "vignette": 0.70}}
