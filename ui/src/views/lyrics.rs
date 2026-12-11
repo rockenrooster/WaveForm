@@ -78,6 +78,12 @@ pub fn any_text(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| if (0x80..0xA0).contains(&b) { HIGH[(b - 0x80) as usize] } else { b as char }).collect()
 }
 
+/// The same lyrics, whatever the line ends and the space round them.
+fn same_words(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.replace("\r\n", "\n").lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_string();
+    norm(a) == norm(b)
+}
+
 fn gb(bytes: f64) -> String {
     if bytes >= 1e9 { format!("{:.1} GB", bytes / 1e9) } else { format!("{:.0} MB", (bytes / 1e6).max(1.0)) }
 }
@@ -140,11 +146,22 @@ impl App {
         if let (Some(engine), Some(song)) = (&self.engine, &self.lyrics.song) {
             if change.get("time").is_some() {
                 self.lyrics.timing = Some((song.clone(), 0.0));
+                engine.time_lyrics(song); // its own job, for Stop
             } else {
                 self.lyrics.loading = true;
+                engine.lyrics(song, change);
             }
-            engine.lyrics(song, change);
         }
+    }
+
+    /// The engine was replaced (Try again on the problems screen): what the old one was doing never answers. A
+    /// listening and a read in flight are let go, the song shown is read again, a sound being cut is asked again.
+    pub(crate) fn lyrics_engine_restarted(&mut self) {
+        (self.lyrics.timing, self.lyrics.loading) = (None, false);
+        if self.lyrics.open && self.lyrics.song.is_some() {
+            self.change_lyrics(json!({}));
+        }
+        self.lyric_engine_restarted();
     }
 
     pub fn lyrics_arrived(&mut self, song: String, result: Result<Box<Lyrics>, String>) {
@@ -182,6 +199,7 @@ impl App {
                     self.lyric_editor_for_screenshot();
                 }
             }
+            Err(message) if message == crate::engine::STOPPED => {} // Stop: the song keeps what it had, nothing to say
             Err(message) => self.lyrics.error = Some(message),
         }
     }
@@ -513,7 +531,14 @@ impl App {
         });
         if let Some(frac) = timing_here {
             ui.add_space(6.0);
-            views::quiet(ui, format!("Listening to the song… {:.0} %", frac * 100.0));
+            ui.horizontal(|ui| {
+                views::quiet(ui, format!("Listening to the song… {:.0} %", frac * 100.0));
+                if views::button(ui, "Stop").on_hover_text("Stops listening. The song keeps the lyrics it had").clicked()
+                    && let Some(engine) = &self.engine
+                {
+                    engine.stop_listening();
+                }
+            });
             ui.allocate_ui(Vec2::new(ui.available_width().min(360.0), 10.0), |ui| views::progress_bar(ui, frac as f32));
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         }
@@ -531,7 +556,9 @@ impl App {
             let mut keep = true;
             ui.add(egui::TextEdit::multiline(&mut text).desired_rows(14).desired_width(f32::INFINITY).hint_text("The lyrics, one sung line a line"));
             ui.horizontal(|ui| {
-                if views::accent_button(ui, "Save", true).clicked() {
+                // Nothing changed: nothing to save (Save on the way out took the timing with it).
+                let unchanged = same_words(&text, state.written.as_deref().unwrap_or(""));
+                if views::accent_button(ui, "Save", !unchanged).on_disabled_hover_text("Nothing changed").clicked() {
                     self.lyrics.editor.forget(&song); // new words: a timing of the old ones is no more
                     self.change_lyrics(json!({"text": text}));
                     keep = false;
@@ -540,7 +567,7 @@ impl App {
                     keep = false;
                 }
                 if state.timed.as_deref() == Some("hand") {
-                    ui.label(RichText::new("Saved lyrics are timed again: your timing goes.").font(theme::small()).color(CAUTION));
+                    ui.label(RichText::new("Your timing stays for the lines you keep or correct. A new or rewritten line needs its time set again.").font(theme::small()).color(CAUTION));
                 } else {
                     views::quiet(ui, "Saved lyrics are timed again.");
                 }
@@ -616,5 +643,22 @@ impl App {
         if let Some(at) = open_at {
             self.open_lyric_editor(at);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_same_lyrics_whatever_the_line_ends() {
+        assert!(super::same_words("Above the clouds\r\nUp here  \n", "Above the clouds\nUp here"));
+        assert!(!super::same_words("Above the clouds\nUp here", "Above the clouds\nUp there"));
+        assert!(super::same_words("", "  \n"), "an empty box over no words: nothing to save");
+    }
+
+    #[test]
+    fn text_from_another_program_keeps_its_letters() {
+        assert_eq!(super::any_text(b"Caf\xe9 \x93line\x94"), "Café “line”", "Windows' ANSI");
+        assert_eq!(super::any_text(&[0xEF, 0xBB, 0xBF, b'a']), "a", "UTF-8 with its mark");
+        assert_eq!(super::any_text(&[0xFF, 0xFE, b'h', 0, 0xE9, 0]), "hé", "UTF-16 with its mark");
     }
 }

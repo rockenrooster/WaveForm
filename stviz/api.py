@@ -552,9 +552,13 @@ def audio(req: dict) -> int:
     start, dur = max(0.0, float(req.get("start", 0.0))), max(0.5, min(1800.0, float(req.get("seconds", 10.0))))  # a whole song: timing lyrics
     rate = 48000
     if dur > 900.0:
-        from .__main__ import _duration
-        if _duration(song) - start > 900.0:
-            rate = 24000                                             # past 15 minutes: no more memory in the app than 15
+        try:                                                         # past 15 minutes: no more memory in the app than 15
+            r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(song)],
+                               capture_output=True, text=True, timeout=30)
+            long_ = float(r.stdout.strip()) - start > 900.0
+        except (subprocess.TimeoutExpired, ValueError, OSError):
+            long_ = True                                             # it cannot say: the long side, so that it fits
+        rate = 24000 if long_ else 48000
     part = out.with_name(f"{out.stem}.{os.getpid()}.part.wav")          # a killed cut leaves no half clip under the name
     try:
         try:
@@ -611,26 +615,46 @@ def lyrics(req: dict) -> int:
 
     if "text" in req:
         text = str(req["text"] or "").replace("\r\n", "\n").strip()
-        if lrc.is_file():
-            if own():
-                config.replace(lrc, lrc.with_name(lrc.name + ".old"))
-            else:
-                lrc.unlink()
-        before.unlink(missing_ok=True)                          # new words: a timing of the old ones is no way back
-        if text and timing.is_lrc(text):
-            config.write_atomic(lrc, text + "\n")
-            txt.unlink(missing_ok=True)
-        elif text:
+        # Words that are the lines the LRC already times (Save pressed on the way out, a blank line added) leave the
+        # timing and its way back as they are. New words take a timing by hand with them only where they changed: a
+        # line that is the same keeps its times, one corrected a little keeps its start, a new one waits to be set.
+        same, carried = False, None
+        if lrc.is_file() and text and not timing.is_lrc(text):
+            try:
+                body = lyr.read_text_any(lrc)
+            except OSError:
+                body = ""
+            old_lines = lyr.editor_lines(body)
+            new_lines = timing.written_lines(text, timing.skip_parens(config.load(), title))
+            same = bool(old_lines) and [" ".join(str(l["text"]).split()) for l in old_lines] == [" ".join(t.split()) for t in new_lines]
+            if not same and timing.is_hand(body):
+                carried = timing.carry_times(old_lines, new_lines)
+        if same:
             config.write_atomic(txt, text + "\n")
         else:
-            txt.unlink(missing_ok=True)
+            if lrc.is_file():
+                if own():
+                    config.replace(lrc, lrc.with_name(lrc.name + ".old"))   # the whole of the old one, kept beside
+                else:
+                    lrc.unlink()
+            before.unlink(missing_ok=True)                      # new words: a timing of the old ones is no way back
+            if text and timing.is_lrc(text):
+                config.write_atomic(lrc, text + "\n")
+                txt.unlink(missing_ok=True)
+            elif text:
+                config.write_atomic(txt, text + "\n")
+                if carried and any(l["t0"] is not None for l in carried):
+                    config.write_atomic(lrc, timing.hand_lrc(title, carried))
+            else:
+                txt.unlink(missing_ok=True)
     if "timing" in req:
         body = timing.hand_lrc(title, (req["timing"] or {}).get("lines") if isinstance(req["timing"], dict) else None)
-        if lrc.is_file():
-            old = lyr.read_text_any(lrc)
-            if not timing.is_hand(old):
-                config.write_atomic(before, old)                # the first save by hand keeps what it replaces (a copy:
-        config.write_atomic(lrc, body)                          # the song has an LRC at every moment)
+        if lrc.is_file() and not timing.is_hand(lyr.read_text_any(lrc)):
+            import shutil                                       # the first save by hand keeps what it replaces: a copy
+            part = before.with_name(before.name + f".{os.getpid()}.part")   # (the song has an LRC at every moment) of its
+            shutil.copyfile(lrc, part)                          # own bytes (a file in another code page stays whole)
+            config.replace(part, before)
+        config.write_atomic(lrc, body)
     if req.get("forget_timing"):
         if lrc.is_file() and timing.is_hand(lyr.read_text_any(lrc)):
             config.replace(lrc, lrc.with_name(lrc.name + ".old"))

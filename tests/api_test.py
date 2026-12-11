@@ -156,14 +156,28 @@ if True:
     assert code == 0 and out[0]["timed"] is None and (ROOT / "lyrics" / f"{title}.lrc.old").is_file(), out   # the owner's own LRC is kept aside
     # An LRC from another program in Windows' "ANSI" (not UTF-8): read, its é kept; the first save by hand over it keeps
     # it beside (a copy: the song has an LRC at every moment).
-    (ROOT / "lyrics" / f"{title}.lrc").write_bytes("[00:10.00]Café line here\n[00:14.50]Second line\n".encode("cp1252"))
+    ansi = "[00:10.00]Café line here\n[00:14.50]Second line\n".encode("cp1252")
+    (ROOT / "lyrics" / f"{title}.lrc").write_bytes(ansi)
     code, out, err = call("lyrics", {"song": title})
     print("ANSI LRC:", code, out[0].get("timed"), out[0].get("lines"))
     assert code == 0 and out[0]["timed"] == "own" and out[0]["lines"][0] == [10.0, "Café line here"], (out, err[-800:])
     code, out, _ = call("lyrics", {"song": title, "timing": two(10.2)})
-    assert code == 0 and "Café line here" in (ROOT / "lyrics" / f"{title}.before.lrc").read_text(encoding="utf-8"), out
+    assert code == 0 and (ROOT / "lyrics" / f"{title}.before.lrc").read_bytes() == ansi, "the timing before was not kept as it was, byte for byte"
     code, out, _ = call("lyrics", {"song": title, "forget_timing": True})
     assert code == 0 and out[0]["lines"][0] == [10.0, "Café line here"], out
+    # Words given again (Edit…, Save). The same lines keep the timing; corrected ones carry a timing by hand over: an
+    # unchanged line keeps its time, one corrected a little keeps its start, a new one waits to be set by hand.
+    code, out, _ = call("lyrics", {"song": title, "text": "First line here\nSecond line"})
+    assert code == 0 and out[0]["timed"] is None, out                    # new words over an LRC given: it goes aside
+    code, out, _ = call("lyrics", {"song": title, "timing": {"lines": [{"t0": 10.0, "text": "First line here"}, {"t0": 14.5, "text": "Second line"}]}})
+    assert code == 0 and out[0]["timed"] == "hand", out
+    code, out, _ = call("lyrics", {"song": title, "text": "First line here\n\nSecond line\n"})
+    assert code == 0 and out[0]["timed"] == "hand" and [l["t0"] for l in out[0]["timed_lines"]] == [10.0, 14.5], ("the same words took the timing", out)
+    code, out, _ = call("lyrics", {"song": title, "text": "First line here\nSecond lines\nA new line"})
+    tl = out[0]["timed_lines"] if code == 0 else []
+    print("words corrected:", code, out[0].get("timed"), [(l["t0"], l["text"]) for l in tl])
+    assert code == 0 and out[0]["timed"] == "hand" and [l["t0"] for l in tl] == [10.0, 14.5, None] and tl[1]["text"] == "Second lines", out
+    assert (ROOT / "lyrics" / f"{title}.lrc.old").is_file(), "the whole timing before the new words is kept beside"
     # Timing by listening takes minutes: a timing by hand saved meanwhile is not written over.
     from stviz import timing as T                                           # noqa: E402
     with tempfile.TemporaryDirectory() as d:
@@ -188,6 +202,15 @@ if True:
             rate, frames = w.getframerate(), w.getnframes()
         print("whole song:", code, rate, round(frames / rate, 1), "s")
         assert code == 0 and rate == 48000 and frames / rate > 40, (rate, frames, err[-800:])
+        # Past 15 minutes the whole song comes at 24 kHz: no more memory in the app than 15 minutes take.
+        long_song = ROOT / "songs" / "Long Quiet.flac"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "960", "-c:a", "flac", str(long_song)], check=True)
+        code, out, err = call("audio", {"song": "Long Quiet", "start": 0, "seconds": 1800, "out": str(Path(d) / "long.wav")})
+        with wave.open(out[0]["path"]) as w:
+            rate, frames = w.getframerate(), w.getnframes()
+        print("a song past 15 minutes:", code, rate, round(frames / rate), "s")
+        assert code == 0 and rate == 24000 and frames / rate > 950, (rate, frames, err[-800:])
+        long_song.unlink()
     # A chosen value stays chosen; moved back to config.toml's, it is let go; a quality that no longer exists is let go.
     call("settings", {"video": {"quality": "draft"}})
     assert json.loads(USER.read_text(encoding="utf-8")).get("video") == {"quality": "draft"}

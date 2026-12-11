@@ -325,9 +325,33 @@ def fetch(say=lambda done, total: None) -> None:
 
 def _decode16k(path: Path):
     import numpy as np
-    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le",
-                          "-"], capture_output=True, check=True).stdout
+    try:
+        pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le",
+                              "-"], capture_output=True, check=True, timeout=300).stdout
+    except subprocess.TimeoutExpired:
+        raise OSError("the song could not be read in five minutes: is the drive it is on still there?") from None
     return np.frombuffer(pcm, np.float32).copy()
+
+
+def carry_times(old: list[dict], new: list[str]) -> list[dict]:
+    """A timing by hand carried over to corrected words (the app's Lyrics editor): old, its lines as
+    lyrics.editor_lines gives them; new, the new lines' texts. A new line that is an old line keeps its time, its word
+    times, its end and its doubt; one changed a little (a word corrected) keeps its start and end, not its word times;
+    any other new line has no time yet, to be set by hand. Lines keep their order, so times never go back."""
+    key = lambda s: " ".join(w for w in (_norm(w) for w in str(s).split()) if w)
+    a, b = [key(l.get("text")) for l in old], [key(t) for t in new]
+    out = [{"t0": None, "text": t, "words": [], "end": None, "check": None} for t in new]
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                o = old[i1 + k]
+                out[j1 + k].update(t0=o.get("t0"), words=list(o.get("words") or []), end=o.get("end"), check=o.get("check"))
+        elif tag == "replace":
+            for k in range(min(i2 - i1, j2 - j1)):
+                o = old[i1 + k]
+                if o.get("t0") is not None and difflib.SequenceMatcher(None, a[i1 + k], b[j1 + k]).ratio() >= 0.6:
+                    out[j1 + k].update(t0=o.get("t0"), end=o.get("end"))
+    return out
 
 
 def _english(text: str) -> bool:
@@ -618,7 +642,8 @@ def prepare(root: Path, song: Path, cfg: dict, duration: float, say=lambda frac:
             lrc, share = time_lyrics(song, text, duration, song.stem, say, skip_parens(cfg, song.stem))
             note = f"lyrics timed by listening ({share:.0%} of the words heard)"
         if not write_if_unchanged(out, lrc, seen):
-            return "lyrics changed while they were being timed (a timing by hand?): kept as they are"
+            return ("lyrics changed while they were being timed by listening (a timing by hand?): kept as they are. "
+                    "If they are still being timed, make the video again afterwards")
         return note
     except Exception as e:                                    # out of memory, a damaged model: the video goes on
         return f"lyrics not timed: {e}"

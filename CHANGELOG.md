@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0.34
+
+- Lyrics: Save in the lyrics box no longer throws away the song's timing. With nothing changed it is greyed out (pressed on the way out, it took the timing with it). When you correct the words of a song you timed by hand, the lines you keep keep their times, a corrected line keeps its start, and only a new or rewritten line needs its time set again.
+- Lyrics timing: a timing that could not be saved is kept on disk as well, so a crash or a shutdown no longer loses it; WaveForm saves it when it starts again.
+- Lyrics timing: Ctrl+Z held takes back one step, not the whole history, and Ctrl+Y (or Ctrl+Shift+Z) redoes. Undoing back to the timing WaveForm made by listening brings that timing back, instead of keeping its times as yours (it was then never timed again).
+- Lyrics: "Time them now" has Stop. A song on a drive that went away no longer leaves "Listening…" on for good, and Try again on the problems screen no longer leaves "Listening…" or "Reading the song's lyrics…" stuck.
+- Lyrics: Esc held in the lyrics box leaves the box and stops there: it no longer goes on to close the sheet and lose what was typed. The same for a held Esc while tapping through.
+- Lyrics timing: in a song longer than 30 minutes, lines after the 30-minute mark keep their times when moved (they were pulled back to 29:59.9). An LRC file in another code page is kept byte for byte when your timing replaces it. The length check before cutting a long song can no longer hang.
+- Ferrofluid: a thin ring round the cover can no longer turn black on some graphics cards. Releases stop if a file git ignores would go into the installer. A report keeps one small crash dump, not up to three large ones.
+
 ## 0.1.0.33
 
 - The eight new circle looks show the song's cover behind them, soft and dim, as the Default looks do (Screenprint prints it on its paper as a halftone). It is softer close to the figure, so the lines stay clear, and lifts a little in a drop.

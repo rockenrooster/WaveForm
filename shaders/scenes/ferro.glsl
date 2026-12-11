@@ -55,7 +55,7 @@ float wrapa(float a){ return atan(sin(a), cos(a)); }
 // softbox, brightest up and to the left, so every spike carries a white line down one flank and a faint one down the
 // other; a thin strip light; the two coloured lamps low at the sides, broad and soft; a dim floor.
 vec3 studio(vec3 v, vec3 la, vec3 lb){
-    float e = v.z, az = atan(v.x, v.y);                                   // e: 1 straight back at you, 0 sideways, -1 behind. az: from where, 0 = the top
+    float e = v.z, az = abs(v.x) + abs(v.y) > 1e-6 ? atan(v.x, v.y) : 0.0;   // straight back at you: atan(0, 0) is undefined                                   // e: 1 straight back at you, 0 sideways, -1 behind. az: from where, 0 = the top
     // the room is dark, so the metal is: black chrome with white lines and the lamps' colours (pale walls made it grey)
     vec3 c = vec3(0.006, 0.007, 0.011) + vec3(0.034, 0.037, 0.050) * exp(-sqr((e - 0.50) / 0.30));                   // the room's walls: dark steel
     float up = pow(sat(0.5 + 0.5 * cos(az + 0.85)), 3.0);

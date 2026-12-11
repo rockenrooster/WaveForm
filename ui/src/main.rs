@@ -178,6 +178,8 @@ pub struct App {
     pub song_switch: HashMap<(String, &'static str), (bool, Instant)>,
     /// A text box had the keyboard when the last frame ended: egui lets go of it on Esc before `keys` can see it.
     was_typing: bool,
+    /// The timings kept on disk because they could not be saved (a crash, a close) were sent again this run.
+    unsaved_sent: bool,
     pub speech: views::lyrics::Speech,
     screenshot: Option<(PathBuf, Instant)>,
     /// Renders started; the last one is `run`'s id.
@@ -239,6 +241,11 @@ impl App {
         if let Some(version) = std::env::var("WAVEFORM_FAKE_UPDATE").ok().and_then(|v| update::Version::parse(&v)) {
             app.updater.pretend_update(version);
         }
+        if app.screenshot.is_none() {
+            // Not in a screenshot run beside the real one: those timings are the real one's to send.
+            app.lyrics.editor.unsaved_dir = Some(cache::data_dir().join("lyrics-not-saved"));
+            app.lyrics.editor.load_unsaved();
+        }
         app.connect(&cc.egui_ctx);
         std::thread::spawn(cache::prune);
         app
@@ -293,6 +300,7 @@ impl App {
             drops_kept: HashMap::new(),
             song_switch: HashMap::new(),
             was_typing: false,
+            unsaved_sent: false,
             speech: views::lyrics::Speech::default(),
             screenshot: None,
             runs: 0,
@@ -331,6 +339,7 @@ impl App {
         self.failed.clear();
         self.absent.clear();
         self.lane_song = None;
+        self.lyrics_engine_restarted(); // a listening or a read in flight never answers now
         if let Some(engine) = &self.engine {
             self.loading = true;
             engine.info(self.saves_sent);
@@ -457,6 +466,11 @@ impl App {
                 self.info = Some(info);
                 self.switches_listed();
                 self.lyrics_follow_list(shown);
+                if !std::mem::replace(&mut self.unsaved_sent, true) {
+                    let titles: Vec<String> = self.info.as_ref().map_or(Vec::new(), |i| i.songs.iter().map(|s| s.title.clone()).collect());
+                    self.lyrics.editor.only_listed(&titles.iter().map(String::as_str).collect::<Vec<_>>());
+                    self.save_lyric_timings_aside(); // the engine answers: what a crash or a close left unsaved goes again
+                }
                 // A development aid (WAVEFORM_DROP=file;folder): those dropped on the window, once.
                 static DROP_AID: std::sync::Once = std::sync::Once::new();
                 if let Some(paths) = std::env::var_os("WAVEFORM_DROP") {
@@ -603,6 +617,19 @@ impl App {
     }
 
     pub(crate) fn keys(&mut self, ctx: &egui::Context) {
+        // Esc, pressed afresh this frame; its repeats are taken with it. Held, it acts once: the press that leaves a
+        // text box must not be followed, half a second later, by repeats that close the sheet and lose what was typed.
+        fn esc_once(i: &mut egui::InputState) -> bool {
+            let mut fresh = false;
+            i.events.retain(|ev| match ev {
+                egui::Event::Key { key: Key::Escape, pressed: true, repeat, modifiers, .. } if modifiers.matches_logically(Modifiers::NONE) => {
+                    fresh |= !*repeat;
+                    false
+                }
+                _ => true,
+            });
+            fresh
+        }
         let typing = ctx.text_edit_focused();
         // Esc in a text box: egui has already taken the keyboard from it, before this frame's code runs.
         let left_box = self.was_typing && !typing;
@@ -614,7 +641,7 @@ impl App {
         let (find, esc, all) = ctx.input_mut(|i| {
             (
                 !sheet && i.consume_key(Modifiers::COMMAND, Key::F), // the search is under a sheet
-                !esc_taken && i.consume_key(Modifiers::NONE, Key::Escape),
+                !esc_taken && esc_once(i),
                 !typing && !sheet && i.consume_key(Modifiers::COMMAND, Key::A),
             )
         });
@@ -977,7 +1004,8 @@ impl eframe::App for App {
         let lost = self.lyrics.editor.not_saved();
         if let Some((_, why)) = lost.first() {
             let songs: Vec<&str> = lost.iter().map(|(s, _)| s.as_str()).collect();
-            win::message_box("WaveForm", &format!("Your timing of the lyrics of {} could not be saved:\n\n{why}", songs.join(", ")));
+            let kept = if self.lyrics.editor.unsaved_dir.is_some() { "\n\nIt is kept, and WaveForm saves it when it starts again." } else { "" };
+            win::message_box("WaveForm", &format!("Your timing of the lyrics of {} could not be saved:\n\n{why}{kept}", songs.join(", ")));
         }
         if let Some(engine) = &self.engine {
             engine.shut_down();

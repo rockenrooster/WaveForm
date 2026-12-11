@@ -23,6 +23,9 @@ use crate::win::Job;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// The answer of a timing by listening that was stopped (`stop_listening`): no error to show.
+pub const STOPPED: &str = "Stopped.";
+
 pub enum Msg {
     /// `saves`: how many settings saves the app had sent when it asked (see App::saves_sent).
     Info {
@@ -280,6 +283,8 @@ pub struct Engine {
     tx: Sender<Msg>,
     ctx: egui::Context,
     render_job: Arc<Mutex<Option<Arc<Job>>>>,
+    /// The timing by listening under way (`time_lyrics`), for its Stop.
+    listen_job: Arc<Mutex<Option<Arc<Job>>>>,
     lane: Arc<Lane>,
     /// Everything that writes user.json, and the timeline that reads it, runs here one at a time in
     /// the order it was asked for: two saves never race, and a read sees every save before it.
@@ -295,7 +300,7 @@ impl Engine {
                 task();
             }
         });
-        let engine = Engine { location, tx, ctx, render_job: Arc::default(), lane, writer };
+        let engine = Engine { location, tx, ctx, render_job: Arc::default(), listen_job: Arc::default(), lane, writer };
         engine.start_lane();
         engine
     }
@@ -494,6 +499,75 @@ impl Engine {
         });
     }
 
+    /// The timing by hand goes and the one before it comes back (`{"forget_timing": true}`): what the editor sends when
+    /// its lines came back to a timing that was not by hand. In turn with the saves; the answer is `Msg::LyricTiming`.
+    pub fn forget_lyric_timing(&self, song: &str) {
+        let title = song.to_string();
+        self.ask("lyrics", json!({"song": song, "forget_timing": true}), move |result| Msg::LyricTiming {
+            song: title,
+            result: result.and_then(|v| serde_json::from_value(v).map(Box::new).map_err(|e| format!("The engine's answer was not understood: {e}"))),
+        });
+    }
+
+    /// Times a song's lyrics by listening (`{"time": true}`): a minute or two, `Msg::LyricsProgress` on the way, the
+    /// answer as `Msg::Lyrics`. `stop_listening` ends it; its answer is then `Err(STOPPED)`. Like the other lyrics
+    /// requests it waits for the saves asked for before it, and runs beside them.
+    pub fn time_lyrics(&self, song: &str) {
+        let send = self.sender();
+        let Some(job) = Job::new().map(Arc::new) else {
+            send(Msg::Lyrics { song: song.to_string(), result: Err("Windows refused to make a job object for the engine.".into()) });
+            return;
+        };
+        if let Ok(mut slot) = self.listen_job.lock() {
+            *slot = Some(job.clone());
+        }
+        let (location, slot, writer) = (self.location.clone(), self.listen_job.clone(), self.writer.clone());
+        let (title, request) = (song.to_string(), json!({"song": song, "time": true}));
+        std::thread::spawn(move || {
+            wait_for(&writer, Duration::from_secs(30));
+            let mut last: Option<Value> = None;
+            let outcome = {
+                let mut on_line = |line: Value| {
+                    if line.get("event").and_then(Value::as_str) == Some("progress") {
+                        send(Msg::LyricsProgress { song: title.clone(), frac: line.get("frac").and_then(Value::as_f64).unwrap_or(0.0) });
+                    } else {
+                        last = Some(line);
+                    }
+                };
+                location.run("lyrics", Some(&request), &job, &mut on_line)
+            };
+            if let Ok(mut held) = slot.lock()
+                && held.as_ref().is_some_and(|h| Arc::ptr_eq(h, &job))
+            {
+                *held = None;
+            }
+            let result = if job.killed() {
+                Err(STOPPED.to_string())
+            } else {
+                match (outcome, last) {
+                    (Ok(_), Some(line)) => match error_message(&line) {
+                        Some(message) => Err(message),
+                        None => Ok(line),
+                    },
+                    (Ok((_, tail)), None) => Err(format!("The engine stopped without an answer.\n{}", tail.trim())),
+                    (Err(message), _) => Err(message),
+                }
+            };
+            send(Msg::Lyrics {
+                song: title,
+                result: result.and_then(|v| serde_json::from_value(v).map(Box::new).map_err(|e| format!("The engine's answer was not understood: {e}"))),
+            });
+        });
+    }
+
+    /// Ends the timing by listening under way: python, ffmpeg and the model's work with them. Nothing was written: the
+    /// LRC is written at the end only.
+    pub fn stop_listening(&self) {
+        if let Some(job) = self.listen_job.lock().ok().and_then(|slot| slot.clone()) {
+            job.kill();
+        }
+    }
+
     /// Whether the speech model (that times lyrics) is here; with `fetch`, downloads it first.
     pub fn speech(&self, fetch: bool) {
         let send = self.sender();
@@ -592,6 +666,7 @@ impl Engine {
     pub fn stop_all(&self) {
         self.stop();
         self.stop_stills();
+        self.stop_listening();
     }
 
     /// Drops the pictures queued and the batch in progress (a render needs the GPU).

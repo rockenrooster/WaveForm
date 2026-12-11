@@ -2,8 +2,8 @@
 //! something to put in it. The zip ("WaveForm report.zip", on the Desktop) holds a summary (this WaveForm, the PC: Windows,
 //! CPU, memory, graphics cards and their drivers; the crashes of WaveForm Windows recorded, with the module they
 //! happened in; graphics driver resets; every time WaveForm closed unexpectedly or its engine stopped, from crashes.txt;
-//! the settings), the whole engine.log, and Windows' own crash reports for WaveForm (Report.wer, and the small memory
-//! dumps beside them). Nothing is sent anywhere.
+//! the settings), the whole engine.log, and Windows' own crash reports for WaveForm (Report.wer, the small memory dumps
+//! beside them, and the newest small dump in CrashDumps: one, under 50 MB). Nothing is sent anywhere.
 
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -52,8 +52,8 @@ Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER') -Directory -
         New-Item -ItemType Directory $to -Force | Out-Null
         Get-ChildItem $_.FullName -File | Where-Object { $_.Length -lt 50MB } | Copy-Item -Destination $to
     }
-Get-ChildItem (Join-Path $env:LOCALAPPDATA 'CrashDumps') -File -Filter 'WaveForm.exe*' | Where-Object { $_.Length -lt 200MB } |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 3 | Copy-Item -Destination $dest
+Get-ChildItem (Join-Path $env:LOCALAPPDATA 'CrashDumps') -File -Filter 'WaveForm.exe*' | Where-Object { $_.Length -lt 50MB } |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Copy-Item -Destination $dest
 Remove-Item $env:WF_ZIP -Force
 Compress-Archive -Path (Join-Path $env:WF_STAGE '*') -DestinationPath $env:WF_ZIP -Force -ErrorAction Stop
 "#;

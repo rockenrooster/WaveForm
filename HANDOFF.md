@@ -64,6 +64,14 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   error keeps waveOut's own words (L17). The test `esc_in_the_paste_box_leaves_the_box_not_the_sheet` fails without
   its fix: egui takes a text box's focus on Esc before the app's code runs, so `App::keys` reads the frame before
   (`was_typing`).
+- Code review, round 2 (2026-12-11): `docs/LYRIC_TIMING_REVIEW_2.md` (another session, by reading; not committed,
+  excluded like round 1). Every finding was checked against the code and found real. 0.1.0.34 fixes all but N10 (each
+  visit to a song cuts its whole sound again: caching would keep 50 to 350 MB a song on disk for a few seconds saved)
+  and B4 (`WAVEFORM_DEV` turns the update check off: a development switch nobody sets). Notable choices: N1, Save with
+  new words carries a timing by hand over (`timing.carry_times`: a kept line keeps its times, a corrected one its
+  start); N7, Undo back to a timing that was not by hand sends `forget_timing` (`Save::Forget` in the editor); N2,
+  `%LOCALAPPDATA%\WaveForm\lyrics-not-saved\<hash>.json` holds a timing whose save failed until one gets through, sent
+  again after the first song list of a run (not in a screenshot run).
 - Screenshots need songs: the dev folder's songs folder is empty (they moved to `D:\Music\Music\Static Trapeze`); a
   scratch engine folder with its own `user.json` pointing there works (copy `stviz`, `config.toml`, `palettes.json`,
   the exe; junctions for `shaders`, `assets`, `.venv`).

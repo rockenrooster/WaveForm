@@ -113,6 +113,17 @@ impl Line {
     fn json(&self) -> Value {
         json!({"t0": self.t0, "text": self.text, "words": self.words, "end": self.end, "check": self.check.map(Check::name)})
     }
+
+    /// A line as `json` wrote it (a timing kept on disk because it could not be saved).
+    fn from_json(v: &Value) -> Option<Line> {
+        Some(Line {
+            t0: v.get("t0").and_then(Value::as_f64),
+            text: v.get("text")?.as_str()?.to_string(),
+            words: v.get("words").and_then(Value::as_array).map_or(Vec::new(), |a| a.iter().filter_map(Value::as_f64).collect()),
+            end: v.get("end").and_then(Value::as_f64),
+            check: v.get("check").and_then(Value::as_str).and_then(Check::from_name),
+        })
+    }
 }
 
 /// What kept a start from going where it was asked.
@@ -282,6 +293,8 @@ pub struct Editor {
     opened: Vec<Option<f64>>,
     selected: usize,
     history: Vec<Vec<Line>>,
+    /// What Undo took back, for Redo (Ctrl+Y, Ctrl+Shift+Z); a new change empties it.
+    future: Vec<Vec<Line>>,
     tap: Option<Tap>,
     audio: Audio,
     /// The song the sound is of.
@@ -308,11 +321,25 @@ pub struct Editor {
     /// Later, Undo) is no timing by hand.
     taken: Vec<Line>,
     sent: Vec<Line>,
+    /// The timing the editor took was already one by hand. When it was not (by listening, an LRC given, none), lines
+    /// that come back to it after a save bring it back (`forget_timing`) instead of freezing it as a timing by hand.
+    taken_hand: bool,
     /// Timings by hand of other songs, not saved yet when the editor took another song (a save failed, or was still on
     /// its way): kept until one is saved, and taken again with their song.
     unsaved: Vec<Unsaved>,
+    /// Where a timing that could not be saved is kept on disk until it is (the app's data folder; none in tests unless
+    /// set): a crash or a shutdown then costs nothing, and WaveForm sends it again when it starts.
+    pub unsaved_dir: Option<PathBuf>,
     /// A development aid for screenshots: the song shown as playing at this second, without sound.
     fake_at: Option<f64>,
+}
+
+/// What a save sends.
+enum Save {
+    /// The lines, as the song's timing by hand.
+    Lines(Value),
+    /// The lines came back to the timing the editor took, which was not one by hand: that one comes back.
+    Forget,
 }
 
 /// A timing by hand put aside unsaved (`Editor::unsaved`).
@@ -320,6 +347,7 @@ struct Unsaved {
     song: String,
     lines: Vec<Line>,
     taken: Vec<Line>,
+    taken_hand: bool,
     /// Saves of it still on their way, and the last one's error.
     in_flight: usize,
     error: Option<String>,
@@ -333,16 +361,78 @@ impl Editor {
             && self.edited()
             && (self.save_error.is_some() || self.in_flight > 0 || self.dirty.is_some())
         {
+            if let Some(error) = &self.save_error {
+                self.keep_on_disk(&song, &self.lines, &self.taken, self.taken_hand, error); // as it is now
+            }
             self.unsaved.retain(|u| u.song != song);
             self.unsaved.push(Unsaved {
                 song,
                 lines: self.lines.clone(),
                 taken: self.taken.clone(),
+                taken_hand: self.taken_hand,
                 in_flight: self.in_flight,
                 error: self.save_error.clone(),
             });
         }
         self.clear();
+    }
+
+    /// The file a timing not saved is kept in, under its song.
+    fn unsaved_file(dir: &std::path::Path, song: &str) -> PathBuf {
+        dir.join(format!("{:016x}.json", crate::cache::fnv(song)))
+    }
+
+    /// A timing that could not be saved, kept on disk under its song until a save gets through. Only that song's file
+    /// is touched: another WaveForm (a second window, a screenshot run) keeps its own.
+    fn keep_on_disk(&self, song: &str, lines: &[Line], taken: &[Line], taken_hand: bool, error: &str) {
+        let Some(dir) = &self.unsaved_dir else { return };
+        let _ = std::fs::create_dir_all(dir);
+        let body = json!({
+            "song": song,
+            "lines": lines.iter().map(Line::json).collect::<Vec<_>>(),
+            "taken": taken.iter().map(Line::json).collect::<Vec<_>>(),
+            "taken_hand": taken_hand,
+            "error": error,
+        });
+        let path = Self::unsaved_file(dir, song);
+        let part = path.with_extension("json.part");
+        if std::fs::write(&part, body.to_string()).is_ok() {
+            let _ = std::fs::rename(&part, &path);
+        }
+    }
+
+    /// The song's timing got through, or was given up: its copy on disk goes.
+    fn drop_from_disk(&self, song: &str) {
+        if let Some(dir) = &self.unsaved_dir {
+            let _ = std::fs::remove_file(Self::unsaved_file(dir, song));
+        }
+    }
+
+    /// At start: the timings a crash, a shutdown or a close left unsaved come back, put aside under their songs.
+    pub fn load_unsaved(&mut self) {
+        let Some(dir) = &self.unsaved_dir else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let lines_of = |v: &Value, k: &str| -> Vec<Line> { v.get(k).and_then(Value::as_array).map_or(Vec::new(), |a| a.iter().filter_map(Line::from_json).collect()) };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|x| x != "json") {
+                continue;
+            }
+            let Some(v) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+            let (Some(song), lines) = (v.get("song").and_then(Value::as_str).map(str::to_string), lines_of(&v, "lines")) else { continue };
+            if lines.is_empty() || self.unsaved.iter().any(|u| u.song == song) {
+                continue;
+            }
+            let error = v.get("error").and_then(Value::as_str).unwrap_or("it was not saved before WaveForm closed").to_string();
+            self.unsaved.push(Unsaved {
+                song,
+                lines,
+                taken: lines_of(&v, "taken"),
+                taken_hand: v.get("taken_hand").and_then(Value::as_bool).unwrap_or(false),
+                in_flight: 0,
+                error: Some(error),
+            });
+        }
     }
 
     /// The timings by hand that could not be saved (song, why), this one's first.
@@ -351,10 +441,17 @@ impl Editor {
         own.into_iter().chain(self.unsaved.iter().filter_map(|u| Some((u.song.clone(), u.error.clone()?)))).collect()
     }
 
+    /// The song list is in: timings kept for songs that are not in it (renamed, removed) are not shown nor sent. Their
+    /// files stay, and come back with their song.
+    pub fn only_listed(&mut self, titles: &[&str]) {
+        self.unsaved.retain(|u| titles.contains(&u.song.as_str()));
+    }
+
     /// The song's timing by hand is given up (Forget my timing): nothing of it is kept aside.
     pub fn forget(&mut self, song: &str) {
         self.unsaved.retain(|u| u.song != song);
         self.clear();
+        self.drop_from_disk(song);
     }
 
     /// Lets go of the song's lines (another song comes, or they changed from the sheet). Answers to saves still on
@@ -366,6 +463,7 @@ impl Editor {
         self.taken.clear();
         self.sent.clear();
         self.history.clear();
+        self.future.clear();
         self.tap = None;
         (self.dirty, self.in_flight, self.save_error) = (None, 0, None);
     }
@@ -389,16 +487,18 @@ impl Editor {
         self.song = Some(song.to_string());
         self.opened = lines.iter().map(|l| l.t0).collect();
         (self.taken, self.sent) = (lines.clone(), lines.clone());
+        self.taken_hand = state.timed.as_deref() == Some("hand");
         self.lines = lines;
         self.selected = 0;
         self.history.clear();
+        self.future.clear();
         self.tap = None;
         (self.dirty, self.save_error, self.saved_any, self.stopped_note) = (None, None, false, None);
         self.reveal = true;
         // Its timing by hand put aside unsaved comes back, and is saved again a moment later.
         if let Some(k) = self.unsaved.iter().position(|u| u.song == song) {
             let u = self.unsaved.remove(k);
-            (self.lines, self.taken, self.sent) = (u.lines, u.taken.clone(), u.taken);
+            (self.lines, self.taken, self.sent, self.taken_hand) = (u.lines, u.taken.clone(), u.taken, u.taken_hand);
             (self.in_flight, self.save_error, self.dirty) = (u.in_flight, u.error, Some(Instant::now()));
         }
     }
@@ -452,6 +552,7 @@ impl Editor {
     }
 
     fn remember(&mut self) {
+        self.future.clear(); // a new change: what Undo took back is gone for good
         self.history.push(self.lines.clone());
         if self.history.len() > UNDO_STEPS {
             self.history.remove(0);
@@ -462,13 +563,23 @@ impl Editor {
         self.dirty = Some(Instant::now());
     }
 
+    /// After Undo or Redo: the first line that changed is selected and scrolled to, and the lines are saved.
+    fn show_change(&mut self, first: Option<usize>) {
+        self.selected = first.unwrap_or(self.selected).min(self.lines.len().saturating_sub(1));
+        self.reveal = first.is_some();
+        self.hand_scrolled = None;
+        self.changed();
+    }
+
     /// The lines differ from how the editor took them.
     fn edited(&self) -> bool {
         self.lines != self.taken
     }
 
-    /// The lines to save now, if they differ from those last sent (a save that failed is sent again).
-    fn take_save(&mut self) -> Option<Value> {
+    /// What to save now, if the lines differ from those last sent (a save that failed is sent again). Lines that came
+    /// back to a timing the editor took that was not by hand (Undo, Earlier then Later) bring that timing back rather
+    /// than freeze it as a timing by hand: WaveForm then times the song again when its listening improves.
+    fn take_save(&mut self) -> Option<Save> {
         let retry = self.save_error.is_some() && self.in_flight == 0;
         if self.dirty.take().is_none() && !retry {
             return None;
@@ -477,7 +588,10 @@ impl Editor {
             return None;
         }
         self.sent = self.lines.clone();
-        Some(Value::Array(self.lines.iter().map(Line::json).collect()))
+        if !self.taken_hand && self.lines == self.taken {
+            return Some(Save::Forget);
+        }
+        Some(Save::Lines(Value::Array(self.lines.iter().map(Line::json).collect())))
     }
 
     fn to_check(&self) -> usize {
@@ -639,8 +753,14 @@ impl App {
         if held {
             e.in_flight = e.in_flight.saturating_sub(1);
             match &result {
-                Ok(_) => (e.save_error, e.saved_any) = (None, true),
-                Err(message) => e.save_error = Some(message.clone()),
+                Ok(_) => {
+                    (e.save_error, e.saved_any) = (None, true);
+                    e.drop_from_disk(&song);
+                }
+                Err(message) => {
+                    e.save_error = Some(message.clone());
+                    e.keep_on_disk(&song, &e.lines, &e.taken, e.taken_hand, message); // a crash then costs nothing
+                }
             }
         } else if let Some(k) = e.unsaved.iter().position(|u| u.song == song) {
             let u = &mut e.unsaved[k];
@@ -648,6 +768,10 @@ impl App {
             u.error = result.as_ref().err().cloned();
             if u.in_flight == 0 && u.error.is_none() {
                 e.unsaved.remove(k); // saved after all
+                e.drop_from_disk(&song);
+            } else if let Some(error) = e.unsaved[k].error.clone() {
+                let u = &e.unsaved[k];
+                e.keep_on_disk(&song, &u.lines, &u.taken, u.taken_hand, &error);
             }
         } else if let Err(message) = &result {
             self.lyrics.error = Some(format!("{song}: the timing was not saved. {message}"));
@@ -660,6 +784,19 @@ impl App {
             if !(held && self.lyrics.editor.open) {
                 self.refresh();
             }
+        }
+    }
+
+    /// The engine was replaced (Try again on the problems screen): a sound it was cutting never comes. Asked again.
+    pub(crate) fn lyric_engine_restarted(&mut self) {
+        let e = &mut self.lyrics.editor;
+        if !matches!(e.audio, Audio::Asked(..)) {
+            return;
+        }
+        e.audio = Audio::None;
+        let song = e.audio_song.clone().filter(|_| e.open);
+        if let Some(song) = song {
+            self.fetch_lyric_sound(&song);
         }
     }
 
@@ -729,10 +866,14 @@ impl App {
             e.dirty = None;
             return;
         };
-        let Some(lines) = e.take_save() else { return };
+        // No engine: nothing is marked sent, so the change waits (and is put aside with its song) instead of being lost.
         let Some(engine) = &self.engine else { return };
+        let Some(save) = e.take_save() else { return };
         e.in_flight += 1;
-        engine.save_lyric_timing(&song, lines);
+        match save {
+            Save::Lines(lines) => engine.save_lyric_timing(&song, lines),
+            Save::Forget => engine.forget_lyric_timing(&song),
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ actions
@@ -817,13 +958,24 @@ impl App {
             return;
         }
         if let Some(lines) = e.history.pop() {
-            // What was taken back is shown: the first line it changes is selected and scrolled to.
-            let first = lines.iter().zip(&e.lines).position(|(a, b)| a != b);
-            e.lines = lines;
-            e.selected = first.unwrap_or(e.selected).min(e.lines.len().saturating_sub(1));
-            e.reveal = first.is_some();
-            e.hand_scrolled = None;
-            e.changed();
+            let now = std::mem::replace(&mut e.lines, lines);
+            let first = now.iter().zip(&e.lines).position(|(a, b)| a != b);
+            e.future.push(now);
+            e.show_change(first);
+        }
+    }
+
+    /// Ctrl+Y or Ctrl+Shift+Z: what Undo took back comes again.
+    fn lyric_redo(&mut self) {
+        let e = &mut self.lyrics.editor;
+        if e.tap.is_some() {
+            return;
+        }
+        if let Some(lines) = e.future.pop() {
+            let now = std::mem::replace(&mut e.lines, lines);
+            let first = now.iter().zip(&e.lines).position(|(a, b)| a != b);
+            e.history.push(now);
+            e.show_change(first);
         }
     }
 
@@ -885,6 +1037,8 @@ impl App {
         }
         let k = ctx.input_mut(|i| {
             let m = i.modifiers;
+            // Ctrl+Z undoes once a press (held, it does not run back through the history); Ctrl+Shift+Z and Ctrl+Y redo.
+            let (z, y) = (command_once(i, Key::Z), command_once(i, Key::Y).is_some());
             Keys {
                 space: pressed_once(i, Key::Space),
                 enter: pressed_once(i, Key::Enter),
@@ -894,7 +1048,8 @@ impl App {
                 down: presses(i, Key::ArrowDown).0,
                 right_key: pressed_once(i, Key::R),
                 next: pressed_once(i, Key::N),
-                undo: i.consume_key(Modifiers::COMMAND, Key::Z),
+                undo: z == Some(false),
+                redo: z == Some(true) || y,
                 back: pressed_once(i, Key::Backspace),
                 shift: m.shift,
                 alt: m.alt,
@@ -942,6 +1097,9 @@ impl App {
         }
         if k.undo {
             self.lyric_undo();
+        }
+        if k.redo {
+            self.lyric_redo();
         }
     }
 
@@ -1021,7 +1179,7 @@ impl App {
         let seconds = self.lyrics.editor.seconds(self.song_seconds(&song)).max(1.0);
         // How late a line may start: the sound's length once it is here (until then a length from the song list could
         // pull a late line back).
-        let limit = if matches!(self.lyrics.editor.audio, Audio::Ready(_)) { seconds } else { f64::INFINITY };
+        let limit = if matches!(self.lyrics.editor.audio, Audio::Ready(_)) && self.lyric_sound_cut().is_none() { seconds } else { f64::INFINITY };
         self.lyric_tick(ui.ctx());
         self.lyric_keys(ui.ctx(), limit);
         let (w, h) = (full.width(), full.height());
@@ -1085,7 +1243,19 @@ impl App {
     }
 
     /// The row over the lines: how the song was timed and what is left to check; in tap through, the banner.
+    /// The sound stops before the song does (the engine cuts 30 minutes at most): its end, then. Lines after it keep
+    /// their times (Earlier, Later and a tap are not held to the sound's end), and the row over the lines says so.
+    fn lyric_sound_cut(&self) -> Option<f64> {
+        let e = &self.lyrics.editor;
+        let Audio::Ready(p) = &e.audio else { return None };
+        let end = p.seconds();
+        let song = self.lyrics.song.as_deref().unwrap_or_default();
+        let longer = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| s.title == song)).is_some_and(|s| s.seconds > end + 5.0);
+        (longer || e.lines.iter().any(|l| l.t0.is_some_and(|t| t > end + 0.5))).then_some(end)
+    }
+
     fn lyric_over_row(&mut self, ui: &mut Ui, rect: Rect, state: &Lyrics) {
+        let cut = self.lyric_sound_cut();
         let painter = ui.painter().clone();
         let e = &self.lyrics.editor;
         if e.tap.is_some() {
@@ -1144,6 +1314,9 @@ impl App {
                 }
                 if state.timed.as_deref() == Some("auto") && !state.marked && !edited {
                     text += "  ·  time them again to mark the doubtful lines";
+                }
+                if let Some(end) = cut {
+                    text += &format!("  ·  the sound stops at {}: later lines cannot be played here", length(end));
                 }
                 painter.text(pos2(rect.left(), y), Align2::LEFT_CENTER, text, theme::small(), QUIET);
             }
@@ -1478,7 +1651,7 @@ impl App {
         {
             self.lyric_tap_through();
         }
-        if key_button(ui, from_right(tap_w + tap_gap, 64.0), "Undo", None, Icon::None, Style::Plain, can_undo && any, "timing-undo").on_hover_text("Ctrl+Z").clicked() {
+        if key_button(ui, from_right(tap_w + tap_gap, 64.0), "Undo", None, Icon::None, Style::Plain, can_undo && any, "timing-undo").on_hover_text("Ctrl+Z. Redo: Ctrl+Y").clicked() {
             self.lyric_undo();
         }
     }
@@ -1513,6 +1686,21 @@ impl App {
 
 /// A key pressed this frame (no Ctrl), its repeats taken with it: held down, it acts once. Space held must not play
 /// and pause over and over, nor Enter held tap line after line.
+/// Ctrl and `key` pressed afresh this frame, its repeats taken with it: Some(with Shift). Held, it acts once.
+fn command_once(i: &mut egui::InputState, key: Key) -> Option<bool> {
+    let mut out = None;
+    i.events.retain(|ev| match ev {
+        egui::Event::Key { key: k, pressed: true, repeat, modifiers, .. } if *k == key && modifiers.command && !modifiers.alt => {
+            if !*repeat {
+                out = Some(modifiers.shift);
+            }
+            false
+        }
+        _ => true,
+    });
+    out
+}
+
 fn pressed_once(i: &mut egui::InputState, key: Key) -> bool {
     presses(i, key).1
 }
@@ -1542,6 +1730,7 @@ struct Keys {
     right_key: bool,
     next: bool,
     undo: bool,
+    redo: bool,
     back: bool,
     shift: bool,
     alt: bool,
@@ -1819,6 +2008,11 @@ mod tests {
                 self.key_with(key, Modifiers::NONE);
             }
 
+            /// The modifiers held for the frames that follow.
+            pub fn mods_for_test(&mut self, mods: Modifiers) {
+                self.mods = mods;
+            }
+
             pub fn click(&mut self, at: Pos2) {
                 self.frame(vec![Event::PointerMoved(at)]);
                 self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: self.mods }]);
@@ -2005,6 +2199,22 @@ mod tests {
     }
 
     #[test]
+    fn esc_held_in_the_paste_box_does_not_go_on_to_close_the_sheet() {
+        let mut app = App::for_test();
+        let ctx = egui::Context::default();
+        (app.lyrics.open, app.lyrics.editing) = (true, Some("Above the clouds".into()));
+        app_frame(&mut app, &ctx, vec![], true);
+        app_frame(&mut app, &ctx, vec![], false);
+        app_frame(&mut app, &ctx, vec![key_event(Key::Escape, true, Modifiers::NONE)], false);
+        // Held: half a second later Windows repeats it, frame after frame.
+        for _ in 0..3 {
+            app_frame(&mut app, &ctx, vec![egui::Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: true, modifiers: Modifiers::NONE }], false);
+        }
+        assert!(app.lyrics.open, "the sheet stays");
+        assert_eq!(app.lyrics.editing.as_deref(), Some("Above the clouds"), "and what was typed");
+    }
+
+    #[test]
     fn ctrl_f_under_a_sheet_leaves_the_keyboard_where_it_is() {
         let mut app = App::for_test();
         let ctx = egui::Context::default();
@@ -2043,7 +2253,105 @@ mod tests {
         assert!(d.e().take_save().is_some());
         assert!(d.e().take_save().is_none(), "sent once");
         d.key_with(Key::Z, Modifiers::COMMAND);
-        assert!(d.e().take_save().is_some(), "undone after it was saved: saved again, as it was");
+        // Undone back to the timing by listening it took, after it was saved: that timing comes back. Saved again as
+        // lines it would be frozen as a timing by hand, never timed again when the listening improves.
+        assert!(matches!(d.e().take_save(), Some(Save::Forget)), "undone after it was saved: the timing it took comes back");
+    }
+
+    #[test]
+    fn undo_back_to_a_timing_by_hand_saves_it_as_one() {
+        let mut d = Drive::new(&six(), Some("hand"));
+        d.key(Key::ArrowLeft);
+        assert!(matches!(d.e().take_save(), Some(Save::Lines(_))));
+        d.key_with(Key::Z, Modifiers::COMMAND);
+        assert!(matches!(d.e().take_save(), Some(Save::Lines(_))), "it was by hand: it stays by hand, as it was");
+    }
+
+    fn with(key: Key, pressed: bool, repeat: bool, modifiers: Modifiers) -> egui::Event {
+        egui::Event::Key { key, physical_key: None, pressed, repeat, modifiers }
+    }
+
+    #[test]
+    fn undo_acts_once_a_press_and_redo_brings_it_back() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        let ctrl = Modifiers::COMMAND;
+        d.e().selected = 0;
+        d.key(Key::ArrowRight);
+        d.e().selected = 1;
+        d.key(Key::ArrowRight);
+        assert_eq!((d.starts()[0], d.starts()[1]), (Some(10.1), Some(14.1)));
+        // Ctrl+Z held: Windows repeats it, and it takes back one step, not the whole history.
+        d.mods_for_test(ctrl);
+        d.frame(vec![with(Key::Z, true, false, ctrl)]);
+        d.frame(vec![with(Key::Z, true, true, ctrl)]);
+        d.frame(vec![with(Key::Z, true, true, ctrl)]);
+        d.frame(vec![with(Key::Z, false, false, ctrl)]);
+        d.mods_for_test(Modifiers::NONE);
+        assert_eq!((d.starts()[0], d.starts()[1]), (Some(10.1), Some(14.0)), "one step back");
+        assert_eq!(d.e().selected, 1, "the line it took back is selected");
+        d.key_with(Key::Y, ctrl);
+        assert_eq!(d.starts()[1], Some(14.1), "Ctrl+Y brings it back");
+        d.key_with(Key::Z, ctrl);
+        d.key_with(Key::Z, Modifiers { shift: true, ..ctrl });
+        assert_eq!(d.starts()[1], Some(14.1), "Ctrl+Shift+Z is Redo, not Undo");
+        d.key(Key::ArrowRight);
+        d.key_with(Key::Y, ctrl);
+        assert_eq!(d.starts()[1], Some(14.2), "a new change: nothing left to redo");
+    }
+
+    #[test]
+    fn a_line_past_the_sounds_end_keeps_its_time() {
+        // The sound stops before the song does (the engine cuts 30 minutes at most): a line after its end is not pulled
+        // back to it by Earlier.
+        let mut d = Drive::new(&[(Some(5.0), "a b", None), (Some(40.0), "c d", None)], Some("auto"));
+        d.silent(20.0);
+        d.e().selected = 1;
+        d.key(Key::ArrowLeft);
+        assert_eq!(d.starts()[1], Some(39.9));
+    }
+
+    #[test]
+    fn with_no_engine_a_change_waits_and_is_put_aside() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.e().selected = 0;
+        d.key(Key::ArrowRight);
+        d.app.save_lyric_timing_now();
+        assert!(d.e().dirty.is_some(), "not marked sent: there was no engine to send it to");
+        d.app.load_lyrics("Other");
+        assert_eq!(d.app.lyrics.editor.unsaved.len(), 1, "put aside with its song, not lost");
+    }
+
+    #[test]
+    fn a_timing_not_saved_is_kept_on_disk_until_it_is() {
+        let dir = std::env::temp_dir().join(format!("waveform-unsaved-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.app.lyrics.editor.unsaved_dir = Some(dir.clone());
+        d.e().selected = 0;
+        d.key(Key::ArrowRight);
+        (d.e().dirty, d.e().in_flight) = (None, 1);
+        d.app.lyric_timing_saved("Song".into(), Err("the disk is full".into()));
+        // WaveForm ends here, however it ends (a crash, a shutdown): the next one finds the timing.
+        let mut again = Editor { unsaved_dir: Some(dir.clone()), ..Editor::default() };
+        again.load_unsaved();
+        assert_eq!(again.not_saved(), vec![("Song".to_string(), "the disk is full".to_string())]);
+        assert_eq!(starts(&again.unsaved[0].lines)[0], Some(10.1));
+        // Saved after all: the copy on disk goes.
+        d.e().in_flight = 1;
+        d.app.lyric_timing_saved("Song".into(), Ok(Box::default()));
+        let mut third = Editor { unsaved_dir: Some(dir.clone()), ..Editor::default() };
+        third.load_unsaved();
+        assert!(third.not_saved().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_engine_lets_go_of_a_listening_that_never_answers() {
+        let mut app = App::for_test();
+        (app.lyrics.open, app.lyrics.song) = (true, Some("Song".into()));
+        (app.lyrics.timing, app.lyrics.loading) = (Some(("Song".into(), 0.4)), true);
+        app.lyrics_engine_restarted();
+        assert!(app.lyrics.timing.is_none() && !app.lyrics.loading, "no more 'Listening…' or 'Reading…' for good");
     }
 
     #[test]
