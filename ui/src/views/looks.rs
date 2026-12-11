@@ -26,7 +26,8 @@ impl App {
         views::segmented(ui, &mut self.mode, &options, true);
         ui.add_space(4.0);
 
-        let song = self.picture_song().cloned();
+        // While the Colours sheet is open, its song (it can go to another one there).
+        let song = self.shown_song().cloned();
         if let Some(song) = &song {
             self.still_song = Some(song.title.clone());
         }
@@ -54,12 +55,17 @@ impl App {
         let ask = self.settings_settled();
         if let Some(song) = &song {
             let mut wanted: Vec<(String, Moment)> = Vec::new();
-            if let Some(id) = &chosen {
-                wanted.push((id.clone(), self.moment));
-            }
-            wanted.extend(shown.iter().map(|v| (v.id.clone(), Moment::Drop)));
-            if let Some(id) = &chosen {
-                wanted.extend([Moment::Calm, Moment::Groove, Moment::Drop].into_iter().map(|m| (id.clone(), m)));
+            if self.colors.open {
+                // Only the picture the Colours sheet shows: each change of colour is a new set of pictures.
+                wanted.push((self.colors_look(&info, song), self.moment));
+            } else {
+                if let Some(id) = &chosen {
+                    wanted.push((id.clone(), self.moment));
+                }
+                wanted.extend(shown.iter().map(|v| (v.id.clone(), Moment::Drop)));
+                if let Some(id) = &chosen {
+                    wanted.extend([Moment::Calm, Moment::Groove, Moment::Drop].into_iter().map(|m| (id.clone(), m)));
+                }
             }
             self.want_stills(ui.ctx(), song, &wanted, ask);
         }
@@ -81,6 +87,7 @@ impl App {
                 if views::button(ui, "Change in Settings…").on_hover_text("Use your own logo, such as your channel's").clicked() {
                     self.close_drops(); // its clip stops, and its list is saved now
                     self.close_lyrics();
+                    self.close_colors();
                     self.settings_open = true;
                 }
             });
@@ -251,6 +258,18 @@ impl App {
             if views::button(ui, "Edit…").on_hover_text("This song's lyrics: from its file, pasted, or an LRC file").clicked() {
                 self.open_lyrics();
             }
+            ui.add_space(14.0);
+            // No switch: a song always has colours, its own or each look's.
+            let own = song.colors.is_some();
+            let label = egui::RichText::new("Colours…").color(if own { theme::CYAN } else { theme::TEXT });
+            let tip = if own {
+                "This song has its own colours, in every look it is made with: change them"
+            } else {
+                "This song's colours: from its cover, the channel's or a palette, turned, more or less vivid, or picked by hand"
+            };
+            if ui.add(egui::Button::new(label)).on_hover_text(tip).clicked() {
+                self.open_colors();
+            }
         });
     }
 
@@ -302,13 +321,15 @@ impl App {
         let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
         let setting = |path: &str| self.settings.pointer(path).map_or(String::new(), |v| v.to_string());
         let look = format!(
-            "{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}",
             setting("/look/emblem_colors"),
             setting("/look/badge"), // the Default looks' badge
             setting("/look/circle"),
             setting("/timing/drops"),
             setting("/react"), // camera, kick brightness and drop flash change the picture too
             song.drops.as_ref().map_or(String::new(), |d| d.to_string()),
+            // The song's own colours: the Colours sheet's while they are set there.
+            crate::colors::Own::key(self.colors_for(song).as_ref()),
             // The Default looks show the song's timed lyrics: their timing, the style, and the switches.
             if song.lyrics_stamp > 0.0 && song.lyrics_on {
                 format!(
@@ -356,7 +377,7 @@ impl App {
             if out.is_file() {
                 self.ready.insert(out);
             } else if ask {
-                items.push(StillItem { look: visual, at: moment.word().to_string(), out });
+                items.push(StillItem { look: visual, at: moment.word().to_string(), out, colors: self.colors_for(song) });
             } else {
                 self.absent.insert(out); // looked for once; asked for when asking is possible again
             }

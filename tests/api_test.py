@@ -114,6 +114,39 @@ if True:
     assert code == 2 and "outside" in out[0]["message"], out
     code, out, _ = call("drops", {"song": title, "drops": None})
     assert code == 0 and out[0]["source"] != "app", out
+    # A song's own colours (the app's Colours sheet): what to start from, saved, kept by a settings save, listed, used by
+    # a still (and an unsaved one given with the picture), refused when wrong, let go.
+    code, out, err = call("colors", {"song": title})
+    c = out[0]
+    print("colors:", code, c.get("cover"), len(c.get("palettes", {})), c.get("colors"))
+    assert code == 0 and len(c["cover"]) == 5 and c["emblem"][2].startswith("#") and len(c["palettes"]) == 16 and c["colors"] is None, (out, err[-800:])
+    own = {"from": "ember", "hue": 30, "vivid": 1.2, "stops": [None, None, "#FF0000", None, None]}
+    code, out, err = call("colors", {"song": title, "set": own})
+    assert code == 0 and out[0]["colors"] == {"from": "ember", "hue": 30.0, "vivid": 1.2, "stops": [None, None, "#ff0000", None, None]}, (out, err[-800:])
+    call("settings", {"react": {"camera": 0.9}})
+    assert json.loads(USER.read_text(encoding="utf-8"))["colors"][title]["from"] == "ember", "settings dropped the songs' own colours"
+    code, out, _ = call("info")
+    assert next(s for s in out[0]["songs"] if s["title"] == title)["colors"]["hue"] == 30.0, out[0]["songs"]
+    with tempfile.TemporaryDirectory() as d:
+        pics = [{"look": "default_v3", "at": "drop", "out": str(Path(d) / "own.png")},
+                {"look": "default_v3", "at": "drop", "out": str(Path(d) / "none.png"), "colors": None},
+                {"look": "aurora", "at": "drop", "out": str(Path(d) / "world.png"), "colors": {"hue": -90}}]
+        code, out, err = call("still", {"song": str(ROOT / "songs" / "Api Song.wav"), "width": 320, "height": 180, "items": pics})
+        print("stills in own colours:", code, [(o["look"], bool(o["path"])) for o in out])
+        assert code == 0 and all(o["path"] for o in out), (out, err[-800:])
+        from PIL import Image
+        a, b = (np.asarray(Image.open(Path(d) / n).convert("RGB"), np.float32) for n in ("own.png", "none.png"))
+        assert np.abs(a - b).mean() > 2.0, "the song's own colours did not change its picture"
+    for bad in ({"hue": 400}, {"from": "no such palette"}, {"stops": ["#ff0000"]}, {"vivid": "high"}, {"glow": 1}):
+        code, out, _ = call("colors", {"song": title, "set": bad})
+        assert code == 2 and out[0]["event"] == "error", (bad, out)
+    code, out, _ = call("colors", {"song": title, "set": {"hue": 0, "vivid": 1}})      # changes nothing: none kept
+    assert code == 0 and out[0]["colors"] is None and "colors" not in json.loads(USER.read_text(encoding="utf-8")), out
+    # The arithmetic the app's swatches repeat (ui/src/colors.rs tests the same example).
+    from stviz import cover as C
+    tuned = C.tune(["#05061a", "#1b2f8f", "#19c8ff", "#8a4dff", "#ff4de1"], {"hue": 40, "vivid": 1.5, "stops": [None, None, None, "#123456", None]})
+    print("tuned:", tuned)
+    assert tuned == ["#0f0016", "#540b80", "#96b4fe", "#123456", "#ff6c7e"], tuned
     # Lyrics: given in the app, switched off and on for the song, an LRC used as it is, forgotten. (Timing them by
     # listening needs the speech model, a download: not tested here. python -m stviz.timing checks the matching.)
     code, out, err = call("lyrics", {"song": title, "text": "[Chorus]\nFirst line here\n\nSecond line"})

@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cache;
+mod colors;
 mod engine;
 mod model;
 mod player;
@@ -171,6 +172,7 @@ pub struct App {
     pub installing: bool,
     pub drops: views::drops::Editor,
     pub lyrics: views::lyrics::Sheet,
+    pub colors: views::colors::Sheet,
     /// A song's drop list as it was when its drops were switched off in the Look column: switched on, it comes back.
     pub drops_kept: HashMap<String, Value>,
     /// A song's Drops or Lyrics switch just flipped in the Look column ((title, "drops" or "lyrics") -> on, when): shown
@@ -297,6 +299,7 @@ impl App {
             installing: false,
             drops: views::drops::Editor::default(),
             lyrics: views::lyrics::Sheet::default(),
+            colors: views::colors::Sheet::default(),
             drops_kept: HashMap::new(),
             song_switch: HashMap::new(),
             was_typing: false,
@@ -382,6 +385,7 @@ impl App {
     pub fn flush_saves(&mut self) {
         self.save_settings_now();
         self.save_drops_now();
+        self.save_colors_now();
         self.save_lyric_timing_now();
         if let Some(engine) = &self.engine {
             engine.wait_for_writes(Duration::from_secs(8));
@@ -431,6 +435,10 @@ impl App {
                     if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "drops") {
                         self.info = Some(info.clone());
                         self.open_drops(); // a development aid for screenshots
+                    }
+                    if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "colors") {
+                        self.info = Some(info.clone());
+                        self.open_colors(); // a development aid for screenshots
                     }
                     if std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "lyrics" || s == "timing") {
                         self.lyrics.editor_on_start = std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "timing");
@@ -583,6 +591,8 @@ impl App {
             }
             Msg::Timeline { song, result } => self.timeline_arrived(song, result),
             Msg::Drops { song, result } => self.drops_saved(song, result),
+            Msg::Colors { song, result } => self.colors_arrived(song, result),
+            Msg::ColorsSaved { song, result } => self.colors_saved(song, result),
             Msg::Audio { out, result } => {
                 if !self.lyric_audio_arrived(&out, &result, ctx) {
                     self.audio_arrived(out, result)
@@ -635,7 +645,7 @@ impl App {
         let left_box = self.was_typing && !typing;
         // Esc belongs to an open list or the close dialog first: they close themselves.
         let esc_taken = self.close_asked || egui::Popup::is_any_open(ctx);
-        let sheet = self.settings_open || self.drops.open || self.lyrics.open;
+        let sheet = self.settings_open || self.drops.open || self.lyrics.open || self.colors.open;
         // Only read keys inside input_mut: egui's context lock is not re-entrant, so memory_mut in
         // there would hang the window for good.
         let (find, esc, all) = ctx.input_mut(|i| {
@@ -663,6 +673,8 @@ impl App {
                 self.close_lyrics();
             } else if self.drops.open {
                 self.close_drops();
+            } else if self.colors.open {
+                self.close_colors();
             } else if self.settings_open {
                 self.settings_open = false;
             }
@@ -703,7 +715,7 @@ impl App {
         let at = std::env::var("WAVEFORM_SCREENSHOT_AT").ok().and_then(|s| s.parse::<u64>().ok());
         let settled = match at {
             Some(seconds) => since.elapsed() > Duration::from_secs(seconds),
-            None => self.info.is_some() && self.pending.is_empty() && !self.drops.loading && since.elapsed() > Duration::from_secs(4),
+            None => self.info.is_some() && self.pending.is_empty() && !self.drops.loading && !self.colors.loading && since.elapsed() > Duration::from_secs(4),
         };
         if settled || since.elapsed() > Duration::from_secs(90) {
             self.screenshot = None;
@@ -834,6 +846,7 @@ impl App {
                         if self.settings_open {
                             self.close_drops();
                             self.close_lyrics();
+                            self.close_colors();
                         }
                     }
                     // A song's drops and lyrics: the Look column, beside the song they belong to.
@@ -908,6 +921,7 @@ impl eframe::App for App {
         }
         self.save_settings_when_settled(ctx);
         self.save_drops_when_settled(ctx);
+        self.save_colors_when_settled(ctx);
         self.save_lyric_timing_when_settled(ctx);
         if self.lyrics.open && self.lyrics.editor.open {
             self.lyric_tick(ctx); // also while the window is minimized: a replay, a pause after a line
@@ -944,7 +958,7 @@ impl eframe::App for App {
                 self.problems(ui, frame);
                 return;
             }
-            let covered = self.settings_open || self.drops.open || self.lyrics.open; // the sheet's columns take no focus under it
+            let covered = self.settings_open || self.drops.open || self.lyrics.open || self.colors.open; // the sheet's columns take no focus under it
             egui::Panel::left("songs")
                 .exact_size(320.0)
                 .resizable(false)
@@ -969,6 +983,7 @@ impl eframe::App for App {
             self.settings_sheet(ui, sheet_rect, frame);
             self.drops_sheet(ui, sheet_rect);
             self.lyrics_sheet(ui, sheet_rect, frame);
+            self.colors_sheet(ui, sheet_rect);
         });
         self.was_typing = ctx.text_edit_focused();
     }

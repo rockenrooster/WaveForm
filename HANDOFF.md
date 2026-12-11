@@ -38,6 +38,21 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   of the cover instead). Five world scenes show the cover only in their disc (clouds, eclipse, mandala, ocean, saturn):
   asked the owner before changing them (eclipse and clouds are favourites).
 
+## A song's own colours, the queue, Cubes (2026-12-11)
+
+- 0.1.0.36: a song can wait in the queue more than once (the owner: "I should be able to queue multiple styles of the
+  same song ... we need to have both options"): Update in queue / Add another. A second entry goes with redo "new".
+- 0.1.0.37: the eight mockup looks went back to testing (role `test`).
+- 0.1.0.38: Colours per song (the owner chose "Both": source and sliders, and each colour by hand; and "You build it
+  directly", not the art director). user.json `colors`, `stviz.api colors`, `cover.tuning/tune/look_colors`, used by
+  renders (sidecar `own_colors`) and stills; `docs/UI_PLAN.md` section 5 has the sheet. Hue and vividness keep each
+  colour's Oklab lightness, so the flash and fog the looks were tested with hold; colours picked by hand may not (the
+  sheet says so in amber, and every render measures its flashes).
+- 0.1.0.38: Cubes, "specifically the normal kick beat jolts, soft and main drops are totally fine": the camera's step
+  forward on each kick (`u_kick_acc` in its z) is gone, and a scene's `post.punch` (new, default 1) scales the house
+  zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
+  median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
+
 ## Lyric timing by hand (2026-12-10)
 
 - The owner turned down the first editor ("I do not like their plan") and had the art director (Fable) design it:

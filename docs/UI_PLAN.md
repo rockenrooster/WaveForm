@@ -48,6 +48,7 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 | `covers` | `{"out_dir", "size"}` | `{"title", "path"}` per song, then `{"event":"end","count"}` |
 | `settings` | settings object | `{"saved", "settings"}`: user.json keeps what differs from config.toml (so a later default still arrives) and what was chosen before until it is changed back to the default, and the drops placed in the app; a quality or default look that no longer exists is let go; a videos folder in the songs folder is refused |
 | `timeline` | `{"song", "points"}` | `{"title", "seconds", "level": [0..1], "hits": [[s, strength]], "found": [{"t", "main"}], "pinned", "source"}` |
+| `colors` | `{"song"}`, or `{"song", "set": {...} \| null}` | what the song's colours start from (`cover`, `emblem`, `palettes`: five `#rrggbb` each), its own (`colors`, user.json `colors`) and the tested `lightness` per stop; with `set`, saves its own (`from`, `hue` -180..180, `vivid` 0..2, `stops`: five colours or null; `stviz.cover.tuning`) -> `{"saved", "colors"}`. A `still` item's `colors` draws it with colours not saved yet |
 | `drops` | `{"song", "drops": [73.4, "113.0 soft"] \| null}` | `{"saved", "pinned", "source"}`: the song's list goes to user.json `drops` and wins over config.toml's; `[]` means no drops; null removes it |
 | `audio` | `{"song", "start", "seconds", "out"}` | `{"path", "start", "seconds"}`: that stretch as a WAV (at most 900 s: the timing editor takes the whole song), to listen round a drop |
 | `lyrics` | `{"song"}` and a change: `text`, `on`, `style`, `skip_parens`, `time`, `timing: {"lines"}` (a timing by hand), `forget_timing` | the song's lyrics as they stand: `lines`, `timed` (auto, hand, own or null), `timed_lines` (every line with `t0` or null, `words`, `end`, `check`), `written_lines`, `marked`, `before`, ... (the docstring of `stviz/api.py lyrics`) |
@@ -248,6 +249,17 @@ screen, the sung one lit word by word, the song bar under them, buttons that nam
 line at the playhead, ←/→ trim it, R clears a doubt, N goes to the next, Tap through times a whole song. The whole
 song is played from memory through waveOut (`ui/src/player.rs`). Saves go through the writer's line as
 `lyrics {"timing"}` a second after the last change.
+
+Colours (2026-12-11, the owner: "to be able to tune the color pallete in the visuals, maybe add that to the bar next
+to drops and lyrics buttons", then "Both" for swap-and-sliders and each colour by hand, built without a designer):
+**Colours…** in the Look column's song row opens a sheet over both columns (`views/colors.rs`): the chosen look on
+the song at a moment on the left, on the right where the colours start from (the cover, WaveForm's, the 16
+palettes, each as five chips; the look's own is the one outlined while the song has none), Hue and Vividness, and
+the five colours in a row (each a colour picker; one picked shows "× ", which lets it follow again). Saved 350 ms
+after a change has settled; the still lane draws the picture with those colours (`StillItem.colors`), and the Look
+column asks only for that picture while the sheet is open. `ui/src/colors.rs` repeats the engine's arithmetic for
+the chips; `tests/api_test.py` and its tests share one example. A colour picked brighter than the looks were made
+for (Oklab lightness 0.12 over the stop's, or a background over 0.30) is said in amber.
 
 ## 6. Order of work, and how to know each step is done
 

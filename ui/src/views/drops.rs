@@ -136,6 +136,7 @@ impl App {
     /// Opens the timeline for the song shown in the Look column (or the first one).
     pub fn open_drops(&mut self) {
         self.settings_open = false;
+        self.close_colors();
         self.drops.open = true;
         let song = self.picture_song().map(|s| s.title.clone()).or_else(|| self.info.as_ref().and_then(|i| i.songs.first()).map(|s| s.title.clone()));
         if let Some(song) = song {

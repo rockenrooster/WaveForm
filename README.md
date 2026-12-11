@@ -40,6 +40,11 @@
 the middle (WaveForm's, or your own logo), the spectrum round it, the cover behind. **Pick** puts one look of your
 choice on every song you add. Each look shows on your own song before you render it.
 
+**Colours…**, beside Drops and Lyrics in the Look column, gives a song its own colours, in every look it is made with.
+Start from the cover's colours, WaveForm's own or one of 16 palettes; turn them round the colour wheel or make them
+more or less vivid (how light each one is stays as the looks were made for); or pick any of the five by hand. The
+picture beside them follows as you change them. **Reset…** gives the song back to each look's own colours.
+
 ## Get started
 
 1. **Install.** Download `WaveForm-Setup.exe` from the

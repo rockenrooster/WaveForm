@@ -3,14 +3,16 @@
  "affinity": ["city"],
  "cover": "world", "disc": [0.0, 0.58, 0.26], "rings": ["none"],
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0},
- "post": {"bloom": 1.0, "threshold": 0.8}}
+ "post": {"bloom": 1.0, "threshold": 0.8, "punch": 0.0}}
 */
 // cubes -- equalizer city at night, and the sky over it is the album cover: no disc, no ring. The
 // picture hangs in the sky as faint light, out of focus, and runs out sideways into its own
 // colours. An endless grid of columns whose heights are the spectrum history: the rows at the
 // bottom of the frame are "now", rows further away are older, so the music rolls away from you
 // toward the horizon. The bass stands in the middle. The camera flies level, high over the roofs;
-// on the drop it comes down and skims them. It never tilts: the horizon and the sky stay put.
+// on the drop it comes down and skims them. It never tilts: the horizon and the sky stay put. It does not jolt forward
+// on the beat (the owner, 2026-12-11: "specifically the normal kick beat jolts, soft and main drops are totally
+// fine"): no step on each kick, and no house zoom on a kick (post punch 0). A drop still lands with its zoom.
 // u_seed: how the camera drifts sideways, how many columns one spectrum spans, how fat they are.
 
 const float HZ = 0.12;       // the horizon's height on screen
@@ -72,7 +74,7 @@ vec4 scene(vec2 p, vec2 uv){
     gNX = 28.0 + floor(20.0 * hash11(sd + 2.0));
     gHW = mix(0.36, 0.43, hash11(sd + 3.0));
     gA = (2.4 + 0.8 * u_energy + 2.0 * u_drop) * (1.0 - 0.55 * u_build);   // the build flattens the city, the drop raises it
-    gZ0 = 4.0 * u_flow + 0.5 * u_kick_acc;
+    gZ0 = 4.0 * u_flow;                                            // a steady flight: no step forward on a kick
 
     // level flight toward the sun, high over the roofs -> the drop: down to skim them, wide lens.
     // The lens is shifted, not tilted: verticals stay vertical and the horizon stays at HZ.

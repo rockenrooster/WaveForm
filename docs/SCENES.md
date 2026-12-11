@@ -31,7 +31,7 @@ and helper (`pal`, `palc`, `spec`, `specAt`, `wave`, `fbm`, `fbm3`, `tnoise`, `c
 | `affinity` | Lower-case words, the obvious ones only. With `title_pairing` on (off by default), a song whose title has one at a word start gets this scene. |
 | `mood` | `[energy, brightness]`, 0..1: where the picker places the scene (`docs/ART_DIRECTION.md` section 6). |
 | `disc`, `rings`, `ring_fx` | The album cover's disc and the ring around it: section 1b. |
-| `post` | Overrides for `gl.POST`: `bloom`, `threshold`, `exposure`, `vignette`, `ca`, `grain`, `sat`, `contrast`. |
+| `post` | Overrides for `gl.POST`: `bloom`, `threshold`, `exposure`, `vignette`, `ca`, `grain`, `sat`, `contrast`, `punch` (the house zoom-in on each kick, times this; `0` in a world whose camera flies, such as `cubes`, where it reads as the camera jolting forward on the beat; a drop's zoom stays). |
 
 What a scene does **not** do: tone mapping, gamma, bloom, vignette, grain, chromatic aberration,
 fades, the drop flash, the kick zoom-punch, the title. The engine adds those to every scene

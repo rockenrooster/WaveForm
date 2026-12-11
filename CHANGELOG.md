@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.38
+
+- Colours: **Colours…** beside Drops and Lyrics gives a song its own colours, in every look it is made with. Start from the cover's colours, WaveForm's own or one of 16 palettes, turn them round the colour wheel, make them more or less vivid, or pick any of the five by hand. The picture follows as you change them, and the Default looks' badge takes them too.
+- Cubes: the camera no longer jolts forward on every kick (it stepped ahead on each one, and the picture zoomed in as well). It flies on steadily; a drop still lands as before.
+
 ## 0.1.0.37
 
 - The eight new circle looks (Opal, Galaxy Bloom, Screenprint, Ferrofluid, Crystal, Wave Flower, Holo Sphere, Neon Vinyl) are out of the app again: they go back to testing. A song made with one keeps its video; made again with "same look", it gets another look.

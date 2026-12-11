@@ -1,6 +1,7 @@
 //! The window's parts, one file each, and the few drawn widgets egui does not have in this style:
 //! the segmented control, the primary button, the switch, tiles and the progress bar.
 
+pub mod colors;
 pub mod drops;
 pub mod looks;
 pub mod lyric_timing;

@@ -18,8 +18,9 @@ from .analyze import HIST, N_BANDS, SCALARS, WAVE_N, Features
 ROOT = Path(__file__).resolve().parent.parent
 SH = ROOT / "shaders"
 
-# Per-scene post settings (scenes.json "post" overrides any of these).
-POST = dict(bloom=0.9, threshold=0.7, exposure=1.0, vignette=0.35, ca=1.0, grain=1.0, sat=1.0, contrast=1.0)
+# Per-scene post settings (a scene's meta "post" overrides any of these). punch: the house zoom-in on each kick, times
+# this (0: none, for a world whose camera flies: there it reads as the camera jolting forward). A drop's zoom stays.
+POST = dict(bloom=0.9, threshold=0.7, exposure=1.0, vignette=0.35, ca=1.0, grain=1.0, sat=1.0, contrast=1.0, punch=1.0)
 
 # House style: reactions every scene gets for free, so even a quiet scene lands the big moments.
 # Everything a kick does is scaled by how big the moment is (hit_gain: "big"): the owner found the
@@ -320,10 +321,14 @@ def hex_to_linear(colors: list[str]) -> np.ndarray:
     return (np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in colors], np.float32) / 255.0) ** 2.2
 
 
+def palette_hex() -> dict:
+    """palettes.json as it is: {name: ["#rrggbb" x 5]}, background to hot accent."""
+    return json.loads((ROOT / "palettes.json").read_text(encoding="utf-8"))
+
+
 def palettes() -> dict:
     """palettes.json as {name: [5, 3] float32 linear rgb}."""
-    raw = json.loads((ROOT / "palettes.json").read_text(encoding="utf-8"))
-    return {k: hex_to_linear(v) for k, v in raw.items()}
+    return {k: hex_to_linear(v) for k, v in palette_hex().items()}
 
 
 def _halton(i: int, b: int) -> float:
@@ -602,7 +607,7 @@ class Engine:
              u_sat=P["sat"] * (1 - H["build_desat"] * build),
              u_contrast=P["contrast"],
              u_flash=H["flash"] * fl * imp ** 6,     # ~5 frames: a flash, not a fog
-             u_punch=cam * (H["punch"] * u.get("zoom", kick) * big + H["punch_impact"] * imp * self.song))
+             u_punch=cam * (P["punch"] * H["punch"] * u.get("zoom", kick) * big + H["punch_impact"] * imp * self.song))
         if self.lyrics is not None:
             self.lyrics.bind(self.p_comp, u["time"], u, self._disc["u_disc"])
         else:

@@ -167,16 +167,25 @@ def palette(img: Image.Image) -> list[str]:
 
 def _stops(stop_hues, vivid: float = 1.0) -> list[str]:
     """Five hues (background .. hot accent) -> the five colours, at the house lightness and chroma (_LC)."""
-    out = []
-    for (light, c), hue in zip(_LC, stop_hues):
-        c *= vivid
-        for _ in range(40):                                         # less chroma until the colour fits on screen
-            lin = linear([light, c * np.cos(hue), c * np.sin(hue)])
-            if lin.min() >= 0 and lin.max() <= 1:
-                break
-            c *= 0.93
-        out.append("#" + "".join(f"{round(255 * v ** (1 / 2.2)):02x}" for v in np.clip(lin, 0, 1)))
-    return out
+    return [_fit_hex(light, c * vivid, hue) for (light, c), hue in zip(_LC, stop_hues)]
+
+
+def _fit_hex(light: float, c: float, hue: float, step: float = 0.93, tries: int = 40, eps: float = 0.0) -> str:
+    """One colour from its Oklab lightness, chroma and hue (radians) as "#rrggbb", with less chroma (times step) until
+    it fits on screen (within eps). tune() takes finer steps and a hair of room: a colour at the screen's edge read
+    back from "#rrggbb" is a rounding error past it, and 7 % less chroma for that was a visible change. ui/src/colors.rs
+    does the same as tune(), step for step."""
+    for _ in range(tries):
+        lin = linear([light, c * np.cos(hue), c * np.sin(hue)])
+        if lin.min() >= -eps and lin.max() <= 1 + eps:
+            break
+        c *= step
+    return "#" + "".join(f"{round(255 * v ** (1 / 2.2)):02x}" for v in np.clip(lin, 0, 1))
+
+
+def _hex_lab(hx: str) -> np.ndarray:
+    """"#rrggbb" -> Oklab, read as the engine reads a palette (gl.hex_to_linear)."""
+    return oklab((np.array([int(hx[i:i + 2], 16) for i in (1, 3, 5)], np.float64) / 255) ** 2.2)
 
 
 # ------------------------------------------------------------------- the channel's own look
@@ -236,7 +245,7 @@ def _in_gamut(L, C, H):
     return np.clip(lin, 0.0, 1.0)
 
 
-def recolor(img: Image.Image, like: Image.Image) -> Image.Image:
+def recolor(img: Image.Image, like: Image.Image, hv: tuple | None = None) -> Image.Image:
     """The emblem in a cover's colours, so the two agree in one frame whatever the cover is. Every
     pixel keeps its lightness and its place in the emblem's own gradient (cyan on the left to violet
     on the right); the gradient is laid from the cover's second hue (where the cyan was) to its
@@ -244,8 +253,8 @@ def recolor(img: Image.Image, like: Image.Image) -> Image.Image:
     one colour, 20 degrees either side of it. So the emblem's right half is the palette's primary
     and its left half the second colour, with any palette, and the bars round it are the same
     (shaders/scenes/emblem.glsl). A grey cover greys it. White stays white: a hue only shows where
-    there is chroma."""
-    hp, hs, _, vivid = hues(like)
+    there is chroma. hv: hues() given (palette_hues(): a song's own colours), in place of the cover's."""
+    hp, hs, _, vivid = hv if hv is not None else hues(like)
     d = float(_turn(hs - hp))
     lab = oklab((np.asarray(img.convert("RGB"), np.float64) / 255) ** 2.2)
     L, C, H = lab[..., 0], np.hypot(lab[..., 1], lab[..., 2]), np.arctan2(lab[..., 2], lab[..., 1])
@@ -287,14 +296,113 @@ def colors(art: Image.Image, palette_name: str) -> list[str] | None:
     return palette(art) if palette_name == "cover" else emblem_palette() if palette_name == "emblem" else None
 
 
-def dress(art: Image.Image, meta: dict, palette_name: str, px: int, pal_colors: list[str] | None = None, badge: str | None = None):
+def dress(art: Image.Image, meta: dict, palette_name: str, px: int, pal_colors: list[str] | None = None, badge: str | None = None,
+          tuned: bool = False):
     """What a world gets of a song's cover: (the picture behind u_art, the disc's sprite `px` across).
     Every world but one: the cover's square, enlarged, and the cover in the disc. The channel look
     (meta "disc_art": "emblem"): the cover as backdrop() and the emblem in the disc, in the cover's
     colours when the look's palette is "cover" (recolor), in its own otherwise.
-    pal_colors: the look's five colours as hex (colors(), or the named palette's). badge: emblem()'s own."""
+    pal_colors: the look's five colours as hex (colors(), or the named palette's). badge: emblem()'s own.
+    tuned: pal_colors are the song's own colours (look_colors()): the emblem takes them, whatever their source."""
     if meta.get("disc_art") != "emblem":
         return enlarge(square(art)), sprite(art, px)
     own = palette_name != "cover"
     back = backdrop(art, pal_colors or (emblem_palette() if own else palette(art)), 0.75 if own else 0.25)
+    if tuned and pal_colors:
+        return back, sprite(recolor(emblem(badge), art, palette_hues(pal_colors)), px, rim=0.0)
     return back, sprite(emblem(badge) if own else recolor(emblem(badge), art), px, rim=0.0)
+
+
+# ------------------------------------------------------------------- a song's own colours
+# user.json "colors": {title: {...}}, set in the app's Colours sheet (stviz.api colors). Every key may be left out:
+#   "from":  "cover", "emblem" or a palettes.json name: the colours to start from, in place of the look's own
+#   "hue":   degrees, -180..180: every colour turned that far round the Oklab hue circle, its lightness kept
+#   "vivid": 0..2: every colour's chroma times this (0: grey, 1: as it is), its lightness kept
+#   "stops": five "#rrggbb" or null, background to hot accent: a colour picked by hand, used as it is
+# Turning and vividness keep each colour's lightness, so the flash and fog the looks were tested with hold; a colour
+# picked by hand may be brighter (the render measures every video's flashes all the same). ui/src/colors.rs shows the
+# same arithmetic in the app's swatches; tests/api_test.py and colors.rs's tests check the same examples.
+
+def tuning(given) -> dict | None:
+    """A song's own colours, checked and reduced to what changes something; None when nothing does. ValueError says
+    what is wrong."""
+    if given is None:
+        return None
+    if not isinstance(given, dict):
+        raise ValueError("a song's colours must be a table")
+    unknown = sorted(set(given) - {"from", "hue", "vivid", "stops"})
+    if unknown:
+        raise ValueError(f"a song's colours have no {unknown[0]!r}: from, hue, vivid or stops")
+    from .gl import palette_hex
+    out: dict = {}
+    src = given.get("from")
+    if src is not None:
+        names = palette_hex()
+        if not isinstance(src, str) or (src not in ("cover", "emblem") and src not in names):
+            raise ValueError(f'colours from "{src}": cover, emblem or one of {", ".join(names)}')
+        out["from"] = src
+    for key, lo, hi, same in (("hue", -180.0, 180.0, 0.0), ("vivid", 0.0, 2.0, 1.0)):
+        v = given.get(key, same)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise ValueError(f'"{key}" must be a number from {lo:g} to {hi:g}')
+        if round(float(v), 3) != same:
+            out[key] = round(float(v), 3)
+    stops = given.get("stops")
+    if stops is not None:
+        ok = isinstance(stops, list) and len(stops) == 5 and all(
+            s is None or (isinstance(s, str) and len(s) == 7 and s[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in s[1:]))
+            for s in stops)
+        if not ok:
+            raise ValueError('"stops" must be five colours, "#rrggbb" or null each')
+        if any(stops):
+            out["stops"] = [s.lower() if s else None for s in stops]
+    return out or None
+
+
+def song_tuning(cfg: dict, title: str) -> dict | None:
+    """The song's own colours from the settings (user.json "colors"); a broken entry is said and left out, it does not
+    stop a render."""
+    try:
+        return tuning((cfg.get("colors") or {}).get(title))
+    except ValueError as e:
+        import sys
+        print(f"warning: {title}: its own colours are not used ({e})", file=sys.stderr)
+        return None
+
+
+def tune(base: list[str], t: dict | None) -> list[str]:
+    """Five colours as hex after a song's own colours (t, from tuning(); its "from" is look_colors()'s)."""
+    if not t:
+        return [h.lower() for h in base]
+    turn, vivid = float(np.radians(t.get("hue", 0.0))), float(t.get("vivid", 1.0))
+    picked = list(t.get("stops") or []) + [None] * 5
+    out = []
+    for hx, mine in zip(base, picked):
+        if mine:
+            out.append(mine.lower())
+        elif turn == 0.0 and vivid == 1.0:
+            out.append(hx.lower())
+        else:
+            lab = _hex_lab(hx)
+            out.append(_fit_hex(float(lab[0]), float(np.hypot(lab[1], lab[2])) * vivid, float(np.arctan2(lab[2], lab[1])) + turn,
+                                step=0.98, tries=120, eps=1e-4))
+    return out
+
+
+def look_colors(art: Image.Image, palette_name: str, t: dict | None = None) -> tuple[str, list[str]]:
+    """(the palette in force, the look's five colours as hex): the look's own (palette_name: "cover", "emblem" or a
+    palettes.json name), or with the song's own colours (t, tuning()) their source in its place, then turned, made more
+    or less vivid, and the colours picked by hand."""
+    from .gl import palette_hex
+    name = (t or {}).get("from") or palette_name
+    return name, tune(colors(art, name) or palette_hex()[name], t)
+
+
+def palette_hues(cols: list[str]) -> tuple[float, float, float, float]:
+    """hues()'s answer read off five colours (the main and second stops, the background, how vivid the main is): the
+    emblem in a song's own colours (recolor's hv). Two hues within 3 degrees are one, as a one-colour cover's are."""
+    lab = [_hex_lab(h) for h in cols]
+    hp, hs, hb = (float(np.arctan2(lab[k][2], lab[k][1])) for k in (2, 3, 0))
+    if abs(float(_turn(hs - hp))) < np.radians(3.0):
+        hs = hp
+    return hp, hs, hb, float(np.clip(np.hypot(lab[2][1], lab[2][2]) / _LC[2][1], 0.05, 2.0))

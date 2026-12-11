@@ -59,6 +59,16 @@ pub enum Msg {
         song: String,
         result: Result<Value, String>,
     },
+    /// What a song's colours start from, and its own (`colors`).
+    Colors {
+        song: String,
+        result: Result<Box<crate::model::Palettes>, String>,
+    },
+    /// A song's own colours saved.
+    ColorsSaved {
+        song: String,
+        result: Result<Value, String>,
+    },
     /// The covers command has ended (every song answered, or it stopped part way).
     CoversDone,
     /// `out` is the clip that was asked for, so a late answer for another one is told apart.
@@ -259,6 +269,8 @@ pub struct StillItem {
     pub look: String,
     pub at: String,
     pub out: PathBuf,
+    /// The song's own colours to draw it with (null: none), whether saved yet or not.
+    pub colors: Option<Value>,
 }
 
 #[derive(Default)]
@@ -331,6 +343,7 @@ impl Engine {
         // in turn too, so that the saves arrive in order and flush_saves waits for them. Timing by listening takes
         // minutes, so that runs on its own.
         let writes_user = matches!(api_command, "settings" | "drops")
+            || (api_command == "colors" && request.as_ref().is_some_and(|r| r.get("set").is_some()))
             || (api_command == "lyrics"
                 && request.as_ref().is_some_and(|r| {
                     ["on", "style", "skip_parens", "timing", "forget_timing"].iter().any(|k| r.get(*k).is_some())
@@ -344,7 +357,7 @@ impl Engine {
         };
         if writes_user {
             let _ = self.writer.send(Box::new(task));
-        } else if matches!(api_command, "timeline" | "lyrics") {
+        } else if matches!(api_command, "timeline" | "lyrics" | "colors") {
             // It reads user.json, so it waits for the saves asked for before it; but a first analysis takes 10 to
             // 20 s, so it runs beside the writer, not in it, and never holds up a save. So do the lyrics asked for
             // (a read right after a timing was saved by hand must see it) and given or timed by listening (minutes),
@@ -468,6 +481,21 @@ impl Engine {
     pub fn save_drops(&self, song: &str, drops: Option<Vec<Value>>) {
         let title = song.to_string();
         self.ask("drops", json!({"song": song, "drops": drops}), move |result| Msg::Drops { song: title, result });
+    }
+
+    /// What a song's colours start from (its cover's, the channel's, the palettes) and its own as saved.
+    pub fn colors(&self, song: &str) {
+        let title = song.to_string();
+        self.ask("colors", json!({"song": song}), move |result| Msg::Colors {
+            song: title,
+            result: result.and_then(|v| serde_json::from_value(v).map(Box::new).map_err(|e| format!("The engine's answer was not understood: {e}"))),
+        });
+    }
+
+    /// Saves a song's own colours (None: none, each look's own again).
+    pub fn save_colors(&self, song: &str, own: Option<Value>) {
+        let title = song.to_string();
+        self.ask("colors", json!({"song": song, "set": own}), move |result| Msg::ColorsSaved { song: title, result });
     }
 
     /// A song's lyrics as they stand, after `change` (`{"text"}`, `{"on"}`, `{"time": true}` or nothing: see
@@ -730,7 +758,7 @@ impl Engine {
                 }
                 let request = json!({
                     "song": song, "width": 640, "height": 360,
-                    "items": items.iter().map(|i| json!({"look": i.look, "at": i.at, "out": i.out})).collect::<Vec<_>>(),
+                    "items": items.iter().map(|i| json!({"look": i.look, "at": i.at, "out": i.out, "colors": i.colors})).collect::<Vec<_>>(),
                 });
                 let mut answered = Vec::new();
                 let mut on_line = |line: Value| {

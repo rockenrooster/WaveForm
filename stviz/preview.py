@@ -189,10 +189,14 @@ def _ring(eng: Engine, world, a):
     return _load(eng, "circle_" + (world.rings[0] if a.ring == "auto" else a.ring))
 
 
+def _pal_hex(song: Song, world, a) -> tuple[str, list[str]]:
+    """(the palette in force, its five colours as hex): --palette's, with the song's own colours when a.tuning holds
+    them (the app's stills: stviz.api still)."""
+    return cover.look_colors(song.art, _pal_name(world, a), getattr(a, "tuning", None))
+
+
 def _pal(song: Song, world, a) -> np.ndarray:
-    if a.palette in ("cover", "emblem"):
-        return hex_to_linear(cover.colors(song.art, a.palette))
-    return palettes()[world.meta.get("demo_palette", "static") if a.palette == "demo" else a.palette]
+    return hex_to_linear(_pal_hex(song, world, a)[1])
 
 
 def _pal_name(world, a) -> str:
@@ -217,7 +221,9 @@ def dress(eng: Engine, song: Song, a, *worlds) -> None:
     eng.react = _cfg().get("react", {})
     meta = worlds[0].meta if worlds and worlds[0] is not None else {}
     if meta.get("disc_art") == "emblem":                  # the channel look: the cover as backdrop, the emblem in the disc
-        back, spr = cover.dress(song.art, meta, "cover" if a.palette == "cover" else "emblem", cover_px(eng.h, *worlds))
+        own = getattr(a, "tuning", None)
+        name, cols = _pal_hex(song, worlds[0], a) if own else ("cover" if a.palette == "cover" else "emblem", None)
+        back, spr = cover.dress(song.art, meta, name, cover_px(eng.h, *worlds), cols, tuned=own is not None)
         eng.set_art(back)
         eng.set_cover(None if a.no_disc else spr)
         return

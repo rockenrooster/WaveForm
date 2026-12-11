@@ -10,6 +10,7 @@
     python -m stviz.api timeline < request.json     one song for the drop timeline: loudness, hard hits, drops found and pinned
     python -m stviz.api drops    < request.json     save one song's drops by ear (user.json [drops]), or remove them
     python -m stviz.api audio    < request.json     a stretch of a song as a WAV file, to listen to round a drop
+    python -m stviz.api colors   < request.json     one song's colours to start from, and its own (user.json [colors]); or save them
 
 Everything goes to stdout as UTF-8 JSON, one object per line, flushed at once. Nothing else is ever written
 there (the engine's own console text is swallowed), so a reader can parse every line. stderr carries Python
@@ -246,7 +247,7 @@ def info() -> int:
         kind = ("default" if vid == default else "channel" if "optin" in roles else "legacy" if "legacy" in roles
                 else "world" if "main" in roles else "pick")             # pick: new, not chosen by "Fits each song" yet
         visuals.append({"id": vid, "title": m.get("title", vid), "kind": kind, "family": m.get("family", ""),
-                        "rings": gl.disc_spec(m)[1], "energy": m.get("energy", 2)})
+                        "rings": gl.disc_spec(m)[1], "energy": m.get("energy", 2), "emblem": m.get("disc_art") == "emblem"})
     order = {"default": 0, "channel": 1, "world": 2, "pick": 3, "legacy": 4}
     visuals.sort(key=lambda v: (order[v["kind"]], v["id"]))
     rows = []
@@ -261,7 +262,8 @@ def info() -> int:
                      "lyrics": "timed" if stamp else "written" if tagged.get(s) or timing.text_path(gl.ROOT, s.stem).is_file() else None,
                      "lyrics_stamp": stamp,
                      "lyrics_on": s.stem not in (cfg.get("lyrics_off") or []),
-                     "lyrics_style": (cfg.get("lyrics_styles") or {}).get(s.stem)})
+                     "lyrics_style": (cfg.get("lyrics_styles") or {}).get(s.stem),
+                     "colors": (cfg.get("colors") or {}).get(s.stem)})
     estimate = {}
     for name, q in cfg["quality"].items():                     # the same size formula as the runner's plan
         scale = (q["width"] * q["height"] * q["fps"] / (2560 * 1440 * 60)) ** 0.6
@@ -319,7 +321,9 @@ def still(req: dict) -> int:
 
     Several pictures of one song in one go (the app's gallery): "items": [{"look", "at", "out"}, ...] instead of
     look/at/out. The song is analysed and the GPU set up once; one {"path", "look", "at"} line per picture as it is
-    written, in order. A picture that fails gives {"path": null, "look", "at", "message"} and the rest go on."""
+    written, in order. A picture that fails gives {"path": null, "look", "at", "message"} and the rest go on.
+    An item's "colors" are the song's own colours for that picture (null: none), in place of the saved ones (the app's
+    Colours sheet shows them before they are saved)."""
     from . import looks, preview
     cfg = config.load()
     items = req.get("items") or [{"look": req.get("look", "default"), "at": req.get("at", "drop"), "out": req["out"]}]
@@ -334,7 +338,8 @@ def still(req: dict) -> int:
     man, colors = gl.manifest(), cfg["look"].get("emblem_colors", "cover")
     if "ring" not in req and not cfg["look"].get("circle", True):
         a.ring = "none"
-    from . import lyrics as lyr, timing
+    from . import cover, lyrics as lyr, timing
+    saved = (cfg.get("colors") or {}).get(song.name)
     lrc = lyr.path_for(gl.ROOT, song.name)
     lines = lyr.parse_lrc(lyr.read_text_any(lrc), song.f.duration) if timing.wanted(cfg, song.name) and lrc.is_file() else []
     for it in items:
@@ -343,6 +348,7 @@ def still(req: dict) -> int:
             scene = looks.resolve(scene, cfg) or cfg["look"].get("default", "emblem")
             if "palette" not in req:
                 a.palette = colors if man.get(scene, {}).get("disc_art") == "emblem" else "cover"
+            a.tuning = cover.tuning(it["colors"] if "colors" in it else saved)
             with quiet():
                 world = preview._load(eng, scene)
                 eng.lyrics, eng.layout = None, (0.0, 1.0)
@@ -411,8 +417,8 @@ def settings(given: dict) -> int:
     merged = config.load(new, user=False)
     if merged["songs_dir"] and config.inside(gl.ROOT / merged["output_dir"], Path(merged["songs_dir"])):
         raise ValueError("The videos folder cannot be the songs folder or inside it: the songs folder is only read.")
-    for kept in ("drops", "lyrics_off", "lyrics_styles", "lyrics_no_parens"):   # what the app keeps per song (drops,
-        if old.get(kept):                                         # lyrics off, their styles, ( ) left out) is not a setting: it stays
+    for kept in ("drops", "lyrics_off", "lyrics_styles", "lyrics_no_parens", "colors"):   # what the app keeps per song
+        if old.get(kept):                                         # (drops, lyrics off, their styles, ( ) left out, colours): it stays
             new[kept] = old[kept]
     _write_user(new)
     say({"saved": str(path), "settings": _settings(config.load())})
@@ -540,6 +546,35 @@ def drops(req: dict) -> int:
     cfg = config.load()
     say({"saved": str(gl.ROOT / "user.json"), "pinned": cfg.get("drops", {}).get(song.stem),
          "source": "app" if song.stem in table else "config" if song.stem in cfg.get("drops", {}) else None})
+    return 0
+
+
+def colors(req: dict) -> int:
+    """{"song": title} -> {"title", "cover": five colours from its cover, "emblem": the channel's own, "palettes": {name:
+    five}, "colors": the song's own (user.json [colors]) or null, "lightness": the Oklab lightness the looks were tested
+    with, per stop}: what the app's Colours sheet starts from. Colours are "#rrggbb", background to hot accent.
+    {"song", "set": {...} | null} saves the song's own colours instead (cover.tuning says what they may hold; null or {}:
+    none, the look's own again) -> {"saved", "colors"}."""
+    from . import cover, gl
+    song = _song_path(req["song"])
+    if "set" in req:
+        own = cover.tuning(req["set"])
+        user = _user()
+        table = user.setdefault("colors", {})
+        if own:
+            table[song.stem] = own
+        else:
+            table.pop(song.stem, None)
+        if not table:
+            user.pop("colors", None)
+        _write_user(user)
+        say({"saved": str(gl.ROOT / "user.json"), "colors": own})
+        return 0
+    cfg = config.load()
+    with quiet():
+        art = cover.load(str(song))
+    say({"title": song.stem, "cover": cover.palette(art), "emblem": cover.emblem_palette(), "palettes": gl.palette_hex(),
+         "colors": (cfg.get("colors") or {}).get(song.stem), "lightness": [light for light, _ in cover._LC]})
     return 0
 
 
@@ -763,15 +798,15 @@ def main(argv=None) -> int:
     try:
         if cmd == "info":
             return info()
-        if cmd not in ("render", "still", "covers", "settings", "timeline", "drops", "audio", "lyrics", "speech"):
-            raise ValueError("say what to do: info, render, still, covers, settings, timeline, drops, audio, lyrics or speech "
-                             "(python -m stviz.api)")
+        if cmd not in ("render", "still", "covers", "settings", "timeline", "drops", "audio", "lyrics", "speech", "colors"):
+            raise ValueError("say what to do: info, render, still, covers, settings, timeline, drops, audio, lyrics, speech or "
+                             "colors (python -m stviz.api)")
         src = Path(argv[1]).read_text(encoding="utf-8") if len(argv) > 1 else sys.stdin.buffer.read().decode("utf-8-sig")
         req = json.loads(src or "{}")
         if not isinstance(req, dict):
             raise ValueError("the request must be a JSON object")
         return {"render": render, "still": still, "covers": covers, "settings": settings, "timeline": timeline, "drops": drops,
-                "audio": audio, "lyrics": lyrics, "speech": speech}[cmd](req)
+                "audio": audio, "lyrics": lyrics, "speech": speech, "colors": colors}[cmd](req)
     except (ValueError, KeyError, OSError) as e:                     # a wrong request, a broken settings file
         say({"event": "error", "message": str(e) if not isinstance(e, KeyError) else f"missing: {e}"})
         return 2

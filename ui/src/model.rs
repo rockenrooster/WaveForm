@@ -48,6 +48,8 @@ pub struct Song {
     pub lyrics_stamp: f64,
     /// Its own lyrics style (the Lyrics sheet); none: Settings'. Part of a still's key.
     pub lyrics_style: Option<String>,
+    /// Its own colours (the Colours sheet, `colors::Own`); none: each look's own. Part of a still's key.
+    pub colors: Option<Value>,
 }
 
 /// One song's lyrics as the engine's `lyrics` command tells them.
@@ -129,6 +131,22 @@ pub struct Visual {
     pub title: String,
     /// default, channel, world or legacy.
     pub kind: String,
+    /// A channel look (the emblem in its disc): its colours are the cover's or the channel's, as Settings say.
+    pub emblem: bool,
+}
+
+/// What a song's colours start from (`stviz.api colors`): five colours each, "#rrggbb", background to hot accent.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Palettes {
+    pub title: String,
+    pub cover: Vec<String>,
+    pub emblem: Vec<String>,
+    pub palettes: BTreeMap<String, Vec<String>>,
+    /// The song's own colours as saved, or null.
+    pub colors: Option<Value>,
+    /// The Oklab lightness of each stop the looks were tested with.
+    pub lightness: Vec<f64>,
 }
 
 #[derive(Deserialize, Default, Clone, Copy)]

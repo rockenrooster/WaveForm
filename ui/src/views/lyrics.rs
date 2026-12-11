@@ -93,6 +93,7 @@ impl App {
         let was_open = self.lyrics.open;
         self.settings_open = false;
         self.close_drops();
+        self.close_colors();
         self.lyrics.open = true;
         let song = self.picture_song().map(|s| s.title.clone()).or_else(|| self.info.as_ref().and_then(|i| i.songs.first()).map(|s| s.title.clone()));
         if let Some(song) = song {

@@ -16,7 +16,7 @@ from . import cover
 from .config import write_atomic
 from .analyze import Features, analyze, drop_mix
 from .encode import open_encoder
-from .gl import ROOT, Engine, cover_px, hex_to_linear, palettes, song_gain, song_soft
+from .gl import ROOT, Engine, cover_px, hex_to_linear, song_gain, song_soft
 from .overlay import title_alpha, title_card
 from .preview import flash_rate, luminance_cells, thumb
 
@@ -57,14 +57,17 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
         eng.hit_soft = float(a.meta.get("hit_soft", 0.0))          # a world that wants its hits softer than the song's (emblem)
         eng.ring_soft = float(a.meta.get("ring_soft", 0.0))        # or only the drop's ring (eclipse, skyline)
         eng.react = cfg.get("react", {})                           # the owner's multipliers on the house reactions
-        colors = cover.colors(art, look.palette)               # from the cover, or the channel's own; None: a named palette
-        back, disc = cover.dress(art, a.meta, look.palette, cover_px(h, a, b), colors, str(cfg["look"].get("badge") or ""))
+        # The look's colours: from the cover, the channel's own or a named palette, or the song's own (the app's Colours)
+        own = cover.song_tuning(cfg, song.stem)
+        name, colors = cover.look_colors(art, look.palette, own)
+        shown = colors if own or name in ("cover", "emblem") else None    # a named palette's backdrop: as before
+        back, disc = cover.dress(art, a.meta, name, cover_px(h, a, b), shown, str(cfg["look"].get("badge") or ""), tuned=own is not None)
         eng.set_art(back)                                      # the cover's square, enlarged with firm edges (the channel look: its backdrop)
         eng.set_cover(disc)                                    # the cover in the disc (the channel look: the emblem)
         if mode != "off":
             eng.set_overlay(title_card(w, h, song.stem, cfg["title"]["artist"], cfg["title"]["font"]))
         mix = drop_mix(f, cfg["look"]["drop_scene_share"]) if b else np.zeros(f.n, np.float32)
-        pal = hex_to_linear(colors) if colors else palettes()[look.palette]
+        pal = hex_to_linear(colors)
         # Lyrics, on every look, when the song has them (lyrics/<title>.lrc). On the Default looks the figure makes room
         # under them (gl applies the layout to those only). They were on the Default looks alone at first; the owner then
         # missed them on a world (Bokeh) and chose "every look".
@@ -108,7 +111,7 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
             keep = {}
         try:                                               # the song's look: never half a file after a crash
             write_atomic(side, json.dumps(
-                {**keep, "main": look.main, "drop": look.drop, "circle": circle.id, "palette": look.palette, "colors": colors,
+                {**keep, "main": look.main, "drop": look.drop, "circle": circle.id, "palette": look.palette, "colors": colors, "own_colors": own,
                  "seed": look.seed, "mood": look.mood,
                  "drops": [list(d) for d in f.drops], "duration": f.duration, "quality": cfg["video"]["quality"],
                  "flash": stats["flash"], "flash_over_s": stats["flash_over_s"]}))
