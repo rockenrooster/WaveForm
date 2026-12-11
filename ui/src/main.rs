@@ -421,7 +421,7 @@ impl App {
                     if std::env::var_os("WAVEFORM_AUTORENDER").is_some() {
                         // A development aid: render what is selected at once (used with a test folder).
                         let songs: Vec<String> = self.selected.iter().cloned().collect();
-                        self.add_to_queue(&info, &songs);
+                        self.add_to_queue(&info, &songs, false);
                         self.start_render(&info);
                         // WAVEFORM_SELECT=title: that song selected meanwhile, as if the next one were being set up.
                         if let Ok(title) = std::env::var("WAVEFORM_SELECT") {

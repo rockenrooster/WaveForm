@@ -65,6 +65,10 @@ next song needs, add it, and so on. **Render** makes them one after another; son
 after it. The Songs list shows which songs are queued and with what, **×** takes one out, and **Stop** puts the song
 in progress back at the front. The queue is still there after WaveForm closes.
 
+A song can wait in the queue more than once, a video in another style each time. Select a song that is queued,
+choose another look and press **Add another**: it is made again after the first, beside it, the look in its name
+(`Song (Opal).mp4`). **Update in queue** gives the song waiting in the queue the choices made now instead.
+
 A draft takes about a minute a song; at High, a 3-minute song takes about 6 minutes on a recent graphics card. The
 Render column estimates the time and the disk space before you start.
 

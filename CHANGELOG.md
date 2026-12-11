@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.36
+
+- Render: a song already in the queue can be added again with another look, for a second video in another style. With a queued song selected, the Render column offers **Update in queue** (the choices made now replace its own) and **Add another** (it waits a second time; the new video goes beside the first, its look in its name). The Songs list says how many times a song waits and in which looks.
+
 ## 0.1.0.35
 
 - Making a song again no longer writes over its video. The new video goes beside it with its look in its name, such as `Song (Opal).mp4` (then `Song (Opal 2).mp4`), with its own `.look.json`. The video under the song's own name stays the song's: its look is the one shown, and "Make again, same look" uses it.

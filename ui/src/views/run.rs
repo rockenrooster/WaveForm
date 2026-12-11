@@ -79,22 +79,43 @@ impl App {
         self.redo_row(ui, made, redo, true);
         ui.add_space(8.0);
         let can_add = n > 0 && self.engine.is_some() && !self.installing;
-        // Songs in the queue already take the choices made now in place of theirs.
-        let all_queued = n > 0 && to_make.iter().all(|t| self.queue.iter().any(|q| &q.title == t));
-        let label = match (all_queued, n) {
-            (true, 1) => "Update it in the queue".to_string(),
-            (true, _) => format!("Update {n} songs in the queue"),
-            (false, 2..) => format!("Add {n} songs to the queue"),
-            _ => "Add to the queue".to_string(),
-        };
-        let add = ui.add_enabled(can_add, egui::Button::new(RichText::new(label).color(TEXT)).min_size(egui::Vec2::new(ui.available_width(), 32.0)));
-        if add
-            .on_hover_text("Each song keeps the look, quality and settings chosen now (its drops are its own) and leaves the selection: pick the next song, change what it needs and add it.")
-            .on_disabled_hover_text("Pick songs that need a video first")
-            .clicked()
-            && can_add
-        {
-            self.add_to_queue(&info, &to_make);
+        // A song in the queue already can take the choices made now in place of its own, or wait in it a second time
+        // with them: another video of it, in another style.
+        let queued = to_make.iter().filter(|t| self.queue.iter().any(|q| &q.title == *t)).count();
+        let wide = |label: &str, width: f32| egui::Button::new(RichText::new(label).color(TEXT)).min_size(egui::Vec2::new(width, 32.0));
+        if queued == 0 {
+            let label = if n > 1 { format!("Add {n} songs to the queue") } else { "Add to the queue".to_string() };
+            let add = ui.add_enabled(can_add, wide(&label, ui.available_width()));
+            if add
+                .on_hover_text("Each song keeps the look, quality and settings chosen now (its drops are its own) and leaves the selection: pick the next song, change what it needs and add it.")
+                .on_disabled_hover_text("Pick songs that need a video first")
+                .clicked()
+                && can_add
+            {
+                self.add_to_queue(&info, &to_make, false);
+            }
+        } else {
+            let (update_tip, again_tip) = if n == 1 {
+                (
+                    "The song waiting in the queue takes the look, quality and settings chosen now".to_string(),
+                    "It waits in the queue a second time, with the look chosen now: another video of it, beside the first, its look in its name (\"Song (Opal).mp4\")".to_string(),
+                )
+            } else {
+                let others = if queued < n { format!("; the other {} are added", n - queued) } else { String::new() };
+                (
+                    format!("The {queued} waiting in the queue take the look, quality and settings chosen now{others}"),
+                    format!("All {n} go in the queue with the look chosen now; the {queued} waiting in it already are made a second time, beside the first video, the look in its name"),
+                )
+            };
+            ui.horizontal(|ui| {
+                let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+                if ui.add_enabled(can_add, wide("Update in queue", half)).on_hover_text(update_tip).clicked() && can_add {
+                    self.add_to_queue(&info, &to_make, true);
+                }
+                if ui.add_enabled(can_add, wide("Add another", half)).on_hover_text(again_tip).clicked() && can_add {
+                    self.add_to_queue(&info, &to_make, false);
+                }
+            });
         }
         ui.add_space(8.0);
         if !rendering {
@@ -110,7 +131,7 @@ impl App {
             };
             if response.clicked() && can {
                 if self.queue.is_empty() {
-                    self.add_to_queue(&info, &to_make);
+                    self.add_to_queue(&info, &to_make, false);
                 }
                 self.start_render(&info);
             }
@@ -230,7 +251,7 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
                         let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
-                        let again = if made && item.redo != Redo::Skip { " · a new video beside its own" } else { "" };
+                        let again = if (made || self.second_video(&item.title, i)) && item.redo != Redo::Skip { " · a new video beside its own" } else { "" };
                         let detail = format!("{} · {}{again}", item.look_words, item.quality);
                         ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
                     });
@@ -249,9 +270,10 @@ impl App {
         ui.add_space(10.0);
     }
 
-    /// Puts songs in the queue with the look, "already made" choice, quality and settings chosen now. A song that is
-    /// in it already takes the new choices in its place.
-    pub fn add_to_queue(&mut self, info: &crate::model::Info, titles: &[String]) {
+    /// Puts songs in the queue with the look, "already made" choice, quality and settings chosen now. `update`: a song
+    /// in it already takes the new choices in place of its own (the last one added, when it waits more than once);
+    /// else it waits in it once more, for another video of it.
+    pub fn add_to_queue(&mut self, info: &crate::model::Info, titles: &[String], update: bool) {
         let look = match self.mode {
             LookMode::Fits => "random".to_string(),
             LookMode::Default => "default".to_string(),
@@ -270,6 +292,10 @@ impl App {
         let default = self.default_look(info);
         for title in titles {
             let song = info.songs.iter().find(|s| &s.title == title);
+            let at = if update { self.queue.iter().rposition(|q| &q.title == title) } else { None };
+            // Another video of a song made before it in this queue: made beside that one, with its look picked again.
+            // "Skip" would find the first one's video and make nothing, "same look" would make the first one again.
+            let redo = if self.second_video(title, at.unwrap_or(self.queue.len())) { Redo::New } else { redo };
             let look_words = match self.mode {
                 // A saved look is kept unless a made song is made again with a new one.
                 LookMode::Fits => match song.and_then(|s| s.look.as_ref().map(|l| (s.done, l))) {
@@ -281,13 +307,18 @@ impl App {
             };
             let item =
                 crate::model::Queued { title: title.clone(), look: look.clone(), look_words, redo, quality: quality.clone(), settings: settings.clone() };
-            match self.queue.iter_mut().find(|q| q.title == *title) {
-                Some(queued) => *queued = item,
+            match at {
+                Some(i) => self.queue[i] = item,
                 None => self.queue.push(item),
             }
             // Out of the selection: a click on the next song picks only that one, and this one keeps its choices.
             self.selected.remove(title);
         }
+    }
+
+    /// The song is made before place `at` of the queue: being made now, or waiting ahead of it.
+    fn second_video(&self, title: &str, at: usize) -> bool {
+        self.in_progress.as_ref().is_some_and(|q| q.title == title) || self.queue[..at.min(self.queue.len())].iter().any(|q| q.title == title)
     }
 
     /// The settings a render is usually started with: the quality and where the videos go. The rest is in Settings.
@@ -604,6 +635,41 @@ fn keep_known(snapshot: &mut serde_json::Value, known: &serde_json::Value) {
 
 #[cfg(test)]
 mod tests {
+    use crate::{App, LookMode, Redo};
+
+    /// The owner: "I should be able to queue multiple styles of the same song ... we need to have both options".
+    #[test]
+    fn a_song_waits_once_per_style_or_takes_the_new_choices() {
+        let mut app = App::for_test();
+        let info = crate::model::Info {
+            songs: vec![crate::model::Song { title: "A".into(), ..Default::default() }],
+            visuals: ["opal", "ferro", "crystal"].iter().map(|id| crate::model::Visual { id: id.to_string(), title: id.to_string(), ..Default::default() }).collect(),
+            ..Default::default()
+        };
+        let a = ["A".to_string()];
+        app.mode = LookMode::Pick;
+        app.redo = Redo::Skip;
+        app.picked = "opal".into();
+        app.add_to_queue(&info, &a, false);
+        app.picked = "ferro".into();
+        app.add_to_queue(&info, &a, false);
+        let looks = |app: &App| app.queue.iter().map(|q| (q.look.clone(), q.redo)).collect::<Vec<_>>();
+        // The second is made after the first has its video: it is made beside it, not skipped.
+        assert_eq!(looks(&app), [("opal".to_string(), Redo::Skip), ("ferro".to_string(), Redo::New)]);
+        // Update changes the last one added and nothing else.
+        app.picked = "crystal".into();
+        app.add_to_queue(&info, &a, true);
+        assert_eq!(looks(&app), [("opal".to_string(), Redo::Skip), ("crystal".to_string(), Redo::New)]);
+        // The first one updated stays the first video.
+        app.queue.pop();
+        app.add_to_queue(&info, &a, true);
+        assert_eq!(looks(&app), [("crystal".to_string(), Redo::Skip)]);
+        // Made while the same song is being made: beside it.
+        app.in_progress = app.queue.pop();
+        app.add_to_queue(&info, &a, true);
+        assert_eq!(looks(&app), [("crystal".to_string(), Redo::New)]);
+    }
+
     #[test]
     fn a_queued_song_keeps_only_settings_this_version_knows() {
         let mut snapshot = serde_json::json!({"react": {"flash": 0.5, "gone": 1}, "old": true, "title": {"show": "off"}});

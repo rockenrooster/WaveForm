@@ -194,10 +194,17 @@ impl App {
                     (false, None) => "not made yet".to_string(),
                 };
                 // Being made, or waiting in the queue with its own choices: said first, in the accent colour.
+                // A song can wait more than once, a video in another style each time.
                 let making = self.in_progress.as_ref().filter(|q| q.title == song.title && self.rendering());
-                let (line, color) = match (making, self.queue.iter().find(|q| q.title == song.title)) {
-                    (Some(q), _) => (format!("being made · {}", q.look_words), theme::CYAN),
-                    (None, Some(q)) => (format!("in the queue · {} · {}", q.look_words, q.quality), theme::CYAN),
+                let waiting: Vec<&crate::model::Queued> = self.queue.iter().filter(|q| q.title == song.title).collect();
+                let (line, color) = match (making, waiting.as_slice()) {
+                    (Some(q), []) => (format!("being made · {}", q.look_words), theme::CYAN),
+                    (Some(q), more) => (format!("being made · {} · {} more in the queue", q.look_words, more.len()), theme::CYAN),
+                    (None, [q]) => (format!("in the queue · {} · {}", q.look_words, q.quality), theme::CYAN),
+                    (None, [_, ..]) => {
+                        let looks: Vec<&str> = waiting.iter().map(|q| q.look_words.as_str()).collect();
+                        (format!("in the queue {}× · {}", waiting.len(), looks.join(", ")), theme::CYAN)
+                    }
                     _ => (line, QUIET),
                 };
                 let line = elide(ui, &line, max_w);

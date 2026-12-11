@@ -188,7 +188,10 @@ with its size and frame rate from `info.qualities` on hover; `video.quality`) an
 The render queue: Add to the queue keeps each song with the look, redo, quality and the settings object of that
 moment (`model::Queued`, folders left out); Render makes one engine `render` job per song with those as the job's
 `look`, `redo`, `quality` and `settings`, in turn, and songs added meanwhile follow. Stop puts the unfinished song
-back at the front. The queue is kept in the app's saved state (`Saved.queue`). The Look column and its pictures stay
+back at the front. The queue is kept in the app's saved state (`Saved.queue`). A song can be in it more than once
+(Add another: a video in another style). Update in queue changes the last one added; an entry after another of the
+same song, or added while that song is being made, goes with redo "new", so it is made beside the first, not
+skipped (`App::second_video`). The Look column and its pictures stay
 usable during a render.
 
 Songs and folders dropped on the window are added to the setting `added_songs` (a list of song files, read where
