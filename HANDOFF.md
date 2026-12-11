@@ -53,6 +53,24 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.42: the badge thump (the owner: "you can't see all the beats/kicks, but if there is a pause before a kick, then you
+  REALLY see it"; "beat kicks are arguably more important for the zoom kick force feeling. the songs loudest kicks
+  should be the biggest for sure, but a sliding scale"). `gl.hit_table` zoom: strength = 0.45 jump + 0.55 loudness of the
+  kick's low end (bass peak against the song's loudest kicks); on the beat (`analyze._beat_grid`, within 0.05 s) 0.4 +
+  0.6 strength, off it 0.85 strength. amp (the light) keeps the jump alone (owner: "less intense normal kick brightness").
+  Measured: a beat kick in a drop swells the badge 2.3-3.0 % (was 1.0-2.3), the loudest 5-7 % as before. Not done:
+  catching kicks under a held bass (on-beat hits with a 3-6 dB low rise are as common off the beat: not kicks reliably).
+  Then "a tad more noticeability for kicks during loud portions, like have it contract a tiny bit beforehand", "for
+  grooves and drops": `gl.dip_at` (hit_table's 8th column `wind`: on the beat, the camera's kick before it at least
+  RUN_GAP back), DIP 0.15 of the kick's swell over the 0.07 s before it, gated to energy 0.45-0.65 or a drop; only
+  `disc_radius` takes it (not the punch-in nor Nebula's push). The swing grows 9-11 % in drops, 6-9 % in grooves.
+  Then "the issue resides in kick detection ... we are missing some kicks" (The Infinite Inside from 1:08): under a
+  drop's held bass a kick lifts the 30-150 Hz band 0-5 dB (needs 6). `analyze._hits` now also records each hit's
+  90-250 Hz attack (rise over the quietest of the 25 ms before) and decay (fall 0.12-0.22 s after); `gl.hit_table`
+  counts a hit on the beat with attack >= 15 dB and decay >= 12 as a kick (kick value 0.4 at 15 dB .. 0.9 at 30).
+  _CACHE_V 13. New kicks: 17-28 a song, nearly all in drops, never on the snare's beat. Off-beat punches (1:08.7,
+  1:09.9 in The Infinite Inside) look the same and are left out: often bass stabs; the owner can say if they are kicks.
+  The vocal/synth entrance at 1:11.3 rates as a heavy kick (27 dB out of a gap); the owner: "which is fine".
 - 0.1.0.41: the owner, on 0.1.0.40: "a little better but still needs be mostly biased towards the kicks and beats like
   the badge, so it feels weighty". `gl.kick_push` (`u_kick_push`) replaces `busy_kicks`: the badge's camera impulse
   (hits_at zoom) times 0.25 + 0.75 big, added up. Nebula: z = 0.96 t + 2.5 push (flow 80 % of before); in drops a third

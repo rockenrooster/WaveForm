@@ -513,7 +513,7 @@ def timeline(req: dict) -> int:
     edges = np.linspace(0, len(level), points + 1).astype(int)
     peaks = [float(level[a:max(b, a + 1)].max()) for a, b in zip(edges[:-1], edges[1:])]
     top = max(max(peaks), 1e-6)
-    hits = [[round(float(j) / f.fps, 3), round(float(s), 2)] for j, s, _, _ in f.hits if s >= 0.6]
+    hits = [[round(float(j) / f.fps, 3), round(float(s), 2)] for j, s, *_ in f.hits if s >= 0.6]
     rings = {round(r, 3) for r in f.rings}
     found = [{"t": round(a, 3), "main": round(a, 3) in rings} for a, _ in f.drops]
     user = (_user().get("drops") or {}).get(song.stem)

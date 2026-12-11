@@ -13,7 +13,7 @@ from pathlib import Path
 import moderngl
 import numpy as np
 
-from .analyze import HIST, N_BANDS, SCALARS, WAVE_N, Features
+from .analyze import HIST, N_BANDS, SCALARS, WAVE_N, Features, _beat_grid
 
 ROOT = Path(__file__).resolve().parent.parent
 SH = ROOT / "shaders"
@@ -190,6 +190,8 @@ def song_soft(mood) -> float:
 
 HITS = 8                                                  # rings the shaders can be handed each frame (u_hits)
 RUN_GAP = 0.25                                            # a kick closer than this to the next one is drawn quicker (hit_table)
+DIP = 0.15                                                # the badge's wind-up before a beat kick in a groove or a drop: this share of that kick's swell
+DIP_LEAD = 0.07                                           # ... eased in over this long before the kick (dip_at)
 
 
 def ring_drops(f: Features) -> list:
@@ -207,12 +209,13 @@ def _smooth(t):
 
 
 def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: float = 0.0) -> np.ndarray:
-    """[m, 7] float32, one row per drum hit of the song (Features.hits): frame, amp, ring, soft, size, zoom, snap.
+    """[m, 8] float32, one row per drum hit of the song (Features.hits): frame, amp, ring, soft, size, zoom, snap, wind.
 
     amp  : what the hit is worth to the light (u_kick: the glow, the bloom pump, the colour fringe, each
-           world's flares), 0..1: the same as zoom, its kick's weight. It used to be every hard hit at full
-           strength, snares, claps and synth stabs included; the owner: "the brightness hits should follow
-           the same logic as the badge zoom hits".
+           world's flares), 0..1: its kick's jump (the low end's rise against the song's heaviest kicks; a snare,
+           a clap or a stab nothing). It used to be every hard hit at full strength; the owner: "the brightness
+           hits should follow the same logic as the badge zoom hits", and "less intense normal kick brightness
+           changes". It keeps the jump alone: zoom's beat weighting below is the camera's, not the light's.
     ring : how bright its ring is, and for all hits but one per drop that is 0. A song has one big
            ring per drop (ring_drops), on the kick the drop starts on (analyze._drop_starts pins the
            drop to it, to the frame), as bright as the song is big. Every other hit is brightness only: u_kick's
@@ -226,20 +229,26 @@ def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: floa
            at least as soft as ring_soft asks (a world's meta "ring_soft": its ring slow and broad, its
            kicks as crisp as the song's. Eclipse, skyline: "softer and slower, similar to the clouds one").
     size : 1.8 for the drop's ring (it goes that much further than x = 1), else 1.
-    zoom : what the hit is worth to the camera (the zoom-in, the disc's swell): its kick's weight against the song's
-           heaviest kicks, 0..1. A kick is weighed by how far it lifts the low end over what was sounding (the
-           analysis' kick column, 6 dB nothing .. the song's heavy kicks all of it); a snare, a clap or a synth stab
-           (no low jump) is nothing. The owner: "lighter beats shouldn't have the same weight as heavier beats on
-           the same song". The level of the low end could not do this: a held sub-bass makes every stab in a drop
-           as loud down there as a kick.
+    zoom : what the hit is worth to the camera (the zoom-in, the badge's swell, a flying world's push), 0..1. Only a
+           kick moves it (a low-end jump of 6 dB or more; a snare, a clap or a synth stab is nothing), on a sliding
+           scale: its strength is 45 % its jump (the low end's rise over what was sounding, against the song's
+           heaviest kicks) and 55 % how loud its low end is against the song's loudest kicks, and a kick on the
+           song's beat (_beat_grid) weighs 0.4 + 0.6 strength, one off it (a fill, a ghost note) 0.85 strength.
+           The jump alone made a kick out of a pause (15-21 dB) the only one to show: a kick in a steady beat rises
+           7-12 dB over the one before and weighed a fifth of it. The owner: "beat kicks are arguably more
+           important for the zoom kick force feeling. the songs loudest kicks should be the biggest for sure, but a
+           sliding scale"; before that, "lighter beats shouldn't have the same weight as heavier beats".
     snap : how long the camera's kick lasts, as a share of the usual: 1, or less for a kick the next one follows within
            RUN_GAP (down to a fifth at a run's quickest), so that in a run of kicks (a double bass drum, a fill) the
            camera comes back between them and every kick shows at its full weight. The light keeps its usual length,
-           so a run is a steady glow, not a flicker (at most 3 flashes a second)."""
+           so a run is a steady glow, not a flicker (at most 3 flashes a second).
+    wind : 1 when the badge may wind up before this kick (dip_at): a kick on the beat with room before it (the camera's
+           kick before it at least RUN_GAP earlier); else 0."""
     H = getattr(f, "hits", None)
     H = np.zeros((0, 4), np.float32) if H is None else np.asarray(H, np.float32)
     if H.shape[1] < 4:
         H = np.concatenate([H, np.ones((len(H), 4 - H.shape[1]), np.float32)], axis=1)
+    grid = _beat_grid(H, f.fps) if len(H) else None             # the song's beat, from its own hits (None: no steady tempo)
     opens = np.zeros(len(H), bool)
     for a in ring_drops(f):
         fa = round(a * f.fps)
@@ -248,30 +257,56 @@ def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: floa
             opens[near[np.argmax(H[near, 1])]] = True
         else:                                                # a drop without a hit at its start still gets its ring
             k = int(np.searchsorted(H[:, 0], fa)) if len(H) else 0
-            H = np.insert(H, k, (fa, 1.0, 1.0, 1.0), axis=0)
+            H = np.insert(H, k, np.ones(H.shape[1], np.float32) * np.float32(1.0), axis=0)
+            H[k, 0] = fa
             opens = np.insert(opens, k, True)
     if not len(H):
-        return np.zeros((0, 7), np.float32)
-    fr, punch, kk = H[:, 0], H[:, 2], H[:, 3]
+        return np.zeros((0, 8), np.float32)
+    fr, punch, kk = H[:, 0], H[:, 2], H[:, 3].copy()
     heavy = max(0.65, float(np.percentile(kk[kk > 0], 90))) if (kk > 0).any() else 0.65   # the song's heavy kicks (at least a 9.5 dB jump)
-    zoom = np.clip((kk - 0.40) / (heavy - 0.40), 0.0, 1.0)
+    if grid is None:
+        on = np.ones(len(H), bool)                            # no steady tempo: every kick counts as a beat
+    else:
+        _, ph, step = grid
+        tt = fr / f.fps
+        on = np.abs(((tt - ph + step / 2) % step) - step / 2) < 0.05
+    # A kick under a loud bass: on the beat, its 90-250 Hz punch rising at least 15 dB and dying at least 12 within
+    # 0.2 s (analyze._hits attack, decay), though the low band hardly rises. Weighed by its punch on the kick column's
+    # scale: 15 dB the least, 30 dB as a 13 dB jump. Off the beat a punch like that is as often a bass stab: not counted.
+    if H.shape[1] >= 6:
+        hidden = (kk <= 0) & on & (H[:, 4] >= 15.0) & (H[:, 5] >= 12.0)
+        kk[hidden] = 0.40 + 0.50 * np.clip((H[hidden, 4] - 15.0) / 15.0, 0.0, 1.0)
+    jump = np.clip((kk - 0.40) / (heavy - 0.40), 0.0, 1.0)
+    # How loud the kick's low end is: the bass level's peak in the 0.1 s from the kick, against the song's loudest kicks.
+    bass = np.asarray(f.s["bass"], np.float64) if "bass" in getattr(f, "s", {}) else np.ones(1)
+    peak = np.array([bass[min(int(a), len(bass) - 1):min(int(a), len(bass) - 1) + max(1, round(0.1 * f.fps))].max() for a in fr])
+    ref = float(np.percentile(peak[kk > 0], 95)) if (kk > 0).any() else 1.0
+    loud = np.clip(peak / max(ref, 1e-6), 0.0, 1.0)
+    strength = 0.45 * jump + 0.55 * loud
+    zoom = np.where(kk > 0, np.where(on, 0.40 + 0.60 * strength, 0.85 * strength), 0.0)
     # A run of quick kicks (under 0.2 s apart, three or more: a double bass drum) is played evenly, but each kick's low
     # end rises little over the tail of the one before, so it measures light. In a run every kick is at least 60 % of the
-    # run's strongest, so all of them are seen.
-    kicks = np.flatnonzero(zoom > 0)
-    if len(kicks) > 2:
-        cut = np.flatnonzero(np.diff(fr[kicks]) / f.fps >= 0.2) + 1
-        for run in np.split(kicks, cut):
-            if len(run) >= 3:
-                zoom[run] = np.maximum(zoom[run], 0.6 * zoom[run].max())
-    amp = np.where(opens, 1.0, zoom)                          # the light follows the kicks as the camera does; a drop's first is full
+    # run's strongest, so all of them are seen: the camera's weights, and the light's as they always were.
+    for w in (zoom, jump):
+        kicks = np.flatnonzero(w > 0)
+        if len(kicks) > 2:
+            cut = np.flatnonzero(np.diff(fr[kicks]) / f.fps >= 0.2) + 1
+            for run in np.split(kicks, cut):
+                if len(run) >= 3:
+                    w[run] = np.maximum(w[run], 0.6 * w[run].max())
+    amp = np.where(opens, 1.0, jump)                          # the light: the kicks by their jump; a drop's first is full
     snap = np.ones(len(fr))
+    kicks = np.flatnonzero(zoom > 0)                          # the camera's kicks
     if len(kicks) > 1:
         snap[kicks[:-1]] = np.clip(np.diff(fr[kicks]) / f.fps / RUN_GAP, 0.2, 1.0)
+    wind = np.zeros(len(fr))
+    if len(kicks):
+        room = np.concatenate([[np.inf], np.diff(fr[kicks]) / f.fps]) >= RUN_GAP
+        wind[kicks] = (on[kicks] & room).astype(np.float64)
     ring = np.where(opens, 1.25 * (0.45 + 0.55 * song), 0.0)
     sm = 1.0 - punch * (1.0 - 0.8 * soft)
     sm = np.where(opens, np.maximum(sm, 1.0 - punch * (1.0 - 0.8 * max(soft, ring_soft))), sm)
-    return np.stack([fr, amp, ring, sm, np.where(opens, 1.8, 1.0), zoom, snap], axis=1).astype(np.float32)
+    return np.stack([fr, amp, ring, sm, np.where(opens, 1.8, 1.0), zoom, snap, wind], axis=1).astype(np.float32)
 
 
 def kick_push(tab: np.ndarray, f: Features, song: float = 1.0) -> np.ndarray:
@@ -283,7 +318,7 @@ def kick_push(tab: np.ndarray, f: Features, song: float = 1.0) -> np.ndarray:
     the kicks and beats like the badge, so it feels weighty"; a step on every bass onset jolted in calm parts)."""
     n, fps = f.n, f.fps
     zoom = np.zeros(n)
-    for fr, _amp, _ring, sm, _size, zw, snap in tab:
+    for fr, _amp, _ring, sm, _size, zw, snap, _wind in tab:
         if zw <= 0:
             continue
         a, b = max(int(np.ceil(fr)), 0), min(n, int(fr + 2.2 * fps) + 1)
@@ -308,7 +343,7 @@ def hits_at(tab: np.ndarray, i: int, fps: int) -> tuple[float, np.ndarray, float
     rows[:, 0] = 99.0
     k1 = int(np.searchsorted(tab[:, 0], i, side="right")) if len(tab) else 0
     kick, zoom, n = 0.0, 0.0, 0
-    for fr, amp, ring, sm, size, zw, snap in tab[max(0, k1 - 40):k1][::-1]:
+    for fr, amp, ring, sm, size, zw, snap, _wind in tab[max(0, k1 - 40):k1][::-1]:
         age = (i - fr) / fps
         if age > 2.2:
             break
@@ -326,11 +361,30 @@ def hits_at(tab: np.ndarray, i: int, fps: int) -> tuple[float, np.ndarray, float
     return kick, rows, zoom
 
 
+def dip_at(tab: np.ndarray, i: int, fps: int) -> float:
+    """How far the badge winds up before the next kick at frame i, 0..1 (times that kick's camera weight): over the
+    DIP_LEAD before a kick it may wind up before (hit_table's wind) it eases in, and on the kick's frame the swell starts
+    from there. The contraction before the hit makes the hit read stronger without making it bigger (the owner: "have it
+    contract a tiny bit beforehand for that noticeability", "for grooves and drops sequences"). The caller scales it by
+    how loud the part is (Engine.scalars: grooves and drops only)."""
+    if not len(tab):
+        return 0.0
+    k = int(np.searchsorted(tab[:, 0], i, side="right"))
+    for fr, _amp, _ring, _sm, _size, zw, _snap, wind in tab[k:k + 6]:
+        lead = (fr - i) / fps
+        if lead > DIP_LEAD:
+            return 0.0
+        if zw > 0:
+            return float(zw * _smooth(1.0 - lead / DIP_LEAD)) if wind > 0.5 else 0.0
+    return 0.0
+
+
 def disc_radius(r0: float, pulse: float, u: dict) -> float:
     """The disc's radius this frame: it swells with the bass and the kick, as much as the moment
     is big (u["big"], hit_gain; 1 when absent). The only copy of this formula; the shaders get its
     result as u_disc.z."""
-    return r0 * (1.0 + pulse * (0.045 * u["bass"] + 0.035 * u.get("zoom", u["kick"])) * (0.25 + 0.75 * u.get("big", 1.0)))
+    swell = u.get("zoom", u["kick"]) - DIP * u.get("dip", 0.0)          # a beat kick's swell, and the wind-up before it
+    return r0 * (1.0 + pulse * (0.045 * u["bass"] + 0.035 * swell) * (0.25 + 0.75 * u.get("big", 1.0)))
 
 
 def cover_px(h: int, *scenes) -> int:
@@ -551,6 +605,9 @@ class Engine:
         else:                                               # an analysis from before the hits existed
             u["hits"], u["zoom"] = hits_at(c[3], i, f.fps)[1], u["kick"]
         u["big"] = self.song * hit_gain(u["energy"], u["drop"])
+        # the wind-up before a beat kick: in grooves and drops (energy 0.45 .. 0.65, or a drop), none in a calm part
+        loud = max(float(_smooth((u["energy"] - 0.45) / 0.2)), float(_smooth((u["drop"] - 0.6) / 0.35)))
+        u["dip"] = dip_at(c[3], i, f.fps) * loud if loud > 0 else 0.0
         if self._push is None or self._push[0] is not c:
             self._push = (c, kick_push(c[3], f, self.song))
         b = self._push[1]

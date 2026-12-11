@@ -208,7 +208,7 @@ def _drums(mag, freqs, fps, scale):
 
 
 def _fine_curves(mono):
-    """(perc, lowrise): two onset curves at FINE frames a second, whatever the video's frame rate.
+    """(perc, lowrise, punch): two onset curves and one level at FINE frames a second, whatever the video's frame rate.
 
     perc    : dB that at least half of the bands between 150 Hz and 16 kHz rise within 12 ms. A drum is a
               vertical line in a spectrogram, a note is a horizontal one: the median over the bands is blind to
@@ -216,7 +216,10 @@ def _fine_curves(mono):
               bass and the chords under it are.
     lowrise : dB the 30-150 Hz band rises over what was there: over the quietest of the 30 ms before, and
               over the usual level of the 40-120 ms before (a held bass that dips for an instant and comes
-              back has not been hit again)."""
+              back has not been hit again).
+    punch   : the 90-250 Hz band's level in dB over 10 ms: where a kick's punch is, a held bass's upper part, and little
+              of a snare. A kick under a loud bass hardly lifts the 30-150 Hz band, but its punch here rises 15-30 dB in a
+              few milliseconds and dies within 0.2 s (_hits: attack and decay)."""
     n = len(mono) // FINE_HOP
     S = _stft(mono, 1024, FINE_HOP, n) ** 2
     fr = np.fft.rfftfreq(1024, 1 / SR)
@@ -243,7 +246,15 @@ def _fine_curves(mono):
     pad = np.pad(ldb, (f120, 0), mode="edge")
     win = np.lib.stride_tricks.sliding_window_view(pad, f120 + 1)[:n]             # row t: ldb[t - f120 .. t]
     base = np.maximum(win[:, f120 - f30:f120].min(1), np.median(win[:, :f120 - f40 + 1], axis=1))
-    return perc.astype(np.float32), np.maximum(ldb - base, 0).astype(np.float32)
+    X = np.fft.rfft(mono, m)
+    y = np.fft.irfft(X * (ease((ff - 90) / 30) * ease((250 - ff) / 100)), m)[:len(mono)]
+    del X
+    cy = np.concatenate([[0.0], np.cumsum(y * y, dtype=np.float64)])
+    w10 = int(0.010 * SR)
+    lo, hi = np.clip(i - w10 // 2, 0, len(mono)), np.clip(i + w10 // 2, 0, len(mono))
+    q = (cy[hi] - cy[lo]) / np.maximum(hi - lo, 1)
+    punch = 10 * np.log10(q + np.percentile(q, 99) * 1e-4 + 1e-20)
+    return perc.astype(np.float32), np.maximum(ldb - base, 0).astype(np.float32), punch.astype(np.float32)
 
 
 def _locmax(o, r):
@@ -253,7 +264,8 @@ def _locmax(o, r):
 
 
 def _hits(mono, fps):
-    """The drum hits the picture answers -> [m, 4] float32 rows of (frame, strength, punch, kick), in time order.
+    """The drum hits the picture answers -> [m, 6] float32 rows of (frame, strength, punch, kick, attack, decay), in
+    time order.
     One row per hit: the engine builds its kick impulse from these (gl.hit_table), so that every hit is answered
     once, on its frame, and equal hits are answered equally.
 
@@ -272,11 +284,16 @@ def _hits(mono, fps):
     strength: 0.4 at the lower mark, 0.9 at the upper one (gl.hit_table: 0.4 is no reaction, 0.9 all of it), to 1.5.
     punch   : 0..1, how sharp: 1 from the upper mark on. A hit under it is drawn softer as well as smaller.
     kick    : the low band's share on the same scale; 0 for a hit that is all snare or clap.
+    attack  : dB the 90-250 Hz band (_fine_curves punch) rises over the quietest of the 25 ms before; decay: dB it falls
+              from that peak to its level 0.12-0.22 s later. A kick under a held bass lifts the low band too little to be
+              a kick above (The Infinite Inside's drop: 0-5 dB where it needs 6), but its punch rises 20-26 dB and dies
+              18-40 (a snare 2-12 and little; a vocal or synth coming in rises and stays). gl.hit_table counts such a hit
+              on the beat as a kick (the owner: "its like we are missing some kicks").
     Time: the click's when there is one within 40 ms of the low band's jump, else where that jump was half done.
     Two hits less than 0.06 s apart are one, the stronger, at its own time: up to about 16 a second, so the fastest
     double bass drum runs (12 and 13 a second) are seen kick by kick. It was 0.12 s, which merged them in pairs; the
     owner: "seeing all the kicks is important even rapid ones", "limit should be high"."""
-    perc, lowrise = _fine_curves(mono)
+    perc, lowrise, pdb = _fine_curves(mono)
     ev = {}                                                      # fine frame -> [strength, punch, kick]
     for k in _locmax(perc, int(0.05 * FINE)):
         x = (perc[k] - 3.0) / 1.6
@@ -306,7 +323,14 @@ def _hits(mono, fps):
                 out[-1] = (k, s, max(pu, out[-1][2]), max(lo, out[-1][3]))
         else:
             out.append((k, s, pu, lo))
-    H = np.array(out, np.float32).reshape(-1, 4)
+    r40, b25, d0, d1 = (max(1, int(round(t * FINE))) for t in (0.040, 0.025, 0.120, 0.220))
+    rows = []
+    for k, s, pu, lo in out:
+        top = float(pdb[k:k + r40].max()) if k < len(pdb) else 0.0
+        before = float(pdb[max(k - b25, 0):max(k, 1)].min())
+        after = pdb[k + d0:k + d1]
+        rows.append((k, s, pu, lo, max(top - before, 0.0), max(top - float(np.median(after)), 0.0) if len(after) else 0.0))
+    H = np.array(rows, np.float32).reshape(-1, 6)
     H[:, 0] = np.round(H[:, 0] * fps / FINE)
     return H
 

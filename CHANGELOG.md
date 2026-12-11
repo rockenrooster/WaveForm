@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.42
+
+- Kicks: kicks under a loud bass are no longer missed. In a drop the bass keeps the low end up, so many kicks you hear hardly lifted it and counted for nothing (The Infinite Inside from 1:08). A hit on the beat whose punch rises sharply and dies away at once now counts as the kick it is, as heavy as its neighbours. Snares and bass notes between the beats are left out.
+- Kicks: the badge's thump (and the camera's punch-in, and Nebula's push) now follows the beat. A kick on the song's beat always lands with real weight, growing with how loud it is, and the song's loudest kicks are still the biggest; a kick after a pause no longer dwarfs the rest. In a drop a beat kick now swells the badge about twice as much as before. Calm parts stay calm, and the kick brightness is unchanged.
+- Kicks: in grooves and drops the badge winds up for a beat kick, a slight contraction in the last moment before it, so the thump reads about 10 % stronger without getting bigger. Calm parts and quick runs of kicks have none.
+
 ## 0.1.0.41
 
 - Nebula: the flight through the gas and stars now moves with the kicks the way the badge swells: each real kick pushes it forward as heavily as the kick is, a quick surge that eases off, light in a calm part and weighty in a drop. Weaker beats and stabs no longer move it, so calm parts no longer jolt.
