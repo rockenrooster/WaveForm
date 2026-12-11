@@ -101,7 +101,10 @@ takes about a second. Default output names contain the scene id, so parallel run
    White is allowed only for hot cores and stars. That is what makes every scene work with every cover's colours.
 3. **Nothing jitters.** Drive size and brightness with the smooth envelopes (`u_bass`, `u_mid`,
    `u_high`, `u_level`), accents with the impulses (`u_kick`, `u_hit`), travel with `u_flow`.
-   Never multiply `u_time` by an audio value: the motion would jump backwards.
+   Never multiply `u_time` by an audio value: the motion would jump backwards. A camera that steps forward on kicks
+   uses `u_kick_busy` (kicks of busy parts only), not `u_kick_acc`: in a calm part a step on every kick reads as the
+   camera jolting (the owner, of Nebula and Cubes). Cubes takes no step at all, and no house zoom on a kick
+   (`post.punch` 0).
 4. **The frame may not flash.** These songs have a low onset 4 to 6 times a second. Anything
    that covers more than a quarter of the picture and follows `u_kick`, `u_bass` or the live
    spectrum is therefore a strobe: unpleasant, a photosensitivity risk, and expensive to encode.

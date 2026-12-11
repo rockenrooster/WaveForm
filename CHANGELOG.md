@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.40
+
+- Nebula: in calm parts the flight through the gas and stars no longer jolts forward on each kick; it glides at the song's own pace. In grooves and drops it still surges with the kicks, and the cover still swells on them.
+
 ## 0.1.0.39
 
 - Lyrics timing: **Leave out** (or Delete) takes a line out of the video: one too short to read, or sung over another. It keeps its time, shows crossed out, and Tap through skips it; **Put back** brings it back.

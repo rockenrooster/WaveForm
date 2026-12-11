@@ -29,6 +29,7 @@ uniform float u_kick, u_hit;           // impulses. u_kick: every drum hit, kick
                                        // gl.hits_at): jumps to 1 on a hard hit, decays in 0.18 s; swells and lingers in a calm
                                        // song. u_hit: a high onset, decay 0.12 s
 uniform float u_kick_acc, u_hit_acc;   // eased onset counters, only ever grow: stepped-but-smooth motion
+uniform float u_kick_busy;             // u_kick_acc counting only the kicks of busy parts (none in a calm passage; gl.busy_kicks)
 uniform float u_drop;                  // 1 inside a drop section (in 0.06 s, out 1.2 s)
 uniform float u_build;                 // 0 -> 1 (t^2) over up to 8 s before a drop, snaps back to 0 on impact
 uniform float u_impact;                // 1 on the first frame of a drop, exp decay 0.5 s

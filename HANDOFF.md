@@ -53,6 +53,9 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.40: Nebula's kick step counts only busy parts (`gl.busy_kicks` -> `u_kick_busy`: each kick weighted by
+  energy 0.35..0.6 and a drop over 0.6, not the drop value's fading tail). Calm parts move at the flow alone (speed
+  peak 1.6-2.3x its median, was 9-12x); grooves and drops unchanged. qa passes on Gravity Breaks and Break The Sky.
 - 0.1.0.39: Leave out in the lyric timing editor (`[out:]` LRC header), Drops clicks choose where to listen
   (double-click/D/Add drop place a drop), and a song's own middle picture for the Default looks (its colours' `badge`).
 
