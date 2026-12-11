@@ -4,12 +4,13 @@
 
 use std::path::Path;
 use std::ptr::{addr_of, null_mut};
+use std::time::Instant;
 
 use windows_sys::Win32::Media::Audio::{
     CALLBACK_NULL, HWAVEOUT, WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR, WHDR_DONE, waveOutClose, waveOutGetPosition, waveOutOpen,
     waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite,
 };
-use windows_sys::Win32::Media::{MMTIME, TIME_SAMPLES};
+use windows_sys::Win32::Media::{MMTIME, TIME_BYTES, TIME_MS, TIME_SAMPLES};
 
 /// 16-bit PCM, interleaved.
 pub struct Sound {
@@ -92,13 +93,15 @@ pub struct Player {
     header: Box<WAVEHDR>,
     queued: bool,
     from: f64,
+    /// When it was queued: the clock of a device that cannot say how much it has played.
+    started: Option<Instant>,
     /// Where it stopped (paused, or not started yet).
     at: f64,
 }
 
 impl Player {
     pub fn new(sound: Sound) -> Player {
-        Player { sound, out: null_mut(), header: Box::default(), queued: false, from: 0.0, at: 0.0 }
+        Player { sound, out: null_mut(), header: Box::default(), queued: false, from: 0.0, started: None, at: 0.0 }
     }
 
     pub fn seconds(&self) -> f64 {
@@ -164,6 +167,7 @@ impl Player {
                 return Err(format!("the sound device refused the song (waveOut error {err})"));
             }
             self.queued = true;
+            self.started = Some(Instant::now());
             let err = waveOutWrite(self.out, &mut *self.header, size);
             if err != 0 {
                 self.release();
@@ -186,7 +190,8 @@ impl Player {
         self.queued && unsafe { std::ptr::read_volatile(addr_of!(self.header.dwFlags)) } & WHDR_DONE == 0
     }
 
-    /// Where the sound is, in seconds of the song: while it plays, by the device's count of samples played.
+    /// Where the sound is, in seconds of the song: while it plays, by the device's count of what it has played (in
+    /// samples; a driver that does not count them answers in bytes or milliseconds), else by the wall clock.
     pub fn position(&self) -> f64 {
         if !self.queued {
             return self.at;
@@ -197,12 +202,17 @@ impl Player {
         let mut time = MMTIME { wType: TIME_SAMPLES, ..MMTIME::default() };
         // SAFETY: a plain out-parameter.
         let err = unsafe { waveOutGetPosition(self.out, &mut time, size_of::<MMTIME>() as u32) };
-        if err != 0 || time.wType != TIME_SAMPLES {
-            return self.from;
-        }
-        // SAFETY: wType says the union holds samples.
-        let played = unsafe { time.u.sample } as f64;
-        (self.from + played / self.sound.rate as f64).min(self.seconds())
+        let rate = self.sound.rate.max(1) as f64;
+        // SAFETY: wType says which member of the union the device filled in.
+        let played = match time.wType {
+            _ if err != 0 => None,
+            TIME_SAMPLES => Some(unsafe { time.u.sample } as f64 / rate),
+            TIME_BYTES => Some(unsafe { time.u.cb } as f64 / (rate * self.sound.channels.max(1) as f64 * 2.0)),
+            TIME_MS => Some(unsafe { time.u.ms } as f64 / 1000.0),
+            _ => None,
+        };
+        let played = played.unwrap_or_else(|| self.started.map_or(0.0, |t| t.elapsed().as_secs_f64()));
+        (self.from + played).min(self.seconds())
     }
 
     /// Where it stopped, for the playhead of a paused song.

@@ -221,11 +221,28 @@ impl App {
             Ok(look) if look.starts_with("pick:") => (saved.mode, saved.picked) = (LookMode::Pick, look[5..].to_string()),
             _ => {}
         }
-        let (tx, rx) = channel();
         let updater = Arc::new(update::UpdateService::new(update::Version::parse(VERSION).unwrap_or_default()));
         let ctx = cc.egui_ctx.clone();
         updater.set_status_callback(move || ctx.request_repaint());
-        let mut app = App {
+        let mut app = App::bare(saved, updater);
+        // WAVEFORM_FAKE_CRASH=what it was doing: the banner as after a crash (a development aid for screenshots).
+        app.closed_unexpectedly = std::env::var("WAVEFORM_FAKE_CRASH").ok().or_else(report::started);
+        app.settings_open = std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "settings");
+        app.screenshot = std::env::var_os("WAVEFORM_SCREENSHOT").map(|p| (PathBuf::from(p), Instant::now()));
+        // A development aid (WAVEFORM_FAKE_UPDATE=0.9.9.9): an update "found", to look at the banner. Installing it
+        // fails safely: there is nothing to download.
+        if let Some(version) = std::env::var("WAVEFORM_FAKE_UPDATE").ok().and_then(|v| update::Version::parse(&v)) {
+            app.updater.pretend_update(version);
+        }
+        app.connect(&cc.egui_ctx);
+        std::thread::spawn(cache::prune);
+        app
+    }
+
+    /// The app with nothing read yet and no engine: what new() starts from, and what the tests drive.
+    fn bare(saved: Saved, updater: Arc<update::UpdateService>) -> App {
+        let (tx, rx) = channel();
+        App {
             tx,
             rx,
             engine: None,
@@ -246,15 +263,14 @@ impl App {
             in_progress: None,
             select_when_listed: Vec::new(),
             notice: None,
-            // WAVEFORM_FAKE_CRASH=what it was doing: the banner as after a crash (a development aid for screenshots).
-            closed_unexpectedly: std::env::var("WAVEFORM_FAKE_CRASH").ok().or_else(report::started),
+            closed_unexpectedly: None,
             crash_seen: false,
             report_slot: None,
             noted: String::new(),
             stop_asked: false,
             close_asked: false,
             closing: false,
-            settings_open: std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "settings"),
+            settings_open: false,
             settings: Value::Null,
             settings_error: None,
             settings_dirty: None,
@@ -271,7 +287,7 @@ impl App {
             lyrics: views::lyrics::Sheet::default(),
             drops_kept: HashMap::new(),
             speech: views::lyrics::Speech::default(),
-            screenshot: std::env::var_os("WAVEFORM_SCREENSHOT").map(|p| (PathBuf::from(p), Instant::now())),
+            screenshot: None,
             runs: 0,
             settings_in_flight: 0,
             no_cover: HashSet::new(),
@@ -286,15 +302,13 @@ impl App {
             last_focus_refresh: None,
             update_later: None,
             next_update_check: None,
-        };
-        // A development aid (WAVEFORM_FAKE_UPDATE=0.9.9.9): an update "found", to look at the banner. Installing it
-        // fails safely: there is nothing to download.
-        if let Some(version) = std::env::var("WAVEFORM_FAKE_UPDATE").ok().and_then(|v| update::Version::parse(&v)) {
-            app.updater.pretend_update(version);
         }
-        app.connect(&cc.egui_ctx);
-        std::thread::spawn(cache::prune);
-        app
+    }
+
+    /// An app for tests: no window, no engine, nothing saved.
+    #[cfg(test)]
+    pub fn for_test() -> App {
+        App::bare(Saved::default(), Arc::new(update::UpdateService::new(update::Version::default())))
     }
 
     /// Finds the engine and asks it what there is.

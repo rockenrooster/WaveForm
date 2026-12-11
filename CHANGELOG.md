@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0.28
+
+- Lyrics timing: a key held down acts once. Holding Space played and paused over and over, and holding Enter in Tap through set line after line.
+- Lyrics timing: a change that comes back to where it was (Earlier then Later, or Undo) is not saved as your timing.
+- Lyrics timing: the playhead follows the sound on PCs whose sound driver does not count samples (it stood still at the start there).
+- Lyrics timing: a song that could not be played is tried again the next time the timing is opened; ↑ on the first line and ↓ on the last no longer play it again; a line late in a long song keeps its time while the song is still being read; long error messages stay in their place.
+- Lyrics: a song's lyrics read just after its timing was saved show that timing, and lyrics given or timed by listening wait for a timing being saved. A whole song cut for the timing and no longer wanted (another song chosen meanwhile) is deleted at once instead of after a week.
+
 ## 0.1.0.27
 
 - Lyrics: time them yourself. **Check the timing…** in a song's Lyrics editor plays it with the line being sung lit word by word, and marks the lines WaveForm is not sure of. Enter the moment a line is sung sets it; ← and → move it by 0.1 s (Shift: 0.5 s; Alt: it and every line after it); R says it is right; Tap through times a whole song, one Enter a line. Changes are saved as you go, never timed again, and **Forget my timing…** brings back the timing before yours.

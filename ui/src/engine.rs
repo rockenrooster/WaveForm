@@ -339,9 +339,11 @@ impl Engine {
         };
         if writes_user {
             let _ = self.writer.send(Box::new(task));
-        } else if api_command == "timeline" {
+        } else if matches!(api_command, "timeline" | "lyrics") {
             // It reads user.json, so it waits for the saves asked for before it; but a first analysis takes 10 to
-            // 20 s, so it runs beside the writer, not in it, and never holds up a save.
+            // 20 s, so it runs beside the writer, not in it, and never holds up a save. So do the lyrics asked for
+            // (a read right after a timing was saved by hand must see it) and given or timed by listening (minutes),
+            // which must not run while a timing by hand is being written.
             let writer = self.writer.clone();
             std::thread::spawn(move || {
                 wait_for(&writer, Duration::from_secs(30));

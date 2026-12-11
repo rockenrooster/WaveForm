@@ -33,6 +33,8 @@ const REPLAY_AFTER_S: f64 = 0.35;
 const MUSIC_S: f64 = 6.0;
 const UNDO_STEPS: usize = 100;
 const ROW_H: f32 = 34.0;
+/// In the name of the file a whole song is cut to.
+const WHOLE: &str = "-whole-";
 const MUSIC_ROW_H: f32 = 22.0;
 
 /// Why a line's time is doubted.
@@ -204,6 +206,11 @@ fn clock(t: f64) -> String {
     format!("{}:{:02}.{:02}", cs / 6000, (cs / 100) % 60, cs % 100)
 }
 
+/// At most `n` characters of `s`.
+fn short(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
 fn length(t: f64) -> String {
     let s = t.max(0.0).round() as u64;
     format!("{}:{:02}", s / 60, s % 60)
@@ -259,7 +266,10 @@ pub struct Editor {
     in_flight: usize,
     save_error: Option<String>,
     saved_any: bool,
-    changed: bool,
+    /// The lines as the editor took them, and as last sent to be saved: a change that comes back to them (Earlier then
+    /// Later, Undo) is no timing by hand.
+    taken: Vec<Line>,
+    sent: Vec<Line>,
     /// A development aid for screenshots: the song shown as playing at this second, without sound.
     fake_at: Option<f64>,
 }
@@ -271,6 +281,8 @@ impl Editor {
         self.song = None;
         self.lines.clear();
         self.opened.clear();
+        self.taken.clear();
+        self.sent.clear();
         self.history.clear();
         self.tap = None;
         (self.dirty, self.in_flight, self.save_error) = (None, 0, None);
@@ -294,11 +306,12 @@ impl Editor {
         };
         self.song = Some(song.to_string());
         self.opened = lines.iter().map(|l| l.t0).collect();
+        (self.taken, self.sent) = (lines.clone(), lines.clone());
         self.lines = lines;
         self.selected = 0;
         self.history.clear();
         self.tap = None;
-        (self.dirty, self.save_error, self.saved_any, self.changed, self.stopped_note) = (None, None, false, false, None);
+        (self.dirty, self.save_error, self.saved_any, self.stopped_note) = (None, None, false, None);
         self.reveal = true;
     }
 
@@ -359,7 +372,24 @@ impl Editor {
 
     fn changed(&mut self) {
         self.dirty = Some(Instant::now());
-        self.changed = true;
+    }
+
+    /// The lines differ from how the editor took them.
+    fn edited(&self) -> bool {
+        self.lines != self.taken
+    }
+
+    /// The lines to save now, if they differ from those last sent (a save that failed is sent again).
+    fn take_save(&mut self) -> Option<Value> {
+        let retry = self.save_error.is_some() && self.in_flight == 0;
+        if self.dirty.take().is_none() && !retry {
+            return None;
+        }
+        if self.lines.is_empty() || (self.lines == self.sent && !retry) {
+            return None;
+        }
+        self.sent = self.lines.clone();
+        Some(Value::Array(self.lines.iter().map(Line::json).collect()))
     }
 
     fn to_check(&self) -> usize {
@@ -413,7 +443,7 @@ impl App {
     /// The whole song, once, from the engine (a WAV file it cuts), read into memory.
     fn fetch_lyric_sound(&mut self, song: &str) {
         let e = &mut self.lyrics.editor;
-        if e.audio_song.as_deref() == Some(song) && !matches!(e.audio, Audio::None) {
+        if e.audio_song.as_deref() == Some(song) && !matches!(e.audio, Audio::None | Audio::Failed(_)) {
             return;
         }
         e.audio = Audio::None;
@@ -424,7 +454,7 @@ impl App {
             return;
         };
         let key: String = song.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
-        let out = crate::cache::data_dir().join("audio").join(format!("{key}-whole-{}.wav", std::process::id()));
+        let out = crate::cache::data_dir().join("audio").join(format!("{key}{WHOLE}{}.wav", std::process::id()));
         e.audio = Audio::Asked(out.clone());
         engine.audio(song, 0.0, 900.0, &out);
     }
@@ -433,6 +463,13 @@ impl App {
     pub fn lyric_audio_arrived(&mut self, asked: &PathBuf, result: &Result<(PathBuf, f64), String>, ctx: &egui::Context) -> bool {
         let e = &mut self.lyrics.editor;
         if !matches!(&e.audio, Audio::Asked(out) if out == asked) {
+            // A whole song cut for a song no longer shown (another was chosen, the sheet closed): tens of MB, gone.
+            if asked.file_name().is_some_and(|n| n.to_string_lossy().contains(WHOLE)) {
+                if let Ok((path, _)) = result {
+                    let _ = std::fs::remove_file(path);
+                }
+                return true;
+            }
             return false;
         }
         match result {
@@ -553,16 +590,14 @@ impl App {
 
     pub fn save_lyric_timing_now(&mut self) {
         let e = &mut self.lyrics.editor;
-        let failed = e.save_error.is_some() && e.in_flight == 0;
-        if e.dirty.take().is_none() && !failed {
+        let Some(song) = e.song.clone() else {
+            e.dirty = None;
             return;
-        }
-        let (Some(engine), Some(song)) = (&self.engine, e.song.clone()) else { return };
-        if e.lines.is_empty() {
-            return;
-        }
+        };
+        let Some(lines) = e.take_save() else { return };
+        let Some(engine) = &self.engine else { return };
         e.in_flight += 1;
-        engine.save_lyric_timing(&song, Value::Array(e.lines.iter().map(Line::json).collect()));
+        engine.save_lyric_timing(&song, lines);
     }
 
     // ------------------------------------------------------------------------------------------------ actions
@@ -705,16 +740,16 @@ impl App {
         let k = ctx.input_mut(|i| {
             let m = i.modifiers;
             Keys {
-                space: i.consume_key(Modifiers::NONE, Key::Space),
-                enter: i.consume_key(Modifiers::NONE, Key::Enter),
+                space: pressed_once(i, Key::Space),
+                enter: pressed_once(i, Key::Enter),
                 left: i.consume_key(Modifiers::NONE, Key::ArrowLeft),
                 right: i.consume_key(Modifiers::NONE, Key::ArrowRight),
                 up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
-                right_key: i.consume_key(Modifiers::NONE, Key::R),
-                next: i.consume_key(Modifiers::NONE, Key::N),
+                right_key: pressed_once(i, Key::R),
+                next: pressed_once(i, Key::N),
                 undo: i.consume_key(Modifiers::COMMAND, Key::Z),
-                back: i.consume_key(Modifiers::NONE, Key::Backspace),
+                back: pressed_once(i, Key::Backspace),
                 shift: m.shift,
                 alt: m.alt,
             }
@@ -745,13 +780,12 @@ impl App {
             self.lyric_nudge(step, k.alt, seconds);
         }
         let playing = self.lyrics.editor.playing();
-        if k.up {
-            let i = self.lyrics.editor.selected.saturating_sub(1);
-            self.lyric_select(i, playing);
+        let (sel, n) = (self.lyrics.editor.selected, self.lyrics.editor.lines.len());
+        if k.up && sel > 0 {
+            self.lyric_select(sel - 1, playing);
         }
-        if k.down {
-            let i = self.lyrics.editor.selected + 1;
-            self.lyric_select(i, playing);
+        if k.down && sel + 1 < n {
+            self.lyric_select(sel + 1, playing);
         }
         if k.right_key {
             self.lyric_its_right();
@@ -829,8 +863,11 @@ impl App {
         ui.advance_cursor_after_rect(full);
         let song = self.lyrics.song.clone().unwrap_or_default();
         let seconds = self.lyrics.editor.seconds(self.song_seconds(&song)).max(1.0);
+        // How late a line may start: the sound's length once it is here (until then a length from the song list could
+        // pull a late line back).
+        let limit = if matches!(self.lyrics.editor.audio, Audio::Ready(_)) { seconds } else { f64::INFINITY };
         self.lyric_tick(ui.ctx());
-        self.lyric_keys(ui.ctx(), seconds);
+        self.lyric_keys(ui.ctx(), limit);
         let (w, h) = (full.width(), full.height());
         let at = |x: f32, y: f32, width: f32, height: f32| Rect::from_min_size(full.min + vec2(x, y), vec2(width, height));
 
@@ -850,7 +887,7 @@ impl App {
             ui.add_space(4.0);
             let e = &self.lyrics.editor;
             if let Some(err) = &e.save_error {
-                ui.label(RichText::new(format!("Not saved: {err}")).font(theme::small()).color(ERROR)).on_hover_text(err.as_str());
+                ui.add(egui::Label::new(RichText::new(format!("Not saved: {err}")).font(theme::small()).color(ERROR)).truncate()).on_hover_text(err.as_str());
             } else if e.dirty.is_some() || e.in_flight > 0 {
                 ui.label(RichText::new("Saving…").font(theme::small()).color(QUIET));
             } else if e.saved_any {
@@ -865,7 +902,7 @@ impl App {
             ui.painter().text(list_rect.center(), Align2::CENTER_CENTER, words, theme::small(), QUIET);
             self.lyric_song_row(ui, at(0.0, h - 88.0, w, 44.0), seconds);
             ui.painter().hline(full.left()..=full.right(), full.top() + h - 94.0, Stroke::new(1.0, HAIRLINE));
-            self.lyric_buttons(ui, at(0.0, h - 36.0, w, 36.0), seconds, false);
+            self.lyric_buttons(ui, at(0.0, h - 36.0, w, 36.0), limit, false);
             return;
         }
         let state = state.unwrap_or_default();
@@ -873,7 +910,7 @@ impl App {
         self.lyric_list(ui, list_rect);
         ui.painter().hline(full.left()..=full.right(), full.top() + h - 94.0, Stroke::new(1.0, HAIRLINE));
         self.lyric_song_row(ui, at(0.0, h - 88.0, w, 44.0), seconds);
-        self.lyric_buttons(ui, at(0.0, h - 36.0, w, 36.0), seconds, true);
+        self.lyric_buttons(ui, at(0.0, h - 36.0, w, 36.0), limit, true);
     }
 
     /// The row over the lines: how the song was timed and what is left to check; in tap through, the banner.
@@ -901,11 +938,15 @@ impl App {
             _ => None,
         };
         if let Some(why) = failed {
-            painter.text(pos2(rect.left(), y), Align2::LEFT_CENTER, format!("The song cannot be played: {why}"), theme::small(), CAUTION);
+            let room = rect.width() - if e.to_check() > 0 { 220.0 } else { 0.0 };
+            let galley = painter.layout(format!("The song cannot be played: {why}"), theme::small(), CAUTION, room.max(100.0));
+            let galley = if galley.rows.len() > 1 { painter.layout_no_wrap(format!("The song cannot be played: {}…", short(&why, 60)), theme::small(), CAUTION) } else { galley };
+            painter.galley(pos2(rect.left(), y - galley.size().y / 2.0), galley, CAUTION);
         } else if e.stopped_note.is_some() {
             painter.text(pos2(rect.left(), y), Align2::LEFT_CENTER, "It cannot start before the line above.", theme::small(), CAUTION);
         } else {
-            let kind = if e.changed || state.timed.as_deref() == Some("hand") {
+            let edited = e.edited();
+            let kind = if edited || state.timed.as_deref() == Some("hand") {
                 "Your timing"
             } else if timed == 0 {
                 "Not timed yet"
@@ -922,10 +963,10 @@ impl App {
             } else {
                 if timed < n {
                     text += &format!("  ·  {timed} of {n} lines have a time");
-                } else if e.to_check() == 0 && (state.marked || e.changed) {
+                } else if e.to_check() == 0 && (state.marked || edited) {
                     text += "  ·  nothing to check";
                 }
-                if state.timed.as_deref() == Some("auto") && !state.marked && !e.changed {
+                if state.timed.as_deref() == Some("auto") && !state.marked && !edited {
                     text += "  ·  time them again to mark the doubtful lines";
                 }
                 painter.text(pos2(rect.left(), y), Align2::LEFT_CENTER, text, theme::small(), QUIET);
@@ -1282,6 +1323,20 @@ impl App {
     }
 }
 
+/// A key pressed this frame (no Ctrl), its repeats taken with it: held down, it acts once. Space held must not play
+/// and pause over and over, nor Enter held tap line after line.
+fn pressed_once(i: &mut egui::InputState, key: Key) -> bool {
+    let mut first = false;
+    i.events.retain(|ev| match ev {
+        egui::Event::Key { key: k, pressed: true, repeat, modifiers, .. } if *k == key && modifiers.matches_logically(Modifiers::NONE) => {
+            first |= !*repeat;
+            false
+        }
+        _ => true,
+    });
+    first
+}
+
 struct Keys {
     space: bool,
     enter: bool,
@@ -1486,5 +1541,245 @@ mod tests {
         e.tap = None;
         let undone = e.history.pop().unwrap();
         assert_eq!(starts(&undone), vec![None, None, None], "the pass is one undo step");
+    }
+
+    /// The editor driven as a person would: frames of the real view with keys and clicks, no window and no engine.
+    /// The playhead is `fake_at` (no sound), or a real player of silence (`silent`).
+    mod drive {
+        use super::*;
+        use crate::model::TimedLine;
+        use egui::{Event, PointerButton, RawInput};
+
+        pub const W: f32 = 900.0;
+        pub const H: f32 = 640.0;
+
+        pub struct Drive {
+            pub app: App,
+            ctx: egui::Context,
+            mods: Modifiers,
+        }
+
+        impl Drive {
+            /// A song of `lines` (start, text, check), timed `timed` ("auto", "hand" or none).
+            pub fn new(lines: &[(Option<f64>, &str, Option<&str>)], timed: Option<&str>) -> Drive {
+                let mut app = App::for_test();
+                app.lyrics.open = true;
+                app.lyrics.song = Some("Song".into());
+                app.lyrics.state = Some(Lyrics {
+                    timed: timed.map(str::to_string),
+                    marked: true,
+                    timed_lines: lines.iter().map(|(t, text, check)| TimedLine { t0: *t, text: text.to_string(), check: check.map(str::to_string), ..Default::default() }).collect(),
+                    ..Default::default()
+                });
+                let ctx = egui::Context::default();
+                theme::install(&ctx);
+                let mut d = Drive { app, ctx, mods: Modifiers::NONE };
+                d.app.open_lyric_editor(None);
+                d.frame(vec![]);
+                d
+            }
+
+            /// The song as silence of `seconds`, played through the sound device.
+            pub fn silent(&mut self, seconds: f64) {
+                let e = &mut self.app.lyrics.editor;
+                e.audio = Audio::Ready(Player::new(Sound { samples: vec![0; (48000.0 * seconds) as usize * 2], rate: 48000, channels: 2 }));
+            }
+
+            pub fn e(&mut self) -> &mut Editor {
+                &mut self.app.lyrics.editor
+            }
+
+            pub fn frame(&mut self, events: Vec<Event>) {
+                let mut all = vec![Event::ModifiersChanged(self.mods)];
+                all.extend(events);
+                let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(W, H))), events: all, ..Default::default() };
+                let app = &mut self.app;
+                let mut out = self.ctx.run_ui(raw, |ui| app.lyric_editor(ui));
+                out.textures_delta.clear();
+            }
+
+            pub fn key_with(&mut self, key: Key, mods: Modifiers) {
+                self.mods = mods;
+                self.frame(vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: mods }]);
+                self.frame(vec![Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: mods }]);
+                self.mods = Modifiers::NONE;
+            }
+
+            pub fn key(&mut self, key: Key) {
+                self.key_with(key, Modifiers::NONE);
+            }
+
+            pub fn click(&mut self, at: Pos2) {
+                self.frame(vec![Event::PointerMoved(at)]);
+                self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: self.mods }]);
+                self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: self.mods }]);
+            }
+
+            /// The middle of line `i`'s row (no music rows above it, the list not scrolled).
+            pub fn row(i: usize) -> Pos2 {
+                pos2(300.0, 74.0 + 34.0 * i as f32 + 17.0)
+            }
+
+            pub fn starts(&mut self) -> Vec<Option<f64>> {
+                starts(&self.app.lyrics.editor.lines)
+            }
+        }
+    }
+
+    use drive::Drive;
+
+    fn six() -> Vec<(Option<f64>, &'static str, Option<&'static str>)> {
+        vec![
+            (Some(10.0), "one two three", None),
+            (Some(14.0), "four five six", None),
+            (Some(18.0), "seven eight nine", None),
+            (Some(22.0), "ten eleven twelve", None),
+            (Some(26.0), "thirteen fourteen", None),
+            (Some(30.0), "fifteen sixteen", None),
+        ]
+    }
+
+    fn press(key: Key, repeat: bool) -> egui::Event {
+        egui::Event::Key { key, physical_key: None, pressed: true, repeat, modifiers: Modifiers::NONE }
+    }
+
+    #[test]
+    fn a_held_key_acts_once() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.e().tap = Some(Tap { taps: Vec::new() });
+        d.e().fake_at = Some(9.0);
+        d.frame(vec![press(Key::Enter, false)]);
+        for _ in 0..4 {
+            d.frame(vec![press(Key::Enter, true)]); // the key held: Windows repeats it
+        }
+        assert_eq!(d.e().selected, 1, "one line tapped, not five");
+        assert_eq!(d.starts()[0], Some(8.94));
+        assert_eq!(d.starts()[1], Some(14.0));
+        d.frame(vec![egui::Event::Key { key: Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
+        d.frame(vec![press(Key::Enter, false)]);
+        assert_eq!(d.e().selected, 2, "let go and pressed again, it taps the next");
+    }
+
+    #[test]
+    fn a_change_that_comes_back_is_not_saved() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.key(Key::ArrowLeft);
+        d.key(Key::ArrowRight);
+        assert_eq!(d.starts(), starts(&d.e().taken.clone()));
+        assert!(d.e().take_save().is_none(), "Earlier then Later is no timing by hand");
+        assert!(!d.e().edited());
+        d.key(Key::ArrowLeft);
+        assert!(d.e().edited());
+        assert!(d.e().take_save().is_some());
+        assert!(d.e().take_save().is_none(), "sent once");
+        d.key_with(Key::Z, Modifiers::COMMAND);
+        assert!(d.e().take_save().is_some(), "undone after it was saved: saved again, as it was");
+    }
+
+    #[test]
+    fn up_and_down_stop_at_the_ends() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.key(Key::ArrowUp);
+        assert_eq!(d.e().selected, 0);
+        for _ in 0..8 {
+            d.key(Key::ArrowDown);
+        }
+        assert_eq!(d.e().selected, 5);
+    }
+
+    #[test]
+    fn a_line_far_in_the_song_keeps_its_time_before_the_sound_is_here() {
+        // No sound yet (no engine here): the song list's length must not pull a late line back.
+        let mut lines = six();
+        lines.push((Some(400.0), "a long song", None));
+        let mut d = Drive::new(&lines, Some("auto"));
+        d.click(Drive::row(6));
+        d.key(Key::ArrowRight);
+        assert_eq!(d.starts()[6], Some(400.1));
+    }
+
+    #[test]
+    fn a_whole_song_cut_for_a_song_gone_is_deleted() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        let dir = std::env::temp_dir().join(format!("waveform-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(format!("Other{WHOLE}1.wav"));
+        std::fs::write(&file, b"RIFF").unwrap();
+        let ctx = egui::Context::default();
+        assert!(d.app.lyric_audio_arrived(&file, &Ok((file.clone(), 0.0)), &ctx));
+        assert!(!file.exists());
+        let clip = dir.join("drop-clip.wav");
+        assert!(!d.app.lyric_audio_arrived(&clip, &Ok((clip.clone(), 0.0)), &ctx), "the Drops sheet's clips are not the editor's");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn show(d: &mut Drive, what: &str) {
+        let e = d.e();
+        let now = e.now();
+        let playing = e.playing();
+        let sel = e.selected;
+        let lit_now = now.and_then(|t| lit(&e.lines, t));
+        let tap = e.tap.is_some();
+        let starts = d.starts();
+        println!("{what:<26} playing {playing:<5} now {:>6} sel {sel} lit {lit_now:?} tap {tap} {starts:?}", now.map_or("-".into(), |t| format!("{t:.2}")));
+    }
+
+    fn wait(d: &mut Drive, ms: u64) {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < until {
+            d.frame(vec![]);
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    }
+
+    /// Through the sound device (silence, a 5-minute song): what a person meets, step by step (--nocapture shows it).
+    #[test]
+    #[ignore]
+    fn a_session_with_the_sound_device() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.silent(300.0);
+        d.frame(vec![]);
+        d.key(Key::Space);
+        show(&mut d, "Space");
+        assert!(d.e().playing());
+        wait(&mut d, 400);
+        let t = d.e().now().unwrap();
+        assert!((8.3..8.6).contains(&t), "the clock runs with the sound: {t}");
+        d.frame(vec![press(Key::Space, false)]);
+        for _ in 0..3 {
+            d.frame(vec![press(Key::Space, true)]);
+        }
+        show(&mut d, "Space held");
+        assert!(!d.e().playing(), "held, it paused once");
+        d.click(Drive::row(3));
+        show(&mut d, "click line 4");
+        assert!(d.e().playing() && d.e().selected == 3);
+        wait(&mut d, 300);
+        d.key(Key::Enter);
+        show(&mut d, "Enter");
+        let s = d.starts()[3].unwrap();
+        assert!((20.2..20.4).contains(&s), "line 4 starts where Enter was pressed: {s}");
+        d.key(Key::ArrowLeft);
+        wait(&mut d, 500);
+        show(&mut d, "Left, 0.5 s later");
+        let t = d.e().now().unwrap();
+        assert!((18.0..18.4).contains(&t), "played again from 2 s before it: {t}");
+        d.click(pos2(drive::W - 50.0, drive::H - 18.0));
+        show(&mut d, "Tap through");
+        assert!(d.e().tap.is_some());
+        wait(&mut d, 300);
+        d.key(Key::Enter);
+        show(&mut d, "tap");
+        d.key(Key::Backspace);
+        show(&mut d, "Backspace");
+        assert_eq!(d.e().selected, 3);
+        d.app.lyric_escape();
+        show(&mut d, "Esc");
+        assert!(d.e().tap.is_none() && !d.e().playing());
+        let t = d.e().now().unwrap();
+        d.click(pos2(72.0 + (drive::W - 72.0) * 0.9, drive::H - 66.0));
+        show(&mut d, "click the song bar at 90 %");
+        let t2 = d.e().now().unwrap();
+        assert!(t2 > 260.0 && t2 != t, "the bar moves in a 5-minute song: {t2}");
     }
 }
