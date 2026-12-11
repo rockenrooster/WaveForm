@@ -68,7 +68,18 @@ try {
         # From a file: a message of several lines (a body, trailers) does not survive being passed as an argument.
         $messageFile = Join-Path ([IO.Path]::GetTempPath()) "waveform-release-message.txt"
         Set-Content -Path $messageFile -Value ($Message ? $Message : "Release $tag") -Encoding utf8NoBOM
-        try { RunGit commit -F $messageFile } finally { Remove-Item $messageFile -ErrorAction SilentlyContinue }
+        # Tried three times: right after the build another program (an editor's git view) can hold the index a moment,
+        # and the commit failed then (2026-12-10, twice), leaving a release built and not pushed.
+        try {
+            for ($try = 1; ; $try++) {
+                & git commit -F $messageFile
+                if ($LASTEXITCODE -eq 0) { break }
+                if ($try -ge 3) { throw "git commit failed three times (its words are above)." }
+                Write-Warning "git commit failed; trying again in 3 s."
+                Start-Sleep -Seconds 3
+            }
+        }
+        finally { Remove-Item $messageFile -ErrorAction SilentlyContinue }
     }
     # Every commit about to go out, not only this one: one made with another git setup may carry a private address.
     $people = @(git log "origin/$branch..HEAD" --format="%ae%n%ce%n%an%n%cn")
