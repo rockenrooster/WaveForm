@@ -611,7 +611,12 @@ impl App {
             ctx.memory_mut(|m| m.request_focus(search));
         }
         if esc {
-            if self.lyrics.open && self.lyrics.editor.open {
+            // In a text box (the lyrics being pasted, a name, the search) Esc only leaves the box: what was typed stays.
+            if typing {
+                if let Some(id) = ctx.memory(|m| m.focused()) {
+                    ctx.memory_mut(|m| m.surrender_focus(id));
+                }
+            } else if self.lyrics.open && self.lyrics.editor.open {
                 self.lyric_escape(); // tapping ends first; then the editor goes back to the sheet
             } else if self.lyrics.open {
                 self.close_lyrics();
@@ -619,8 +624,6 @@ impl App {
                 self.close_drops();
             } else if self.settings_open {
                 self.settings_open = false;
-            } else if typing {
-                ctx.memory_mut(|m| m.surrender_focus(search));
             }
         }
         if all && let Some(info) = &self.info {

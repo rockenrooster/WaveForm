@@ -64,7 +64,12 @@ try {
     & .\build.ps1 -Version $Version
     RunGit add -A
     git diff --cached --quiet
-    if ($LASTEXITCODE -eq 1) { RunGit commit -m ($Message ? $Message : "Release $tag") }
+    if ($LASTEXITCODE -eq 1) {
+        # From a file: a message of several lines (a body, trailers) does not survive being passed as an argument.
+        $messageFile = Join-Path ([IO.Path]::GetTempPath()) "waveform-release-message.txt"
+        Set-Content -Path $messageFile -Value ($Message ? $Message : "Release $tag") -Encoding utf8NoBOM
+        try { RunGit commit -F $messageFile } finally { Remove-Item $messageFile -ErrorAction SilentlyContinue }
+    }
     # Every commit about to go out, not only this one: one made with another git setup may carry a private address.
     $people = @(git log "origin/$branch..HEAD" --format="%ae%n%ce%n%an%n%cn")
     if ($LASTEXITCODE -ne 0) { throw "Could not list the commits to push (is origin/$branch there? git fetch)." }

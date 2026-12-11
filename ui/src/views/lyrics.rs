@@ -340,10 +340,17 @@ impl App {
             });
         });
         // Words in ( ): backing vocals and echoes. Left out only when asked: they are timed again then.
+        // A timing by hand or an LRC given keeps its words as they are: the choice would change nothing there.
         let mut skip = state.skip_parens;
+        let kept = match state.timed.as_deref() {
+            Some("hand") => Some("Your timing keeps the words as you timed them. Forget your timing first to change this."),
+            Some("own") => Some("Lyrics given with their times (an LRC) keep their words as they are."),
+            _ => None,
+        };
         if ui
-            .checkbox(&mut skip, "Leave out words in ( )")
+            .add_enabled(kept.is_none(), egui::Checkbox::new(&mut skip, "Leave out words in ( )"))
             .on_hover_text("Backing vocals and echoes in ( ) are not shown and not timed. The lyrics are timed again.")
+            .on_disabled_hover_text(kept.unwrap_or_default())
             .changed()
         {
             self.change_lyrics(json!({"skip_parens": skip}));

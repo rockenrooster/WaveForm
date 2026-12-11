@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0.29
+
+- Lyrics timing: Earlier never moves a line later. Two lines timed together by listening (same start) kept jumping to just after the line above when the second was moved earlier; it stays now. The first line at the song's start no longer says "It cannot start before the line above".
+- Lyrics timing: a line clicked is not scrolled away from under the pointer.
+- Lyrics: Esc in a text box (lyrics being pasted, the search) leaves the box; it closed the whole sheet and lost what was typed.
+- Lyrics: "Leave out words in ( )" is greyed out for a timing of your own or an LRC given, which keep their words as they are (it changed nothing there), and says why.
+- Releases take a message of several lines.
+
 ## 0.1.0.28
 
 - Lyrics timing: a key held down acts once. Holding Space played and paused over and over, and holding Enter in Tap through set line after line.

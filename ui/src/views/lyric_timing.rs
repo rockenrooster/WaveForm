@@ -120,11 +120,17 @@ impl Line {
 /// would now start on top of move to where the line before them has been sung, and are marked "moved". With
 /// `all_after`, every line after it moves as far as it did instead. Returns true when the line above stopped it.
 fn set_start(lines: &mut [Line], i: usize, t: f64, all_after: bool, song_end: f64) -> bool {
-    let lo = lines[..i].iter().rev().find_map(|l| l.t0).map_or(0.0, |p| p + AFTER_S);
+    let above = lines[..i].iter().rev().find_map(|l| l.t0);
+    let lo = above.map_or(0.0, |p| p + AFTER_S);
     let hi = (song_end - 0.1).max(lo);
-    let stopped = t < lo - 1e-9;
-    let t = t.clamp(lo, hi);
+    let stopped = above.is_some() && t < lo - 1e-9;
     let old = lines[i].t0;
+    // A line that starts with the one above (a timing by listening can place two so) is not moved later when it is
+    // asked to go earlier: it stays.
+    let t = match old {
+        Some(o) if o < lo && t < o => o,
+        _ => t.clamp(lo, hi),
+    };
     let line = &mut lines[i];
     match old {
         Some(o) if !matches!(line.check, Some(Check::Unheard | Check::Odd)) => line.shift(t - o),
@@ -454,7 +460,10 @@ impl App {
             return;
         };
         let key: String = song.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
-        let out = crate::cache::data_dir().join("audio").join(format!("{key}{WHOLE}{}.wav", std::process::id()));
+        // Each ask its own file: a song chosen again while its first cut is still coming is not written over meanwhile.
+        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let out = crate::cache::data_dir().join("audio").join(format!("{key}{WHOLE}{}-{n}.wav", std::process::id()));
         e.audio = Audio::Asked(out.clone());
         engine.audio(song, 0.0, 900.0, &out);
     }
@@ -1093,15 +1102,16 @@ impl App {
                 }
             }
         });
+        // A clicked line is where the pointer is: it is not scrolled to the middle (it moved away under the pointer).
         if let Some(i) = clicked {
-            if self.lyrics.editor.tap.is_some() {
-                let e = &mut self.lyrics.editor;
-                e.selected = i;
-                e.reveal = true;
+            let e = &mut self.lyrics.editor;
+            e.selected = i;
+            if e.tap.is_some() {
                 let t = tap_point(&e.lines, i);
                 e.play(t);
-            } else {
-                self.lyric_select(i, self.lyrics.editor.sound_ready());
+            } else if e.sound_ready() {
+                let t = play_point(&e.lines, i);
+                e.play(t);
             }
         }
     }
@@ -1479,6 +1489,21 @@ mod tests {
         assert_eq!(lines[1].end, Some(16.0));
         assert!(set_start(&mut lines, 1, 5.0, false, 200.0), "the line above stops it");
         assert_eq!(starts(&lines)[1], Some(10.05));
+    }
+
+    #[test]
+    fn earlier_never_moves_a_line_later() {
+        // Two lines timed together by listening: Earlier on the second keeps it where it is.
+        let mut lines = vec![line(Some(12.72), "warm wind"), line(Some(12.72), "rising off the road"), line(Some(20.0), "next")];
+        assert!(set_start(&mut lines, 1, 12.62, false, 200.0), "the line above stops it");
+        assert_eq!(starts(&lines), vec![Some(12.72), Some(12.72), Some(20.0)]);
+        // Later moves it, to just after the line above.
+        set_start(&mut lines, 1, 12.82, false, 200.0);
+        assert_eq!(starts(&lines)[1], Some(12.82));
+        // The first line at the song's start: no line above to blame.
+        let mut first = vec![line(Some(0.0), "months went by"), line(Some(9.0), "dead calm")];
+        assert!(!set_start(&mut first, 0, -0.1, false, 200.0));
+        assert_eq!(starts(&first)[0], Some(0.0));
     }
 
     #[test]
