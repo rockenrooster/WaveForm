@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.41
+
+- Nebula: the flight through the gas and stars now moves with the kicks the way the badge swells: each real kick pushes it forward as heavily as the kick is, a quick surge that eases off, light in a calm part and weighty in a drop. Weaker beats and stabs no longer move it, so calm parts no longer jolt.
+
 ## 0.1.0.40
 
 - Nebula: in calm parts the flight through the gas and stars no longer jolts forward on each kick; it glides at the song's own pace. In grooves and drops it still surges with the kicks, and the cover still swells on them.

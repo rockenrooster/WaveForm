@@ -171,20 +171,6 @@ def hit_gain(energy: float, drop: float) -> float:
     return 0.04 + 0.22 * t * t * (3.0 - 2.0 * t) + 0.74 * drop
 
 
-def busy_kicks(f) -> np.ndarray:
-    """The kick counter (kick_acc) counting only the kicks of busy parts, per frame: each kick's step weighted 0 in a
-    calm passage (energy under 0.35), rising to 1 from a groove up (0.6) and in a drop (not its fading tail: the drop
-    value takes seconds to fall after one ends, and the calm after it jolted on). It only grows, as kick_acc does.
-    A world that steps forward on kicks uses it (u_kick_busy): a calm part glides on evenly (the owner, of Nebula: the
-    jolt "only seems to be a problem in calm parts, makes it distracting")."""
-    acc = np.asarray(f.s["kick_acc"], np.float64)
-    ease = lambda v: v * v * (3.0 - 2.0 * v)
-    x = np.clip((np.asarray(f.s["energy"], np.float64) - 0.35) / 0.25, 0.0, 1.0)
-    y = np.clip((np.asarray(f.s["drop"], np.float64) - 0.6) / 0.35, 0.0, 1.0)
-    w = np.maximum(ease(x), ease(y))
-    return np.cumsum(np.diff(acc, prepend=0.0) * w).astype(np.float32)
-
-
 def song_gain(mood) -> float:
     """A whole song's size, 0.35..1, from its place on the catalogue's energy scale (mood.place):
     a calm song's drop is not an intense song's drop. 1 when the mood is not known."""
@@ -286,6 +272,30 @@ def hit_table(f: Features, song: float = 1.0, soft: float = 0.0, ring_soft: floa
     sm = 1.0 - punch * (1.0 - 0.8 * soft)
     sm = np.where(opens, np.maximum(sm, 1.0 - punch * (1.0 - 0.8 * max(soft, ring_soft))), sm)
     return np.stack([fr, amp, ring, sm, np.where(opens, 1.8, 1.0), zoom, snap], axis=1).astype(np.float32)
+
+
+def kick_push(tab: np.ndarray, f: Features, song: float = 1.0) -> np.ndarray:
+    """How far the kicks have pushed a flying camera, per frame (u_kick_push): the badge's swell (hits_at's camera
+    impulse: each kick as heavy as it is against the song's heaviest, a snare, a clap or a stab nothing), times how big
+    the moment is as the badge takes it (0.25 + 0.75 big: a quarter in a calm part, all of it in a drop), added up over
+    the song, in seconds of full swell. A world that flies on adds it to its travel: a quick surge on each kick that
+    eases off as the badge settles, weighty in a drop and light in a calm part (the owner, of Nebula: "biased towards
+    the kicks and beats like the badge, so it feels weighty"; a step on every bass onset jolted in calm parts)."""
+    n, fps = f.n, f.fps
+    zoom = np.zeros(n)
+    for fr, _amp, _ring, sm, _size, zw, snap in tab:
+        if zw <= 0:
+            continue
+        a, b = max(int(np.ceil(fr)), 0), min(n, int(fr + 2.2 * fps) + 1)
+        if a >= b:
+            continue
+        age = (np.arange(a, b) - fr) / fps
+        tz, tauz = 0.09 * sm * snap, (0.18 + 0.20 * sm) * snap          # as hits_at: the camera's rise and fall
+        rise = np.where(age >= tz, 1.0, _smooth((age + 1.0 / fps) / (tz + 1.0 / fps)))
+        np.maximum(zoom[a:b], zw * rise * np.exp(-np.maximum(age - tz, 0.0) / tauz), out=zoom[a:b])
+    e, d = np.asarray(f.s["energy"], np.float64)[:n], np.asarray(f.s["drop"], np.float64)[:n]
+    big = song * (0.04 + 0.22 * _smooth((e - 0.35) / 0.55) + 0.74 * d)    # hit_gain, for every frame
+    return (np.cumsum(zoom[:len(big)] * (0.25 + 0.75 * big)) / fps).astype(np.float32)
 
 
 def hits_at(tab: np.ndarray, i: int, fps: int) -> tuple[float, np.ndarray, float]:
@@ -430,7 +440,7 @@ class Engine:
         self.react = {}                                   # config.toml [react]: camera, kick_light, flash multipliers (1 when absent)
         self._kl = KICK_LIGHT                             # this frame's kick light: the world's, times [react] kick_light
         self._hitc = None                                 # (features, song, soft, hit_table) of the song being rendered
-        self._busy = None                                 # (features, busy_kicks) of the song being rendered
+        self._push = None                                 # (hit table entry, kick_push) of the song being rendered
         self._disc = dict(u_disc=(*DISC[:2], DISC[2]), u_disc0=DISC[2], u_fx=(0.6, 1.0, 1.0, 1.0), u_fx2=(1.0, 1.0, 0.0))
 
     def _target(self, w, h):
@@ -541,10 +551,10 @@ class Engine:
         else:                                               # an analysis from before the hits existed
             u["hits"], u["zoom"] = hits_at(c[3], i, f.fps)[1], u["kick"]
         u["big"] = self.song * hit_gain(u["energy"], u["drop"])
-        if self._busy is None or self._busy[0] is not f:
-            self._busy = (f, busy_kicks(f))
-        b = self._busy[1]
-        u["kick_busy"] = float(b[min(i, len(b) - 1)]) if len(b) else 0.0
+        if self._push is None or self._push[0] is not c:
+            self._push = (c, kick_push(c[3], f, self.song))
+        b = self._push[1]
+        u["kick_push"] = float(b[min(i, len(b) - 1)]) if len(b) else 0.0
         u["soft"] = self.soft
         return u
 
@@ -569,7 +579,7 @@ class Engine:
         for unit, t in enumerate((self.spec, self.wave, prev, self.art, self.noise, ring if ring is not None else self.black)):
             t.use(unit)
         _set(p, u_res=(self.w, self.h), u_dt=u["dt"], u_dur=u["dur"], u_seed=u["seed"], u_has_art=self.has_art, u_big=u["big"],
-             u_kick_busy=u.get("kick_busy", 0.0),
+             u_kick_push=u.get("kick_push", 0.0),
              **self._disc, **{"u_" + k: u[k] for k in SCALARS if k != "flow"})
         m = p.get("u_pal", None)
         if m is not None:

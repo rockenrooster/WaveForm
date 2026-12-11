@@ -77,13 +77,14 @@ const float GS = 1.72;       // the cover's side on screen, p units. The opening
 const float ES = 3.6;        // light echoes: p units the light crosses in the 4.27 s of history
 
 vec4 scene(vec2 p, vec2 uv){
-    // kicks: every kick of a busy part steps the flight forward (u_kick_busy only grows: a surge,
-    // never a jolt back; in a calm part it does not count kicks, so the flight glides: the owner,
-    // 2026-12-11, the jolt "only seems to be a problem in calm parts, makes it distracting"), and its
+    // kicks: each kick pushes the flight forward as the badge swells on it (u_kick_push: a quick
+    // surge that eases off, as heavy as the kick, a quarter in a calm part and all of it in a drop;
+    // it only grows, never a jolt back. The owner, 2026-12-11: a step on every bass onset jolted in
+    // calm parts; "biased towards the kicks and beats like the badge, so it feels weighty"), and its
     // light (kl) runs through the gas, the cover's shafts and the dust, gently in a quiet part and
     // fully in a drop, the way Eclipse and Blob answer a kick
     float kl = u_kick * (0.25 + 0.75 * u_big);
-    float t = 0.25 * u_flow, z = 1.2 * t + 0.10 * u_kick_busy, roll = 0.035 * t + 0.15 * sin(0.09 * t);   // the whole nebula turns slowly (the cover stays upright)
+    float t = 0.25 * u_flow, z = 0.96 * t + 2.5 * u_kick_push, roll = 0.035 * t + 0.15 * sin(0.09 * t);   // the whole nebula turns slowly (the cover stays upright)
     vec3 ro = vec3(path(z), z);
     vec3 ta = vec3(path(z + 3.0), z + 3.0) + vec3(0.35 * sin(0.13 * t + 1.0), 0.25 * sin(0.11 * t), 0.0);   // down the corridor, wandering a little
     vec3 rd = ray(p, ro, ta, roll, 1.4);
@@ -182,7 +183,7 @@ vec4 scene(vec2 p, vec2 uv){
     }
     // star dust streams out past the camera, faster and longer when the song is loud
     // (and it surges on every kick, with the flight)
-    col += dustStream(ev, 0.55 * u_flow + 0.8 * u_kick_busy, 0.25 * u_energy + 0.75 * u_drop + 0.5 * kl) * (0.16 + 0.40 * u_energy + 0.55 * u_drop + 0.20 * kl) * (1.0 - 0.6 * u_build);
+    col += dustStream(ev, 0.44 * u_flow + 4.6 * u_kick_push, 0.25 * u_energy + 0.75 * u_drop + 0.5 * kl) * (0.16 + 0.40 * u_energy + 0.55 * u_drop + 0.20 * kl) * (1.0 - 0.6 * u_build);
     // the song's clock: a comet crosses the top of the frame once, left to right, a straight gas
     // tail and a curved dust tail behind it
     {
