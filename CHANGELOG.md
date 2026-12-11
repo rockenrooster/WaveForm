@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0.31
+
+- Lyrics: Esc in a text box (lyrics being pasted, the search) now really only leaves the box. The fix in 0.1.0.29 did not work: Esc still closed the sheet and lost what was typed. Ctrl+F no longer takes the keyboard to the search under an open sheet (in the timing editor it left every key dead until a click).
+- Lyrics timing: a timing that could not be saved is kept and said: on the Lyrics sheet, in the editor, and in a message if WaveForm closes before it can be saved. Another song chosen meanwhile no longer throws it away; it comes back with its song and is saved again.
+- Lyrics timing: a render or "Time them again" that finishes listening to a song while you time it by hand no longer writes over your timing. The Lyrics sheet reads a song again when it opens and when a render has timed it, so an old timing is never shown, or saved over a new one.
+- Lyrics timing: Earlier on a line that cannot go earlier changes nothing. It took the line's doubt mark and word times and saved it as your timing. A tap in Tap through that lands before the line above says so in the banner. A key held on ← or → is one Undo step, and Undo selects the line it took back.
+- Lyrics timing: songs longer than 15 minutes can be timed to their end. A song that cannot be cut or played has Try again, and one that takes too long to cut says so instead of "Getting the song…" for good. A song chosen in the editor whose lyrics cannot be read says why. Long lines show whole on hover. The pause after a line and the replay after Earlier or Later happen on time with the window minimized.
+- Lyrics: an LRC file from another program in Windows' "ANSI" or "Unicode" text keeps its accents. The first save of your timing copies the timing before it instead of moving it, so a song always has one. "Forget them" asks once, as "Forget my timing" does.
+- Render: the end line says how many videos flash too much (they were marked, not counted). The README says the flash limit is measured and marked, not enforced.
+- Drops: a clip is never played for another song whose title differs only in punctuation. "Change in Settings…" stops the Drops clip.
+
 ## 0.1.0.30
 
 - Look column: a song's Drops and Lyrics switches show their new position at once. They flipped back for a second or two while the change was saved, and a second click then undid the first.

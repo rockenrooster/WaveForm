@@ -154,6 +154,23 @@ if True:
     assert next(s for s in out[0]["songs"] if s["title"] == title)["lyrics"] == "timed", "the song list does not know its lyrics"
     code, out, _ = call("lyrics", {"song": title, "text": ""})
     assert code == 0 and out[0]["timed"] is None and (ROOT / "lyrics" / f"{title}.lrc.old").is_file(), out   # the owner's own LRC is kept aside
+    # An LRC from another program in Windows' "ANSI" (not UTF-8): read, its é kept; the first save by hand over it keeps
+    # it beside (a copy: the song has an LRC at every moment).
+    (ROOT / "lyrics" / f"{title}.lrc").write_bytes("[00:10.00]Café line here\n[00:14.50]Second line\n".encode("cp1252"))
+    code, out, err = call("lyrics", {"song": title})
+    print("ANSI LRC:", code, out[0].get("timed"), out[0].get("lines"))
+    assert code == 0 and out[0]["timed"] == "own" and out[0]["lines"][0] == [10.0, "Café line here"], (out, err[-800:])
+    code, out, _ = call("lyrics", {"song": title, "timing": two(10.2)})
+    assert code == 0 and "Café line here" in (ROOT / "lyrics" / f"{title}.before.lrc").read_text(encoding="utf-8"), out
+    code, out, _ = call("lyrics", {"song": title, "forget_timing": True})
+    assert code == 0 and out[0]["lines"][0] == [10.0, "Café line here"], out
+    # Timing by listening takes minutes: a timing by hand saved meanwhile is not written over.
+    from stviz import timing as T                                           # noqa: E402
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "x.lrc"
+        assert T.write_if_unchanged(f, "auto\n", None) and f.read_text(encoding="utf-8") == "auto\n"
+        f.write_text("[re:hand]\n", encoding="utf-8")                        # the app saved a timing by hand meanwhile
+        assert not T.write_if_unchanged(f, "auto again\n", "auto\n") and f.read_text(encoding="utf-8") == "[re:hand]\n", "a timing by hand was written over"
     code, out, _ = call("speech", {})                                       # a request on stdin: without one it waits for it
     assert code == 0 and isinstance(out[0]["ready"], bool) and out[0]["to_fetch"] >= 0, out
     code, out, _ = call("settings", {"look": {"lyrics_room": False, "lyrics_style": "cinema"}})
@@ -165,6 +182,12 @@ if True:
         code, out, err = call("audio", {"song": title, "start": 20, "seconds": 3, "out": str(Path(d) / "a.wav")})
         print("audio:", code, out)
         assert code == 0 and Path(out[0]["path"]).stat().st_size > 500000, err[-800:]
+        # The whole song for the timing editor: up to 30 minutes are asked; a short song comes whole, at 48 kHz.
+        code, out, err = call("audio", {"song": title, "start": 0, "seconds": 1800, "out": str(Path(d) / "whole.wav")})
+        with wave.open(out[0]["path"]) as w:
+            rate, frames = w.getframerate(), w.getnframes()
+        print("whole song:", code, rate, round(frames / rate, 1), "s")
+        assert code == 0 and rate == 48000 and frames / rate > 40, (rate, frames, err[-800:])
     # A chosen value stays chosen; moved back to config.toml's, it is let go; a quality that no longer exists is let go.
     call("settings", {"video": {"quality": "draft"}})
     assert json.loads(USER.read_text(encoding="utf-8")).get("video") == {"quality": "draft"}

@@ -541,11 +541,12 @@ def text_path(root: Path, title: str) -> Path:
 def written(root: Path, song: Path) -> tuple[str | None, str | None]:
     """A song's written lyrics and where they are from: (text, "app") from lyrics/<title>.txt, (text, "song") from
     its tags, (None, None)."""
+    from .lyrics import read_text_any
     try:
-        t = text_path(root, song.stem).read_text(encoding="utf-8-sig")
+        t = read_text_any(text_path(root, song.stem))
         if t.strip():
             return t, "app"
-    except (OSError, UnicodeDecodeError):
+    except OSError:
         pass
     t = tag_text(song)
     return (t, "song") if t and t.strip() else (None, None)
@@ -573,20 +574,37 @@ def wanted(cfg: dict, title: str) -> bool:
     return bool(cfg["look"].get("lyrics", True)) and title not in (cfg.get("lyrics_off") or [])
 
 
+def write_if_unchanged(path: Path, text: str, seen: str | None) -> bool:
+    """Writes `text` to `path` unless the file changed since it was read as `seen` (None: it was not there). Timing by
+    listening takes minutes, and the app's editor may save a timing by hand meanwhile: that is never written over.
+    True when written."""
+    from .config import write_atomic
+    from .lyrics import read_text_any
+    try:
+        now = read_text_any(path) if Path(path).is_file() else None
+    except OSError:
+        return False                                          # cannot be read: not written over blind
+    if now != seen:
+        return False
+    write_atomic(path, text)
+    return True
+
+
 def prepare(root: Path, song: Path, cfg: dict, duration: float, say=lambda frac: None) -> str:
     """Before a render: the song's lyrics timed, when they show and are not timed yet. The written ones are timed by
     listening (time_lyrics), or taken as they are when the song's tag already holds timed lyrics. What it did, in a
     few words ("" when nothing was needed); a failure is said, not raised: the video is made without lyrics."""
-    from .lyrics import path_for
+    from .lyrics import path_for, read_text_any
     out = path_for(root, song.stem)
     if not wanted(cfg, song.stem):
         return ""
+    seen = None
     if out.is_file():
         try:
-            old = out.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError):
+            seen = read_text_any(out)
+        except OSError:
             return ""
-        if not (stale(old) and ready()):                      # timed already, or the owner's own: as it is
+        if not (stale(seen) and ready()):                     # timed already, or the owner's own: as it is
             return ""
     text, src = written(root, song)
     if not text:
@@ -599,8 +617,8 @@ def prepare(root: Path, song: Path, cfg: dict, duration: float, say=lambda frac:
         else:
             lrc, share = time_lyrics(song, text, duration, song.stem, say, skip_parens(cfg, song.stem))
             note = f"lyrics timed by listening ({share:.0%} of the words heard)"
-        from .config import write_atomic
-        write_atomic(out, lrc)
+        if not write_if_unchanged(out, lrc, seen):
+            return "lyrics changed while they were being timed (a timing by hand?): kept as they are"
         return note
     except Exception as e:                                    # out of memory, a damaged model: the video goes on
         return f"lyrics not timed: {e}"

@@ -176,6 +176,8 @@ pub struct App {
     /// A song's Drops or Lyrics switch just flipped in the Look column ((title, "drops" or "lyrics") -> on, when): shown
     /// so until the song list agrees, a few seconds at most (the save and the list's new read take a second or two).
     pub song_switch: HashMap<(String, &'static str), (bool, Instant)>,
+    /// A text box had the keyboard when the last frame ended: egui lets go of it on Esc before `keys` can see it.
+    was_typing: bool,
     pub speech: views::lyrics::Speech,
     screenshot: Option<(PathBuf, Instant)>,
     /// Renders started; the last one is `run`'s id.
@@ -290,6 +292,7 @@ impl App {
             lyrics: views::lyrics::Sheet::default(),
             drops_kept: HashMap::new(),
             song_switch: HashMap::new(),
+            was_typing: false,
             speech: views::lyrics::Speech::default(),
             screenshot: None,
             runs: 0,
@@ -450,8 +453,10 @@ impl App {
                         self.covers.insert(song.title.clone(), path);
                     }
                 }
+                let shown = self.lyrics.song.as_ref().and_then(|t| self.info.as_ref()?.songs.iter().find(|s| &s.title == t)).map(|s| s.lyrics_stamp);
                 self.info = Some(info);
                 self.switches_listed();
+                self.lyrics_follow_list(shown);
                 // A development aid (WAVEFORM_DROP=file;folder): those dropped on the window, once.
                 static DROP_AID: std::sync::Once = std::sync::Once::new();
                 if let Some(paths) = std::env::var_os("WAVEFORM_DROP") {
@@ -597,8 +602,10 @@ impl App {
         self.save_settings_now();
     }
 
-    fn keys(&mut self, ctx: &egui::Context) {
+    pub(crate) fn keys(&mut self, ctx: &egui::Context) {
         let typing = ctx.text_edit_focused();
+        // Esc in a text box: egui has already taken the keyboard from it, before this frame's code runs.
+        let left_box = self.was_typing && !typing;
         // Esc belongs to an open list or the close dialog first: they close themselves.
         let esc_taken = self.close_asked || egui::Popup::is_any_open(ctx);
         let sheet = self.settings_open || self.drops.open || self.lyrics.open;
@@ -606,7 +613,7 @@ impl App {
         // there would hang the window for good.
         let (find, esc, all) = ctx.input_mut(|i| {
             (
-                i.consume_key(Modifiers::COMMAND, Key::F),
+                !sheet && i.consume_key(Modifiers::COMMAND, Key::F), // the search is under a sheet
                 !esc_taken && i.consume_key(Modifiers::NONE, Key::Escape),
                 !typing && !sheet && i.consume_key(Modifiers::COMMAND, Key::A),
             )
@@ -621,6 +628,8 @@ impl App {
                 if let Some(id) = ctx.memory(|m| m.focused()) {
                     ctx.memory_mut(|m| m.surrender_focus(id));
                 }
+            } else if left_box {
+                // egui left the box already: nothing closes
             } else if self.lyrics.open && self.lyrics.editor.open {
                 self.lyric_escape(); // tapping ends first; then the editor goes back to the sheet
             } else if self.lyrics.open {
@@ -873,6 +882,9 @@ impl eframe::App for App {
         self.save_settings_when_settled(ctx);
         self.save_drops_when_settled(ctx);
         self.save_lyric_timing_when_settled(ctx);
+        if self.lyrics.open && self.lyrics.editor.open {
+            self.lyric_tick(ctx); // also while the window is minimized: a replay, a pause after a line
+        }
         self.close_request(ctx);
         self.finish_update(ctx);
         self.fit_window(ctx);
@@ -931,6 +943,7 @@ impl eframe::App for App {
             self.drops_sheet(ui, sheet_rect);
             self.lyrics_sheet(ui, sheet_rect, frame);
         });
+        self.was_typing = ctx.text_edit_focused();
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -950,7 +963,22 @@ impl eframe::App for App {
         // Out of sight at once: the saves below may take seconds, and a WaveForm started meanwhile must not find this
         // window, bring it forward and quit (it waits for this one to end instead: win::single_instance).
         win::hide_own_windows();
+        self.save_lyric_timings_aside();
         self.flush_saves(); // a name typed or a drop moved just before closing is kept
+        // A timing by hand that could not be saved is the one thing that cannot be made again: said, not lost unseen.
+        // The answers are read with the engine put aside, so that nothing asks it for more now.
+        let engine = self.engine.take();
+        while let Ok(msg) = self.rx.try_recv() {
+            if let Msg::LyricTiming { song, result } = msg {
+                self.lyric_timing_saved(song, result);
+            }
+        }
+        self.engine = engine;
+        let lost = self.lyrics.editor.not_saved();
+        if let Some((_, why)) = lost.first() {
+            let songs: Vec<&str> = lost.iter().map(|(s, _)| s.as_str()).collect();
+            win::message_box("WaveForm", &format!("Your timing of the lyrics of {} could not be saved:\n\n{why}", songs.join(", ")));
+        }
         if let Some(engine) = &self.engine {
             engine.shut_down();
         }

@@ -79,9 +79,9 @@ impl App {
                 views::quiet(ui, "Logo in the middle:");
                 ui.label(egui::RichText::new(if badge.is_empty() { "WaveForm's badge".to_string() } else { name }).font(theme::small()).color(theme::TEXT));
                 if views::button(ui, "Change in Settings…").on_hover_text("Use your own logo, such as your channel's").clicked() {
-                    self.settings_open = true;
-                    self.drops.open = false;
+                    self.close_drops(); // its clip stops, and its list is saved now
                     self.close_lyrics();
+                    self.settings_open = true;
                 }
             });
         }

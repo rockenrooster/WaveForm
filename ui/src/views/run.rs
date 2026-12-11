@@ -165,6 +165,12 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 views::quiet(ui, words);
             });
+            // Every video is measured for flashing; those over 3 flashes a second are marked amber in the list.
+            let flashy = run.finished.iter().filter(|f| f.path.is_some() && f.flash_over_s > 0.0).count();
+            if flashy > 0 {
+                let words = if flashy == 1 { "1 video flashes too much: marked amber below.".to_string() } else { format!("{flashy} videos flash too much: marked amber below.") };
+                ui.label(RichText::new(words).font(theme::small()).color(theme::CAUTION));
+            }
             if let Some(error) = &run.error {
                 ui.label(RichText::new(error).font(theme::small()).color(ERROR));
             }

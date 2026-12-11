@@ -24,8 +24,8 @@
 - **A world for every song.** Each song gets a scene that fits its mood (an ocean, an aurora, an eclipse, a city of
   cubes and more), built around the song's own cover art, in the cover's colours.
 - **It moves with the music.** Kicks, bass and the song's drops drive the picture: a ring and a flash where a drop
-  lands, a build-up before it. Every video is checked for flashing: never more than 3 flashes a second over a quarter
-  of the picture.
+  lands, a build-up before it. Every video is measured for flashing, and one that flashes more than 3 times a second
+  over a quarter of the picture is marked for you to check.
 - **Made for batches.** Set songs up one by one and add them to the queue: each keeps its own look and settings.
   Render them all, overnight if you like, and keep setting up the next ones while it works.
 - **Upload quality.** 2560 × 1440 at 60 fps with anti-aliasing and motion blur, or a quick draft to check a look.

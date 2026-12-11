@@ -26,6 +26,8 @@ pub struct Sheet {
     pub editor: super::lyric_timing::Editor,
     /// "Forget my timing…" was clicked once: the second click forgets.
     forget_asked: bool,
+    /// "Forget them…" (the lyrics given here) was clicked once.
+    forget_text_asked: bool,
     /// A development aid (WAVEFORM_SHEET=timing): the editor opens once the lyrics are read.
     pub editor_on_start: bool,
 }
@@ -51,20 +53,62 @@ fn style_name(style: &str) -> &'static str {
     }
 }
 
+/// A text file from another program: UTF-8 (with or without its mark), UTF-16 with its mark (Notepad's "Unicode"),
+/// else Windows' own code page for Western languages ("ANSI"), so that an é stays an é.
+pub fn any_text(bytes: &[u8]) -> String {
+    let utf16 = |b: &[u8], le: bool| {
+        let units: Vec<u16> = b.chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+        String::from_utf16_lossy(&units)
+    };
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        return utf16(rest, true);
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        return utf16(rest, false);
+    }
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_string();
+    }
+    // Windows-1252: Latin-1 but for 0x80 to 0x9F.
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š',
+        '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+    ];
+    bytes.iter().map(|&b| if (0x80..0xA0).contains(&b) { HIGH[(b - 0x80) as usize] } else { b as char }).collect()
+}
+
 fn gb(bytes: f64) -> String {
     if bytes >= 1e9 { format!("{:.1} GB", bytes / 1e9) } else { format!("{:.0} MB", (bytes / 1e6).max(1.0)) }
 }
 
 impl App {
     pub fn open_lyrics(&mut self) {
+        let was_open = self.lyrics.open;
         self.settings_open = false;
         self.close_drops();
         self.lyrics.open = true;
         let song = self.picture_song().map(|s| s.title.clone()).or_else(|| self.info.as_ref().and_then(|i| i.songs.first()).map(|s| s.title.clone()));
         if let Some(song) = song {
-            self.load_lyrics(&song);
+            if !was_open && self.lyrics.song.as_deref() == Some(song.as_str()) && !self.lyrics.loading {
+                // The song held from before is read again (a render may have timed it since); what was read shows
+                // meanwhile.
+                self.change_lyrics(json!({}));
+            } else {
+                self.load_lyrics(&song);
+            }
         }
         self.ask_speech();
+    }
+
+    /// The song list was read again: the song the sheet shows is read again too when its lyrics changed (a render
+    /// timed it, an LRC was changed outside the app).
+    pub fn lyrics_follow_list(&mut self, old_stamp: Option<f64>) {
+        let Some(song) = self.lyrics.song.clone().filter(|_| self.lyrics.open && !self.lyrics.loading) else { return };
+        let stamp = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| s.title == song)).map(|s| s.lyrics_stamp);
+        if old_stamp.is_some() && stamp.is_some() && old_stamp != stamp && self.lyrics.editing.is_none() {
+            self.change_lyrics(json!({}));
+        }
     }
 
     pub fn close_lyrics(&mut self) {
@@ -84,10 +128,10 @@ impl App {
         }
         self.save_lyric_timing_now();
         self.stop_lyric_playing();
-        self.lyrics.editor.clear(); // the next song's lines come with its answer
+        self.lyrics.editor.put_aside(); // the next song's lines come with its answer; unsaved ones are kept
         self.lyrics.song = Some(song.to_string());
         (self.lyrics.state, self.lyrics.error, self.lyrics.editing) = (None, None, None);
-        self.lyrics.forget_asked = false;
+        (self.lyrics.forget_asked, self.lyrics.forget_text_asked) = (false, false);
         self.change_lyrics(json!({}));
     }
 
@@ -256,7 +300,7 @@ impl App {
             chosen = Some(titles[i - 1].clone());
         }
         let mut pick = current.clone();
-        egui::ComboBox::from_id_salt("lyrics-song").selected_text(&current).width(260.0).height(420.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("lyrics-song").selected_text(&current).width(260.0).height(420.0).truncate().show_ui(ui, |ui| {
             for title in &titles {
                 ui.selectable_value(&mut pick, title.clone(), title);
             }
@@ -292,6 +336,11 @@ impl App {
         ui.add_space(2.0);
         if let Some(error) = &self.lyrics.error {
             ui.label(RichText::new(error).font(theme::small()).color(ERROR));
+        }
+        // A timing by hand that could not be saved: said for as long as it lasts. It is kept, and tried again.
+        for (song, why) in self.lyrics.editor.not_saved() {
+            let words = format!("Your timing of {song} is not saved: {why}. It is kept: open it in Timing to try again.");
+            ui.label(RichText::new(words).font(theme::small()).color(ERROR));
         }
         let Some(state) = self.lyrics.state.clone() else {
             views::quiet(ui, if self.lyrics.loading { "Reading the song's lyrics…" } else { "" });
@@ -390,7 +439,7 @@ impl App {
                 if response.clicked() {
                     if self.lyrics.forget_asked {
                         self.lyrics.forget_asked = false;
-                        self.lyrics.editor.clear();
+                        self.lyrics.editor.forget(&song);
                         self.change_lyrics(json!({"forget_timing": true}));
                     } else {
                         self.lyrics.forget_asked = true;
@@ -437,16 +486,29 @@ impl App {
             {
                 match std::fs::read(&file) {
                     Ok(bytes) => {
-                        let text = String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string();
+                        let text = any_text(&bytes);
+                        self.lyrics.editor.forget(&song);
                         self.change_lyrics(json!({"text": text}));
                     }
                     Err(e) => self.lyrics.error = Some(format!("{}: {e}", file.display())),
                 }
             }
-            if state.from.as_deref() == Some("app")
-                && views::button(ui, "Forget them").on_hover_text("The lyrics given here go; the song file's own, if any, are used").clicked()
-            {
-                self.change_lyrics(json!({"text": ""}));
+            if state.from.as_deref() == Some("app") {
+                // Two steps, as Forget my timing: the lyrics and their timing go together.
+                let label = if self.lyrics.forget_text_asked { "Forget them?" } else { "Forget them…" };
+                let hover = if state.timed.as_deref() == Some("hand") {
+                    "The lyrics given here go, and your timing of them; the song file's own, if any, are used"
+                } else {
+                    "The lyrics given here go; the song file's own, if any, are used"
+                };
+                if views::button(ui, label).on_hover_text(hover).clicked() {
+                    if std::mem::take(&mut self.lyrics.forget_text_asked) {
+                        self.lyrics.editor.forget(&song);
+                        self.change_lyrics(json!({"text": ""}));
+                    } else {
+                        self.lyrics.forget_text_asked = true;
+                    }
+                }
             }
         });
         if let Some(frac) = timing_here {
@@ -470,6 +532,7 @@ impl App {
             ui.add(egui::TextEdit::multiline(&mut text).desired_rows(14).desired_width(f32::INFINITY).hint_text("The lyrics, one sung line a line"));
             ui.horizontal(|ui| {
                 if views::accent_button(ui, "Save", true).clicked() {
+                    self.lyrics.editor.forget(&song); // new words: a timing of the old ones is no more
                     self.change_lyrics(json!({"text": text}));
                     keep = false;
                 }

@@ -335,7 +335,7 @@ def still(req: dict) -> int:
         a.ring = "none"
     from . import lyrics as lyr, timing
     lrc = lyr.path_for(gl.ROOT, song.name)
-    lines = lyr.parse_lrc(lrc.read_text(encoding="utf-8-sig"), song.f.duration) if timing.wanted(cfg, song.name) and lrc.is_file() else []
+    lines = lyr.parse_lrc(lyr.read_text_any(lrc), song.f.duration) if timing.wanted(cfg, song.name) and lrc.is_file() else []
     for it in items:
         scene, at = it.get("look", "default"), str(it.get("at", "drop"))
         try:
@@ -549,11 +549,20 @@ def audio(req: dict) -> int:
     song = _song_path(req["song"])
     out = Path(req["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
-    start, dur = max(0.0, float(req.get("start", 0.0))), max(0.5, min(900.0, float(req.get("seconds", 10.0))))   # a whole song: tapping lyrics
+    start, dur = max(0.0, float(req.get("start", 0.0))), max(0.5, min(1800.0, float(req.get("seconds", 10.0))))  # a whole song: timing lyrics
+    rate = 48000
+    if dur > 900.0:
+        from .__main__ import _duration
+        if _duration(song) - start > 900.0:
+            rate = 24000                                             # past 15 minutes: no more memory in the app than 15
     part = out.with_name(f"{out.stem}.{os.getpid()}.part.wav")          # a killed cut leaves no half clip under the name
     try:
-        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(song), "-vn",
-                            "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(part)], capture_output=True, text=True)
+        try:
+            r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(song), "-vn",
+                                "-ac", "2", "-ar", str(rate), "-c:a", "pcm_s16le", str(part)], capture_output=True, text=True,
+                               timeout=120)
+        except subprocess.TimeoutExpired:
+            raise OSError("cutting the song took too long: is the drive it is on still there?") from None
         if r.returncode != 0:
             raise OSError(f"ffmpeg could not cut the song: {r.stderr.strip()[-300:]}")
         config.replace(part, out)
@@ -596,8 +605,8 @@ def lyrics(req: dict) -> int:
 
     def own() -> bool:
         try:
-            return lrc.is_file() and not timing.is_auto(lrc.read_text(encoding="utf-8-sig"))
-        except (OSError, UnicodeDecodeError):
+            return lrc.is_file() and not timing.is_auto(lyr.read_text_any(lrc))
+        except OSError:
             return False
 
     if "text" in req:
@@ -617,11 +626,13 @@ def lyrics(req: dict) -> int:
             txt.unlink(missing_ok=True)
     if "timing" in req:
         body = timing.hand_lrc(title, (req["timing"] or {}).get("lines") if isinstance(req["timing"], dict) else None)
-        if lrc.is_file() and not timing.is_hand(lrc.read_text(encoding="utf-8-sig")):
-            config.replace(lrc, before)                         # the first save by hand keeps what it replaces
-        config.write_atomic(lrc, body)
+        if lrc.is_file():
+            old = lyr.read_text_any(lrc)
+            if not timing.is_hand(old):
+                config.write_atomic(before, old)                # the first save by hand keeps what it replaces (a copy:
+        config.write_atomic(lrc, body)                          # the song has an LRC at every moment)
     if req.get("forget_timing"):
-        if lrc.is_file() and timing.is_hand(lrc.read_text(encoding="utf-8-sig")):
+        if lrc.is_file() and timing.is_hand(lyr.read_text_any(lrc)):
             config.replace(lrc, lrc.with_name(lrc.name + ".old"))
         if before.is_file():
             config.replace(before, lrc)
@@ -671,15 +682,17 @@ def lyrics(req: dict) -> int:
         else:
             if not timing.ready():
                 raise ValueError("The speech model is not downloaded yet (Settings, Lyrics).")
+            seen = lyr.read_text_any(lrc) if lrc.is_file() else None
             with quiet():
                 body, heard = timing.time_lyrics(song, text, 0.0, title, lambda x: say({"event": "progress", "frac": round(x, 3)}),
                                                  timing.skip_parens(config.load(), title))
-            config.write_atomic(lrc, body)
+            if not timing.write_if_unchanged(lrc, body, seen):
+                heard = None                                    # a timing by hand saved meanwhile is kept, not written over
     cfg = config.load()
     text, src = timing.written(root, song)
     lines, timed, kind, marked = [], [], None, True
     if lrc.is_file():
-        body = lrc.read_text(encoding="utf-8-sig")
+        body = lyr.read_text_any(lrc)
         lines = [[round(l.t0, 2), l.text] for l in lyr.parse_lrc(body)]
         timed = lyr.editor_lines(body)                            # for the app's timing editor: every line, in order
         kind = "hand" if timing.is_hand(body) else "auto" if timing.is_auto(body) else "own"

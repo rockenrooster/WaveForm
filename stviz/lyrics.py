@@ -194,11 +194,24 @@ def path_for(root: Path, title: str) -> Path:
     return Path(root) / "lyrics" / f"{title}.lrc"
 
 
+def read_text_any(path: Path) -> str:
+    """A text file from another program (an LRC from a lyrics editor): UTF-8 with or without its mark, UTF-16 with its
+    mark (Notepad's "Unicode"), else Windows' code page for Western languages ("ANSI"), so that an é stays an é.
+    Raises OSError only."""
+    b = Path(path).read_bytes()
+    if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return b.decode("utf-16", errors="replace")
+    try:
+        return b.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return b.decode("cp1252", errors="replace")
+
+
 def load(root: Path, title: str, duration: float | None = None) -> list[Lyric]:
     p = path_for(root, title)
     try:
-        return parse_lrc(p.read_text(encoding="utf-8-sig"), duration)
-    except (OSError, UnicodeDecodeError):
+        return parse_lrc(read_text_any(p), duration)
+    except OSError:
         return []
 
 

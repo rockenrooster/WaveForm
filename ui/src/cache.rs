@@ -53,7 +53,7 @@ fn modified(path: &Path) -> u64 {
 }
 
 /// FNV-1a: a stable 64-bit name for a key (std's hasher is not stable across builds).
-fn fnv(text: &str) -> u64 {
+pub fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
 }
 

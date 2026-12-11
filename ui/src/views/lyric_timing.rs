@@ -115,22 +115,54 @@ impl Line {
     }
 }
 
+/// What kept a start from going where it was asked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stop {
+    /// The line above (a line starts at least 0.05 s after it).
+    Above,
+    /// The song's end (with Alt: the last line after it would pass the end).
+    End,
+}
+
+/// What `set_start` did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Set {
+    /// The lines changed. Not when the line could not move at all: it then keeps its doubt and its word times.
+    changed: bool,
+    stop: Option<Stop>,
+}
+
 /// Sets line `i` to start at `t` (the plan's section 6). It cannot go before the line above (+0.05 s) nor past the
 /// song's end; its words and end move with it, or go when they were guesses; its doubt goes. Lines after it that it
 /// would now start on top of move to where the line before them has been sung, and are marked "moved". With
-/// `all_after`, every line after it moves as far as it did instead. Returns true when the line above stopped it.
-fn set_start(lines: &mut [Line], i: usize, t: f64, all_after: bool, song_end: f64) -> bool {
+/// `all_after`, every line after it moves as far as it did instead (as far as the song's end lets the last of them).
+fn set_start(lines: &mut [Line], i: usize, t: f64, all_after: bool, song_end: f64) -> Set {
     let above = lines[..i].iter().rev().find_map(|l| l.t0);
     let lo = above.map_or(0.0, |p| p + AFTER_S);
-    let hi = (song_end - 0.1).max(lo);
-    let stopped = above.is_some() && t < lo - 1e-9;
+    let mut hi = (song_end - 0.1).max(lo);
     let old = lines[i].t0;
+    if all_after
+        && let Some(o) = old
+        && let Some(last) = lines[i + 1..].iter().filter_map(|l| l.t0).reduce(f64::max)
+    {
+        hi = hi.min(o + (song_end - 0.1 - last).max(0.0)).max(lo);
+    }
+    let stop = if above.is_some() && t < lo - 1e-9 {
+        Some(Stop::Above)
+    } else if t > hi + 1e-9 {
+        Some(Stop::End)
+    } else {
+        None
+    };
     // A line that starts with the one above (a timing by listening can place two so) is not moved later when it is
     // asked to go earlier: it stays.
     let t = match old {
         Some(o) if o < lo && t < o => o,
         _ => t.clamp(lo, hi),
     };
+    if old.is_some_and(|o| (o - t).abs() < 1e-9) {
+        return Set { changed: false, stop };
+    }
     let line = &mut lines[i];
     match old {
         Some(o) if !matches!(line.check, Some(Check::Unheard | Check::Odd)) => line.shift(t - o),
@@ -147,7 +179,7 @@ fn set_start(lines: &mut [Line], i: usize, t: f64, all_after: bool, song_end: f6
                 l.shift(t - o);
             }
         }
-        return stopped;
+        return Set { changed: true, stop };
     }
     let mut prev = i;
     for j in i + 1..lines.len() {
@@ -161,7 +193,7 @@ fn set_start(lines: &mut [Line], i: usize, t: f64, all_after: bool, song_end: f6
         lines[j].check = Some(Check::Moved);
         prev = j;
     }
-    stopped
+    Set { changed: true, stop }
 }
 
 /// The line being sung at `now`: the last one started, until the next starts, or until 1.5 s after it has been sung
@@ -231,8 +263,8 @@ struct Tap {
 enum Audio {
     #[default]
     None,
-    /// The whole song asked of the engine, as a WAV file.
-    Asked(PathBuf),
+    /// The whole song asked of the engine, as a WAV file, and when.
+    Asked(PathBuf, Instant),
     /// Read into memory off the window's thread, with its loudness.
     Reading(Receiver<Result<(Sound, Vec<f32>), String>>),
     Ready(Player),
@@ -266,8 +298,8 @@ pub struct Editor {
     reveal: bool,
     follow_lit: bool,
     last_lit: Option<usize>,
-    /// "It cannot start before the line above." since when.
-    stopped_note: Option<Instant>,
+    /// A start was kept from where it was asked (line, why), since when: "It cannot start before the line above."
+    stopped_note: Option<(Instant, usize, Stop)>,
     dirty: Option<Instant>,
     in_flight: usize,
     save_error: Option<String>,
@@ -276,11 +308,55 @@ pub struct Editor {
     /// Later, Undo) is no timing by hand.
     taken: Vec<Line>,
     sent: Vec<Line>,
+    /// Timings by hand of other songs, not saved yet when the editor took another song (a save failed, or was still on
+    /// its way): kept until one is saved, and taken again with their song.
+    unsaved: Vec<Unsaved>,
     /// A development aid for screenshots: the song shown as playing at this second, without sound.
     fake_at: Option<f64>,
 }
 
+/// A timing by hand put aside unsaved (`Editor::unsaved`).
+struct Unsaved {
+    song: String,
+    lines: Vec<Line>,
+    taken: Vec<Line>,
+    /// Saves of it still on their way, and the last one's error.
+    in_flight: usize,
+    error: Option<String>,
+}
+
 impl Editor {
+    /// Another song comes: lines that are not saved yet (a save failed, or is on its way) are put aside under their
+    /// song, then the editor lets go of them. A timing set by hand is the one thing WaveForm cannot make again.
+    pub fn put_aside(&mut self) {
+        if let Some(song) = self.song.clone()
+            && self.edited()
+            && (self.save_error.is_some() || self.in_flight > 0 || self.dirty.is_some())
+        {
+            self.unsaved.retain(|u| u.song != song);
+            self.unsaved.push(Unsaved {
+                song,
+                lines: self.lines.clone(),
+                taken: self.taken.clone(),
+                in_flight: self.in_flight,
+                error: self.save_error.clone(),
+            });
+        }
+        self.clear();
+    }
+
+    /// The timings by hand that could not be saved (song, why), this one's first.
+    pub fn not_saved(&self) -> Vec<(String, String)> {
+        let own = self.song.clone().zip(self.save_error.clone());
+        own.into_iter().chain(self.unsaved.iter().filter_map(|u| Some((u.song.clone(), u.error.clone()?)))).collect()
+    }
+
+    /// The song's timing by hand is given up (Forget my timing): nothing of it is kept aside.
+    pub fn forget(&mut self, song: &str) {
+        self.unsaved.retain(|u| u.song != song);
+        self.clear();
+    }
+
     /// Lets go of the song's lines (another song comes, or they changed from the sheet). Answers to saves still on
     /// their way are then the sheet's.
     pub fn clear(&mut self) {
@@ -319,6 +395,12 @@ impl Editor {
         self.tap = None;
         (self.dirty, self.save_error, self.saved_any, self.stopped_note) = (None, None, false, None);
         self.reveal = true;
+        // Its timing by hand put aside unsaved comes back, and is saved again a moment later.
+        if let Some(k) = self.unsaved.iter().position(|u| u.song == song) {
+            let u = self.unsaved.remove(k);
+            (self.lines, self.taken, self.sent) = (u.lines, u.taken.clone(), u.taken);
+            (self.in_flight, self.save_error, self.dirty) = (u.in_flight, u.error, Some(Instant::now()));
+        }
     }
 
     fn player(&mut self) -> Option<&mut Player> {
@@ -410,13 +492,29 @@ impl Editor {
         matches!(self.audio, Audio::Ready(_)) || self.fake_at.is_some()
     }
 
-    /// Sets the selected line's start, with the note when the line above stopped it.
-    fn set_selected(&mut self, t: f64, all_after: bool, song_end: f64) {
+    /// Sets the selected line's start, with a note when it could not go where it was asked. Returns whether the lines
+    /// changed.
+    fn set_selected(&mut self, t: f64, all_after: bool, song_end: f64) -> bool {
         let i = self.selected;
-        if set_start(&mut self.lines, i, t, all_after, song_end) {
-            self.stopped_note = Some(Instant::now());
+        let set = set_start(&mut self.lines, i, t, all_after, song_end);
+        if let Some(stop) = set.stop {
+            self.stopped_note = Some((Instant::now(), i, stop));
         }
-        self.changed();
+        if set.changed {
+            self.changed();
+        }
+        set.changed
+    }
+
+    /// The note for a start kept from where it was asked, for its 3 s.
+    fn stop_words(&self) -> Option<String> {
+        let (_, i, stop) = self.stopped_note?;
+        Some(match (self.tap.is_some(), stop) {
+            (false, Stop::Above) => "It cannot start before the line above.".to_string(),
+            (false, Stop::End) => "It cannot start after the song's end.".to_string(),
+            (true, Stop::Above) => format!("Line {} cannot start before the line above: it starts just after it.", i + 1),
+            (true, Stop::End) => format!("Line {} cannot start after the song's end.", i + 1),
+        })
     }
 }
 
@@ -464,14 +562,14 @@ impl App {
         static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let out = crate::cache::data_dir().join("audio").join(format!("{key}{WHOLE}{}-{n}.wav", std::process::id()));
-        e.audio = Audio::Asked(out.clone());
-        engine.audio(song, 0.0, 900.0, &out);
+        e.audio = Audio::Asked(out.clone(), Instant::now());
+        engine.audio(song, 0.0, 1800.0, &out); // the engine cuts what there is, up to 30 minutes
     }
 
     /// Returns true when the clip was the editor's.
     pub fn lyric_audio_arrived(&mut self, asked: &PathBuf, result: &Result<(PathBuf, f64), String>, ctx: &egui::Context) -> bool {
         let e = &mut self.lyrics.editor;
-        if !matches!(&e.audio, Audio::Asked(out) if out == asked) {
+        if !matches!(&e.audio, Audio::Asked(out, _) if out == asked) {
             // A whole song cut for a song no longer shown (another was chosen, the sheet closed): tens of MB, gone.
             if asked.file_name().is_some_and(|n| n.to_string_lossy().contains(WHOLE)) {
                 if let Ok((path, _)) = result {
@@ -515,34 +613,62 @@ impl App {
                     p.set_position(point);
                 }
             }
-        } else if !e.open && e.dirty.is_none() && e.in_flight == 0 {
-            e.song = None; // changed from the sheet (forgotten, given again, timed again): taken afresh next time
+        } else if e.dirty.is_none() && e.in_flight == 0 && e.save_error.is_none() {
+            if !e.open {
+                // Changed from the sheet (timed again, read again): taken afresh next time. A timing that could not be
+                // saved stays; new words given forget it first (`forget`).
+                e.song = None;
+            } else if !e.edited() {
+                // Open, nothing changed in it yet, and the song's lines changed meanwhile (read again after a render
+                // timed it): the new ones are the truth.
+                let selected = e.selected;
+                let mut fresh = Editor::default();
+                fresh.take(song, &state);
+                if fresh.lines != e.taken {
+                    e.take(song, &state);
+                    e.selected = selected.min(e.lines.len().saturating_sub(1));
+                }
+            }
         }
     }
 
     /// The answer to one of the editor's saves.
     pub fn lyric_timing_saved(&mut self, song: String, result: Result<Box<Lyrics>, String>) {
         let e = &mut self.lyrics.editor;
-        if e.song.as_deref() == Some(song.as_str()) {
+        let held = e.song.as_deref() == Some(song.as_str());
+        if held {
             e.in_flight = e.in_flight.saturating_sub(1);
+            match &result {
+                Ok(_) => (e.save_error, e.saved_any) = (None, true),
+                Err(message) => e.save_error = Some(message.clone()),
+            }
+        } else if let Some(k) = e.unsaved.iter().position(|u| u.song == song) {
+            let u = &mut e.unsaved[k];
+            u.in_flight = u.in_flight.saturating_sub(1);
+            u.error = result.as_ref().err().cloned();
+            if u.in_flight == 0 && u.error.is_none() {
+                e.unsaved.remove(k); // saved after all
+            }
+        } else if let Err(message) = &result {
+            self.lyrics.error = Some(format!("{song}: the timing was not saved. {message}"));
         }
-        match result {
-            Ok(state) => {
-                if e.song.as_deref() == Some(song.as_str()) {
-                    e.save_error = None;
-                    e.saved_any = true;
-                }
-                if self.lyrics.song.as_deref() == Some(song.as_str()) {
-                    self.lyrics.state = Some(*state);
-                }
+        if let Ok(state) = result {
+            if self.lyrics.song.as_deref() == Some(song.as_str()) {
+                self.lyrics.state = Some(*state);
             }
-            Err(message) => {
-                if e.song.as_deref() == Some(song.as_str()) {
-                    e.save_error = Some(message);
-                } else {
-                    self.lyrics.error = Some(format!("{song}: the timing was not saved. {message}"));
-                }
+            // The song list and the stills follow; the editor still open on the song does this when it is left.
+            if !(held && self.lyrics.editor.open) {
+                self.refresh();
             }
+        }
+    }
+
+    /// Before the app closes: the timings put aside unsaved are sent once more.
+    pub fn save_lyric_timings_aside(&mut self) {
+        let Some(engine) = &self.engine else { return };
+        for u in self.lyrics.editor.unsaved.iter_mut().filter(|u| u.in_flight == 0) {
+            u.in_flight += 1;
+            engine.save_lyric_timing(&u.song, Value::Array(u.lines.iter().map(Line::json).collect()));
         }
     }
 
@@ -573,8 +699,8 @@ impl App {
         self.stop_lyric_playing();
         let e = &mut self.lyrics.editor;
         e.open = false;
-        if e.saved_any || e.in_flight > 0 {
-            self.refresh(); // the song list and the stills follow the timing
+        if e.saved_any && e.in_flight == 0 {
+            self.refresh(); // the song list and the stills follow the timing (a save on its way does it when it is in)
         }
     }
 
@@ -645,14 +771,21 @@ impl App {
             return;
         }
         e.remember();
-        e.set_selected(now - TAP_LEAD_S, false, seconds);
+        if !e.set_selected(now - TAP_LEAD_S, false, seconds) {
+            e.history.pop(); // nothing changed: nothing to undo
+        }
     }
 
-    fn lyric_nudge(&mut self, dt: f64, all_after: bool, seconds: f64) {
+    /// Earlier or Later. `held`: the key's repeat while it is held, one undo step with its first press.
+    fn lyric_nudge(&mut self, dt: f64, all_after: bool, seconds: f64, held: bool) {
         let e = &mut self.lyrics.editor;
         let Some(t) = e.lines.get(e.selected).and_then(|l| l.t0) else { return };
-        e.remember();
-        e.set_selected(t + dt, all_after, seconds);
+        if !held {
+            e.remember();
+        }
+        if !e.set_selected(t + dt, all_after, seconds) && !held {
+            e.history.pop();
+        }
         let was_paused = e.replay.map_or(!e.playing(), |(_, p)| p);
         e.replay = Some((Instant::now(), was_paused));
     }
@@ -684,8 +817,12 @@ impl App {
             return;
         }
         if let Some(lines) = e.history.pop() {
+            // What was taken back is shown: the first line it changes is selected and scrolled to.
+            let first = lines.iter().zip(&e.lines).position(|(a, b)| a != b);
             e.lines = lines;
-            e.selected = e.selected.min(e.lines.len().saturating_sub(1));
+            e.selected = first.unwrap_or(e.selected).min(e.lines.len().saturating_sub(1));
+            e.reveal = first.is_some();
+            e.hand_scrolled = None;
             e.changed();
         }
     }
@@ -751,10 +888,10 @@ impl App {
             Keys {
                 space: pressed_once(i, Key::Space),
                 enter: pressed_once(i, Key::Enter),
-                left: i.consume_key(Modifiers::NONE, Key::ArrowLeft),
-                right: i.consume_key(Modifiers::NONE, Key::ArrowRight),
-                up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
-                down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                left: presses(i, Key::ArrowLeft),
+                right: presses(i, Key::ArrowRight),
+                up: presses(i, Key::ArrowUp).0,
+                down: presses(i, Key::ArrowDown).0,
                 right_key: pressed_once(i, Key::R),
                 next: pressed_once(i, Key::N),
                 undo: i.consume_key(Modifiers::COMMAND, Key::Z),
@@ -782,11 +919,12 @@ impl App {
             self.lyric_starts_now(seconds);
         }
         let step = if k.shift { NUDGE_BIG_S } else { NUDGE_S };
-        if k.left {
-            self.lyric_nudge(-step, k.alt, seconds);
+        // Held, an arrow goes on moving the line (Windows repeats it); taking that back is one Ctrl+Z.
+        if let (true, fresh) = k.left {
+            self.lyric_nudge(-step, k.alt, seconds, !fresh);
         }
-        if k.right {
-            self.lyric_nudge(step, k.alt, seconds);
+        if let (true, fresh) = k.right {
+            self.lyric_nudge(step, k.alt, seconds, !fresh);
         }
         let playing = self.lyrics.editor.playing();
         let (sel, n) = (self.lyrics.editor.selected, self.lyrics.editor.lines.len());
@@ -808,8 +946,17 @@ impl App {
     }
 
     /// What happens with time: the sound read, a replay after Earlier or Later, a pause point, the list following.
-    fn lyric_tick(&mut self, ctx: &egui::Context) {
+    /// Called from `logic` too, so it goes on while the window is minimized.
+    pub(crate) fn lyric_tick(&mut self, ctx: &egui::Context) {
         let e = &mut self.lyrics.editor;
+        if let Audio::Asked(_, since) = &e.audio {
+            // The engine cuts a song in seconds. Stuck (a drive gone, a broken file): said, with Try again.
+            if since.elapsed() > Duration::from_secs(150) {
+                e.audio = Audio::Failed("the song took too long to cut".into());
+            } else {
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
+        }
         if let Audio::Reading(rx) = &e.audio {
             match rx.try_recv() {
                 Ok(Ok((sound, level))) => {
@@ -856,7 +1003,7 @@ impl App {
         if playing || e.scrub.is_some() {
             ctx.request_repaint_after(Duration::from_millis(16));
         }
-        if e.stopped_note.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) {
+        if e.stopped_note.is_some_and(|(t, ..)| t.elapsed() > Duration::from_secs(3)) {
             e.stopped_note = None;
         }
         if e.stopped_note.is_some() {
@@ -885,6 +1032,10 @@ impl App {
         head.label(RichText::new("Timing").font(theme::semibold(theme::HEADING)).color(TEXT));
         head.add_space(12.0);
         if let Some(pick) = self.lyrics_song_picker(&mut head) {
+            // A song being timed by listening is not timed by hand meanwhile: the sheet shows it, and how far it is.
+            if self.lyrics.timing.as_ref().is_some_and(|(s, _)| *s == pick) {
+                self.leave_lyric_editor();
+            }
             self.load_lyrics(&pick);
         }
         head.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -895,8 +1046,14 @@ impl App {
             }
             ui.add_space(4.0);
             let e = &self.lyrics.editor;
+            let not_saved = e.not_saved();
             if let Some(err) = &e.save_error {
                 ui.add(egui::Label::new(RichText::new(format!("Not saved: {err}")).font(theme::small()).color(ERROR)).truncate()).on_hover_text(err.as_str());
+            } else if let Some((other, err)) = not_saved.first() {
+                // Another song's timing, put aside unsaved: it is kept, and comes back with its song.
+                let words = format!("{other}: not saved");
+                let why = format!("Your timing of {other} could not be saved: {err}\nIt is kept: choose the song again to try once more.");
+                ui.add(egui::Label::new(RichText::new(words).font(theme::small()).color(ERROR)).truncate()).on_hover_text(why);
             } else if e.dirty.is_some() || e.in_flight > 0 {
                 ui.label(RichText::new("Saving…").font(theme::small()).color(QUIET));
             } else if e.saved_any {
@@ -907,8 +1064,13 @@ impl App {
         let state = self.lyrics.state.clone();
         let list_rect = at(0.0, 74.0, w, (h - 98.0 - 74.0).max(40.0));
         if state.is_none() || self.lyrics.editor.lines.is_empty() {
-            let words = if state.is_none() { "Reading the song's lyrics…" } else { "No lyrics for this song. Done takes you back to give them." };
-            ui.painter().text(list_rect.center(), Align2::CENTER_CENTER, words, theme::small(), QUIET);
+            let (words, color) = match (&state, &self.lyrics.error) {
+                (None, Some(error)) => (format!("The song's lyrics could not be read: {error}"), ERROR),
+                (None, None) => ("Reading the song's lyrics…".to_string(), QUIET),
+                _ => ("No lyrics for this song. Done takes you back to give them.".to_string(), QUIET),
+            };
+            let galley = ui.painter().layout(words, theme::small(), color, (list_rect.width() - 40.0).max(100.0));
+            ui.painter().galley(list_rect.center() - galley.size() / 2.0, galley, color);
             self.lyric_song_row(ui, at(0.0, h - 88.0, w, 44.0), seconds);
             ui.painter().hline(full.left()..=full.right(), full.top() + h - 94.0, Stroke::new(1.0, HAIRLINE));
             self.lyric_buttons(ui, at(0.0, h - 36.0, w, 36.0), limit, false);
@@ -932,9 +1094,14 @@ impl App {
             painter.circle_filled(pos2(rect.left() + 14.0, y), 4.0, VIOLET);
             let mut x = rect.left() + 26.0;
             x = painter.text(pos2(x, y), Align2::LEFT_CENTER, "Tap through", theme::semibold(12.0), TEXT).right() + 12.0;
-            x = painter.text(pos2(x, y), Align2::LEFT_CENTER, "Press", theme::small(), TEXT.gamma_multiply(0.85)).right() + 6.0;
-            x = key_box(&painter, pos2(x, y), "Enter", false, true).right() + 6.0;
-            painter.text(pos2(x, y), Align2::LEFT_CENTER, "the moment each line starts.", theme::small(), TEXT.gamma_multiply(0.85));
+            if let Some(note) = e.stop_words() {
+                // A tap that could not go where it was made: said here, where the eyes are, for 3 s.
+                painter.text(pos2(x, y), Align2::LEFT_CENTER, note, theme::small(), CAUTION);
+            } else {
+                x = painter.text(pos2(x, y), Align2::LEFT_CENTER, "Press", theme::small(), TEXT.gamma_multiply(0.85)).right() + 6.0;
+                x = key_box(&painter, pos2(x, y), "Enter", false, true).right() + 6.0;
+                painter.text(pos2(x, y), Align2::LEFT_CENTER, "the moment each line starts.", theme::small(), TEXT.gamma_multiply(0.85));
+            }
             let next = format!("Next: line {} of {}", e.selected + 1, e.lines.len());
             painter.text(pos2(rect.right() - 12.0, y), Align2::RIGHT_CENTER, next, theme::small(), QUIET);
             return;
@@ -951,8 +1118,8 @@ impl App {
             let galley = painter.layout(format!("The song cannot be played: {why}"), theme::small(), CAUTION, room.max(100.0));
             let galley = if galley.rows.len() > 1 { painter.layout_no_wrap(format!("The song cannot be played: {}…", short(&why, 60)), theme::small(), CAUTION) } else { galley };
             painter.galley(pos2(rect.left(), y - galley.size().y / 2.0), galley, CAUTION);
-        } else if e.stopped_note.is_some() {
-            painter.text(pos2(rect.left(), y), Align2::LEFT_CENTER, "It cannot start before the line above.", theme::small(), CAUTION);
+        } else if let Some(note) = e.stop_words() {
+            painter.text(pos2(rect.left(), y), Align2::LEFT_CENTER, note, theme::small(), CAUTION);
         } else {
             let edited = e.edited();
             let kind = if edited || state.timed.as_deref() == Some("hand") {
@@ -1085,7 +1252,9 @@ impl App {
                 }
                 job.wrap = egui::text::TextWrapping { max_width: (right_edge - (row.left() + 100.0)).max(40.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
+                let cut = galley.elided;
                 ui.painter().galley(pos2(row.left() + 100.0, y - galley.size().y / 2.0), galley, TEXT);
+                let response = if cut && !tapping { response.on_hover_text(line.text.as_str()) } else { response };
                 if response.clicked() {
                     clicked = Some(i);
                 }
@@ -1223,7 +1392,7 @@ impl App {
     fn lyric_buttons(&mut self, ui: &mut Ui, rect: Rect, seconds: f64, any: bool) {
         let e = &self.lyrics.editor;
         let ready = e.sound_ready() && any;
-        let getting = matches!(e.audio, Audio::Asked(_) | Audio::Reading(_) | Audio::None) && e.fake_at.is_none();
+        let getting = matches!(e.audio, Audio::Asked(..) | Audio::Reading(_) | Audio::None) && e.fake_at.is_none();
         let playing = e.playing();
         let slot = |x: f32, width: f32| Rect::from_min_size(pos2(rect.left() + x, rect.top()), vec2(width, rect.height()));
         let from_right = |x: f32, width: f32| Rect::from_min_size(pos2(rect.right() - x - width, rect.top()), vec2(width, rect.height()));
@@ -1255,8 +1424,17 @@ impl App {
         let doubted = e.lines.get(e.selected).is_some_and(|l| l.check.is_some());
         let can_undo = !e.history.is_empty();
         let play_style = if none_timed { Style::Plain } else { Style::Accent };
+        let failed = matches!(e.audio, Audio::Failed(_));
         if getting && any {
             key_button(ui, slot(0.0, 136.0), "Getting the song…", None, Icon::None, Style::Plain, false, "timing-play");
+        } else if failed {
+            // The song could not be cut, read or played (a headset unplugged, the device busy): ask for it again.
+            if key_button(ui, slot(0.0, 136.0), "Try again", None, Icon::None, Style::Plain, true, "timing-play").on_hover_text("Gets the song again").clicked() {
+                let song = self.lyrics.editor.song.clone().or_else(|| self.lyrics.song.clone());
+                if let Some(song) = song {
+                    self.fetch_lyric_sound(&song);
+                }
+            }
         } else {
             let (label, icon) = if playing { ("Pause", Icon::Pause) } else { ("Play line", Icon::Play) };
             let r = key_button(ui, slot(0.0, 136.0), label, Some(("Space", false)), icon, play_style, ready, "timing-play")
@@ -1272,13 +1450,13 @@ impl App {
             .on_hover_text("0.1 s earlier. Shift: 0.5 s. Alt: this line and every line after it")
             .clicked()
         {
-            self.lyric_nudge(-step, alt, seconds);
+            self.lyric_nudge(-step, alt, seconds, false);
         }
         if key_button(ui, slot(244.0, 90.0), "Later", Some(("→", false)), Icon::None, Style::Plain, has_time && any, "timing-later")
             .on_hover_text("0.1 s later. Shift: 0.5 s. Alt: this line and every line after it")
             .clicked()
         {
-            self.lyric_nudge(step, alt, seconds);
+            self.lyric_nudge(step, alt, seconds, false);
         }
         let r = key_button(ui, slot(346.0, 140.0), "Starts now", Some(("Enter", false)), Icon::None, Style::Plain, playing && any, "timing-now")
             .on_hover_text("The selected line starts at this moment of the song")
@@ -1336,22 +1514,29 @@ impl App {
 /// A key pressed this frame (no Ctrl), its repeats taken with it: held down, it acts once. Space held must not play
 /// and pause over and over, nor Enter held tap line after line.
 fn pressed_once(i: &mut egui::InputState, key: Key) -> bool {
-    let mut first = false;
+    presses(i, key).1
+}
+
+/// A key's presses this frame (no Ctrl; Shift and Alt allowed), taken: (pressed at all, pressed afresh: not only the
+/// repeats of a key held).
+fn presses(i: &mut egui::InputState, key: Key) -> (bool, bool) {
+    let (mut any, mut first) = (false, false);
     i.events.retain(|ev| match ev {
         egui::Event::Key { key: k, pressed: true, repeat, modifiers, .. } if *k == key && modifiers.matches_logically(Modifiers::NONE) => {
+            any = true;
             first |= !*repeat;
             false
         }
         _ => true,
     });
-    first
+    (any, first)
 }
 
 struct Keys {
     space: bool,
     enter: bool,
-    left: bool,
-    right: bool,
+    left: (bool, bool),
+    right: (bool, bool),
     up: bool,
     down: bool,
     right_key: bool,
@@ -1484,10 +1669,10 @@ mod tests {
             Line { t0: Some(14.0), text: "second one here".into(), words: vec![14.0, 14.4, 14.9], end: Some(15.5), check: None },
             line(Some(20.0), "third"),
         ];
-        assert!(!set_start(&mut lines, 1, 14.5, false, 200.0));
+        assert_eq!(set_start(&mut lines, 1, 14.5, false, 200.0), Set { changed: true, stop: None });
         assert_eq!(lines[1].words, vec![14.5, 14.9, 15.4]);
         assert_eq!(lines[1].end, Some(16.0));
-        assert!(set_start(&mut lines, 1, 5.0, false, 200.0), "the line above stops it");
+        assert_eq!(set_start(&mut lines, 1, 5.0, false, 200.0).stop, Some(Stop::Above), "the line above stops it");
         assert_eq!(starts(&lines)[1], Some(10.05));
     }
 
@@ -1495,14 +1680,14 @@ mod tests {
     fn earlier_never_moves_a_line_later() {
         // Two lines timed together by listening: Earlier on the second keeps it where it is.
         let mut lines = vec![line(Some(12.72), "warm wind"), line(Some(12.72), "rising off the road"), line(Some(20.0), "next")];
-        assert!(set_start(&mut lines, 1, 12.62, false, 200.0), "the line above stops it");
+        assert_eq!(set_start(&mut lines, 1, 12.62, false, 200.0), Set { changed: false, stop: Some(Stop::Above) }, "the line above stops it");
         assert_eq!(starts(&lines), vec![Some(12.72), Some(12.72), Some(20.0)]);
         // Later moves it, to just after the line above.
         set_start(&mut lines, 1, 12.82, false, 200.0);
         assert_eq!(starts(&lines)[1], Some(12.82));
         // The first line at the song's start: no line above to blame.
         let mut first = vec![line(Some(0.0), "months went by"), line(Some(9.0), "dead calm")];
-        assert!(!set_start(&mut first, 0, -0.1, false, 200.0));
+        assert_eq!(set_start(&mut first, 0, -0.1, false, 200.0), Set { changed: false, stop: None });
         assert_eq!(starts(&first)[0], Some(0.0));
     }
 
@@ -1666,6 +1851,166 @@ mod tests {
 
     fn press(key: Key, repeat: bool) -> egui::Event {
         egui::Event::Key { key, physical_key: None, pressed: true, repeat, modifiers: Modifiers::NONE }
+    }
+
+    #[test]
+    fn alt_stops_where_the_last_line_would_pass_the_end() {
+        let mut lines = vec![line(Some(10.0), "a"), line(Some(100.0), "b"), line(Some(195.0), "c")];
+        let set = set_start(&mut lines, 0, 20.0, true, 200.0);
+        assert_eq!(set.stop, Some(Stop::End));
+        assert_eq!(starts(&lines), vec![Some(14.9), Some(104.9), Some(199.9)], "the last line ends at the song's end, not past it");
+    }
+
+    #[test]
+    fn earlier_on_a_line_that_cannot_move_changes_nothing() {
+        let mut d = Drive::new(&[(Some(12.72), "warm wind", None), (Some(12.72), "rising off the road", Some("unheard")), (Some(20.0), "next", None)], Some("auto"));
+        let e = d.e();
+        (e.lines[1].words, e.lines[1].end) = (vec![12.72, 13.1, 13.4, 13.6], Some(14.2));
+        (e.taken, e.sent, e.selected) = (e.lines.clone(), e.lines.clone(), 1);
+        d.key(Key::ArrowLeft);
+        let e = d.e();
+        assert_eq!(e.lines, e.taken, "its doubt and its word times stay");
+        assert!(e.history.is_empty(), "nothing to undo");
+        assert!(e.stopped_note.is_some(), "and it says why");
+        assert!(e.take_save().is_none(), "nothing is saved as a timing by hand");
+    }
+
+    #[test]
+    fn a_tap_stopped_by_the_line_above_is_said_in_the_banner() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.e().tap = Some(Tap { taps: Vec::new() });
+        d.e().fake_at = Some(9.0);
+        d.key(Key::Enter);
+        d.e().fake_at = Some(8.5); // the next tap before the line above: too early
+        d.key(Key::Enter);
+        assert_eq!(d.starts()[1], Some(8.99));
+        let words = d.e().stop_words().unwrap_or_default();
+        assert!(words.starts_with("Line 2 cannot start before the line above"), "{words}");
+    }
+
+    #[test]
+    fn a_held_arrow_is_one_undo_step() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.e().selected = 0;
+        d.frame(vec![press(Key::ArrowRight, false)]);
+        for _ in 0..3 {
+            d.frame(vec![press(Key::ArrowRight, true)]);
+        }
+        assert_eq!(d.starts()[0], Some(10.4), "held, it goes on moving the line");
+        assert_eq!(d.e().history.len(), 1);
+        d.frame(vec![egui::Event::Key { key: Key::ArrowRight, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
+        d.key_with(Key::Z, Modifiers::COMMAND);
+        assert_eq!(d.starts()[0], Some(10.0), "one Ctrl+Z takes it all back");
+    }
+
+    #[test]
+    fn undo_shows_the_line_it_took_back() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        d.e().selected = 4;
+        d.key(Key::ArrowRight);
+        d.e().selected = 0;
+        d.key_with(Key::Z, Modifiers::COMMAND);
+        assert_eq!((d.e().selected, d.starts()[4]), (4, Some(26.0)));
+    }
+
+    #[test]
+    fn a_timing_that_could_not_be_saved_is_kept_and_said() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        let state = d.app.lyrics.state.clone();
+        d.e().selected = 0;
+        d.key(Key::ArrowRight);
+        // Sent, and refused (the LRC open in another program).
+        (d.e().dirty, d.e().in_flight) = (None, 1);
+        d.app.lyric_timing_saved("Song".into(), Err("the file is in use".into()));
+        d.app.leave_lyric_editor();
+        assert_eq!(d.app.lyrics.editor.not_saved(), vec![("Song".to_string(), "the file is in use".to_string())]);
+        // Another song: the timing is put aside, still said.
+        d.app.load_lyrics("Other");
+        assert_eq!(d.app.lyrics.editor.not_saved().len(), 1);
+        // Back to the song: its timing by hand comes back, and is saved again.
+        d.app.load_lyrics("Song");
+        d.app.lyrics.state = state;
+        d.app.open_lyric_editor(None);
+        assert_eq!(d.starts()[0], Some(10.1));
+        assert!(d.e().dirty.is_some(), "saved again a moment later");
+        d.e().in_flight = 1;
+        d.app.lyric_timing_saved("Song".into(), Ok(Box::default()));
+        assert!(d.app.lyrics.editor.not_saved().is_empty());
+    }
+
+    #[test]
+    fn the_open_editor_takes_lines_read_again_until_it_changes_them() {
+        let mut d = Drive::new(&six(), Some("auto"));
+        let mut state = d.app.lyrics.state.clone().unwrap_or_default();
+        state.timed_lines[2].t0 = Some(18.5); // a render timed the song again meanwhile
+        d.app.lyrics.state = Some(state.clone());
+        d.app.lyric_lines_arrived("Song");
+        assert_eq!(d.starts()[2], Some(18.5));
+        d.key(Key::ArrowRight);
+        state.timed_lines[3].t0 = Some(22.5);
+        d.app.lyrics.state = Some(state);
+        d.app.lyric_lines_arrived("Song");
+        assert_eq!(d.starts()[3], Some(22.0), "once changed here, the editor's lines are the truth");
+    }
+
+    #[test]
+    fn a_timing_of_old_words_is_not_kept_for_new_ones() {
+        let mut d = Drive::new(&six(), Some("hand"));
+        d.key(Key::ArrowRight);
+        d.app.leave_lyric_editor();
+        // New words are given (pasted, or an LRC): the sheet forgets the timing of the old ones, and reads the new.
+        d.app.lyrics.editor.forget("Song");
+        let state = Lyrics { written_lines: vec!["new words".into()], ..Default::default() };
+        d.app.lyrics.state = Some(state);
+        d.app.lyric_lines_arrived("Song");
+        d.app.open_lyric_editor(None);
+        assert_eq!(d.e().lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), vec!["new words"]);
+    }
+
+    /// The app's own keys (`App::keys`) around a text box, as `ui` runs them: keys first, the widgets, then whether a
+    /// text box has the keyboard.
+    fn app_frame(app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>, focus: bool) {
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 640.0))), events, ..Default::default() };
+        let mut out = ctx.run_ui(raw, |ui| {
+            app.keys(ui.ctx());
+            if let Some(text) = app.lyrics.editing.as_mut() {
+                let r = ui.add(egui::TextEdit::multiline(text).id(egui::Id::unique("paste")));
+                if focus {
+                    r.request_focus();
+                }
+            }
+            app.was_typing = ui.ctx().text_edit_focused();
+        });
+        out.textures_delta.clear();
+    }
+
+    fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> egui::Event {
+        egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }
+    }
+
+    #[test]
+    fn esc_in_the_paste_box_leaves_the_box_not_the_sheet() {
+        let mut app = App::for_test();
+        let ctx = egui::Context::default();
+        (app.lyrics.open, app.lyrics.editing) = (true, Some("Above the clouds".into()));
+        app_frame(&mut app, &ctx, vec![], true);
+        app_frame(&mut app, &ctx, vec![], false);
+        assert!(app.was_typing);
+        app_frame(&mut app, &ctx, vec![key_event(Key::Escape, true, Modifiers::NONE)], false);
+        app_frame(&mut app, &ctx, vec![key_event(Key::Escape, false, Modifiers::NONE)], false);
+        assert!(app.lyrics.open, "the sheet stays");
+        assert_eq!(app.lyrics.editing.as_deref(), Some("Above the clouds"), "and what was typed");
+        app_frame(&mut app, &ctx, vec![key_event(Key::Escape, true, Modifiers::NONE)], false);
+        assert!(!app.lyrics.open, "out of the box, Esc closes the sheet");
+    }
+
+    #[test]
+    fn ctrl_f_under_a_sheet_leaves_the_keyboard_where_it_is() {
+        let mut app = App::for_test();
+        let ctx = egui::Context::default();
+        app.lyrics.open = true;
+        app_frame(&mut app, &ctx, vec![key_event(Key::F, true, Modifiers::COMMAND)], false);
+        assert_eq!(ctx.memory(|m| m.focused()), None, "the song search is under the sheet");
     }
 
     #[test]

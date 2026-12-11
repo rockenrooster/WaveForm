@@ -254,7 +254,8 @@ impl App {
         let start = (t - LEAD_S).max(0.0);
         // The song file's age is in the name: a replaced master is not heard through an old clip.
         let age = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| &s.title == song)).map_or(0, |s| crate::cache::file_age(&s.file));
-        let key = format!("{song}-{age}-{:.2}", start).replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
+        // The title's hash too: two titles that differ only in marks ("A B", "A/B") give two names.
+        let key = format!("{song}-{:08x}-{age}-{:.2}", crate::cache::fnv(song) as u32, start).replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
         let out = crate::cache::data_dir().join("audio").join(format!("{key}.wav"));
         if out.is_file() {
             win::play_wav(&out);

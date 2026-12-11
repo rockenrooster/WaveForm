@@ -42,6 +42,13 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   Choices left as the plan has them: Enter sets the selected line (not the one being sung), and Space after a pause
   plays from the selected line, not from where it stopped. If the owner finds either confusing, those are the two to
   change (the art director's call).
+- Code review (2026-12-11): `docs/LYRIC_TIMING_REVIEW.md` (written by another session, by reading only; not
+  committed). 0.1.0.31 fixes its findings except L11 (a Bluetooth headset's delay is not taken off taps: needs the
+  owner's ear, or a calibration), A4 (the development switches stay in the shipped app; they do nothing unless set),
+  and two small parts: lines pushed later by a line set (rule 4) can still pass the song's end (L14), and a sound
+  error keeps waveOut's own words (L17). The test `esc_in_the_paste_box_leaves_the_box_not_the_sheet` fails without
+  its fix: egui takes a text box's focus on Esc before the app's code runs, so `App::keys` reads the frame before
+  (`was_typing`).
 - Screenshots need songs: the dev folder's songs folder is empty (they moved to `D:\Music\Music\Static Trapeze`); a
   scratch engine folder with its own `user.json` pointing there works (copy `stviz`, `config.toml`, `palettes.json`,
   the exe; junctions for `shaders`, `assets`, `.venv`).
