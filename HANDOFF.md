@@ -31,6 +31,10 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   and replaced every `pow(x, 2.0)` with a square. All pass `qa` on Break The Sky and Sea of Glass, a sweep of 11 seeds
   for black pixels, and run in 8 to 18 ms a frame at 2560x1440. Side-by-sides with the mockups: `previews\new circles\`.
 - Not chosen for any song by themselves: the owner picks them. Role `main` and a `mood` when they say so.
+- 0.1.0.33: the owner, on my offer of the Defaults' soft cover backdrop: "yes do that, every visual needs the cover art
+  in some way", "and if the scene needs anything else". All eight have `cover_stage` (common.glsl; screenprint a halftone
+  of the cover instead). Five world scenes show the cover only in their disc (clouds, eclipse, mandala, ocean, saturn):
+  asked the owner before changing them (eclipse and clouds are favourites).
 
 ## Lyric timing by hand (2026-12-10)
 

@@ -101,6 +101,7 @@ vec4 scene(vec2 p, vec2 uv){
 
     // ---- the stage
     vec3 col = C_BG * 0.25 + vec3(0.005, 0.005, 0.014);
+    col += cover_stage(p, 0.013, 1.7, R * 1.1, 0.95);                  // the cover behind it all, soft and dim, as the Defaults show it
     col += neon(0.15 + u_seed) * exp(-r * r / 0.55) * (0.010 + 0.008 * u_energy + 0.016 * u_drop);
     col += stars(p + 0.002 * u_flow, 18.0) * 0.08;
 

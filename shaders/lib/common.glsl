@@ -210,6 +210,36 @@ vec3 art_cap(vec3 c, float cap){
     return c * (cap * (1.0 - exp(-l / cap)) / l);
 }
 
+// The cover behind a look, as the Default looks show theirs (the owner, 2026-12-11: "every visual needs the cover art
+// in some way"): the cover's square across the frame's width at 0.95 (its middle band shows), a little soft, its edges
+// dissolving into the dark over a wide border; never at rest (a slow breath of size and a sway); as bright as the song
+// is loud; held dim whatever the cover (art_gain, art_cap); darker in the pool the figure stands in, from r0 to r1 round
+// the disc. level: its average brightness (linear): the Defaults' is about 0.022, a figure of fine lines wants less.
+// soft: how soft it is shown (art_soft's lod, in a quiet passage 0.3 more): the Defaults' is about 1; fine lines read
+// better over a softer one. Black without art. Add it to the stage, under everything else.
+vec3 cover_stage(vec2 p, float level, float soft, float r0, float r1){
+    float asp = u_res.x / u_res.y;
+    float open = clamp(0.20 + 0.80 * u_energy + 0.30 * u_drop, 0.0, 1.0);
+    float z = 0.95 * (1.0 + 0.010 * sin(u_time * 0.045 + TAU * u_seed) + 0.012 * u_energy + 0.004 * u_bass);
+    vec2 sway = 0.008 * vec2(sin(u_time * 0.031 + 4.0 * u_seed), cos(u_time * 0.023 + 9.0 * u_seed));
+    vec2 c = (p - sway) / z;                                     // the frame's edges at |c.x| = asp, |c.y| = 1
+    vec2 e = vec2(asp, 1.0) - abs(c);
+    float m = smoothstep(0.0, 0.52, e.x) * smoothstep(0.0, 0.44, e.y);
+    m = m * m * (3.0 - 2.0 * m);
+    float pool = smoothstep(r0, r1, length(p - u_disc.xy));
+    // softer still near the figure, as if the figure were in focus and the cover behind it not: an edge in the cover
+    // (an eclipse's moon, a horizon) never draws a hard line round the figure
+    float near = 1.0 - smoothstep(r0, 1.3 * r1, length(p - u_disc.xy));
+    float lod = soft + 0.3 * (1.0 - open) + 3.0 * near;
+    vec3 bg = art_cap(art_soft(c / (2.0 * asp) + 0.5, lod) * art_gain(level), 5.5 * level);
+    bg = mix(vec3(luma(bg)), bg, 0.85);                          // a touch of its colour given up: it is the backdrop
+    bg = mix(bg, luma(bg) * u_pal[3] / max(luma(u_pal[3]), 0.02), 0.25);   // and pulled a quarter toward the look's colours, as the Defaults' is (a white corona goes pale, not grey)
+    bg *= (0.60 + 0.60 * open) * (1.0 + 0.22 * u_drop) * (1.0 + 0.06 * u_kick * u_big) * (1.0 - 0.25 * u_build) * m;   // a drop lights the world too
+    bg *= mix(1.0, 0.55, smoothstep(0.70, 2.0, length(p * vec2(0.78, 1.0))));   // the corners fall away a little more
+    bg *= mix(0.40, 1.0, pool);                                                    // the pool the figure stands in
+    return bg;
+}
+
 // -------------------------------------------------------------------------------------- shape
 float glow(float d, float r){ return r * r / (d * d + r * r); }       // soft falloff, 1 at d = 0
 float smin(float a, float b, float k){ float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }

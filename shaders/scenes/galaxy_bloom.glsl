@@ -77,6 +77,7 @@ vec4 scene(vec2 p, vec2 uv){
 
     // ---- the stage: deep blue night, a breath of the cover's colour behind the bloom, a few faint stars
     vec3 col = C_BG * 0.30 + mix(C_LOW, C_MID, 0.4) * 0.008 + vec3(0.005, 0.006, 0.016);
+    col += cover_stage(p, 0.013, 1.7, R * 1.1, 1.00);                  // the cover behind it all, soft and dim, as the Defaults show it
     col += pearl(0.55 + u_seed, 0.45) * exp(-r * r / 0.55) * (0.016 + 0.012 * u_energy + 0.022 * u_drop);
     col += stars(p + 0.002 * u_flow, 14.0) * 0.08;
 

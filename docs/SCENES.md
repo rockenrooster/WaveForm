@@ -234,6 +234,16 @@ prism's rainbow (that is what glass does to light), and `screenprint` prints thr
 fixed warm ones (a red and a mustard) and a cream, as a print carries an accent. A new look after a multi-colour
 mockup can copy one of these functions; `u_seed` also changes a count in each (fans, petals, lobes, bursts, facets).
 
+**Every visual shows the cover beyond its disc** (the owner, 2026-12-11: "every visual needs the cover art in some
+way"). The eight looks above first stood on plain dark navy, as their mockups did; beside the Default looks, whose
+whole frame is the cover, soft and dim, they read as unfinished. Each now adds `cover_stage(p, level, soft, r0, r1)`
+(`shaders/lib/common.glsl`) to its stage: the cover across the frame's width as the Defaults show it, held dim
+(`level` about 0.013 for a figure of fine lines; the Defaults' is 0.022), softer than theirs (`soft` 1.7), much softer
+still and darker near the figure (from `r0` to `r1` round the disc: an edge in the cover, such as an eclipse's moon,
+never draws a hard circle round the figure), pulled a quarter toward the look's colours, a little brighter in a drop.
+A look in which a photograph would be wrong weaves the cover in its own way instead: `screenprint` prints it on the
+paper as a coarse halftone in its own colours, an ink like the rest.
+
 Check a new look at many seeds, not only the default one. The final review (2026-12-11) found `opal` drawing black
 wedges from the cover to the frame's edge at seeds above 0.72: with sixteen fans instead of twelve, a fan's position
 came out a rounding past 1, and `pow(1.0 - x, 1.75)` of a number just below zero is a NaN, in every pixel at that

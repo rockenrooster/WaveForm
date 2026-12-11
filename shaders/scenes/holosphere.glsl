@@ -89,6 +89,7 @@ vec4 scene(vec2 p, vec2 uv){
 
     // ---- the stage: deep night, a glow where the globe is, a few faint stars
     vec3 col = C_BG * 0.22 + vec3(0.004, 0.006, 0.014);
+    col += cover_stage(p, 0.013, 1.7, R * 1.1, 1.00);                  // the cover behind it all, soft and dim, as the Defaults show it
     col += hue(0.2 + u_seed) * exp(-r * r / 0.50) * (0.012 + 0.010 * u_energy + 0.018 * u_drop);
     col += stars(p + 0.002 * u_flow, 16.0) * 0.07;
 

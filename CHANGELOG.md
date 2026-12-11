@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.33
+
+- The eight new circle looks show the song's cover behind them, soft and dim, as the Default looks do (Screenprint prints it on its paper as a halftone). It is softer close to the figure, so the lines stay clear, and lifts a little in a drop.
+
 ## 0.1.0.32
 
 - Eight new circle looks to pick in Look, made from mockups: Opal, Galaxy Bloom, Screenprint, Ferrofluid, Crystal, Wave Flower, Holo Sphere and Neon Vinyl. Each draws its own spectrum round the cover in the cover's colours, and none is given to a song unless picked.

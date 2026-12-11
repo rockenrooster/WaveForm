@@ -76,6 +76,22 @@ vec4 scene(vec2 p, vec2 uv){
     // the ink layers below are drawn with `lay`: mix toward the ink where it is, as much as it took
     #define lay(c, m, s) col = mix(col, (c) * (0.90 + 0.14 * fib), sat(m) * took(p, s))
 
+    // ---- the cover, printed first and faintly across the sheet (every visual shows the cover; the owner, 2026-12-11):
+    // a coarse halftone of its light in its own colours, as a dark ink just over the paper, fading out at the sheet's
+    // edges and under the print. In a print it is a layer of ink like the rest, not a light.
+    {
+        float asp = u_res.x / u_res.y;
+        vec2 c = p / 0.95;
+        vec2 e = vec2(asp, 1.0) - abs(c);
+        float m = smoothstep(0.0, 0.46, e.x) * smoothstep(0.0, 0.40, e.y);
+        vec3 cv = art_soft(c / (2.0 * asp) + 0.5, 1.9);
+        float v = sat(luma(cv) * art_gain(0.20) * 2.4);                     // its light: about 0.5 where it is as bright as it is on average
+        vec2 g = rot(0.26) * p * 64.0;
+        float dot_ = smoothstep(0.10, -0.10, length(fract(g) - 0.5) - (0.06 + 0.40 * v));   // bigger dots where it is lighter
+        vec3 tint = asInk(mix(cv, C_MID, 0.25), 0.070, 0.75) * (1.0 + 0.38 * u_drop);   // lighter in a drop, as the paper is
+        lay(tint, dot_ * m * m * mix(0.30, 0.85, smoothstep(0.42, 1.05, r)) * u_has_art, 60.0);   // no cover: no dots
+    }
+
     // ---- the outer ring: sixteen waveform shapes joined end to end. Always printed (a print does not fade in): in a
     // quiet passage the shapes are low, and the music raises them
     {

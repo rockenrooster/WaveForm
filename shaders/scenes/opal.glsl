@@ -139,6 +139,7 @@ vec4 scene(vec2 p, vec2 uv){
 
     // ---- the stage: deep navy, a haze of the pearl's colours where the crown is, a few faint stars
     vec3 col = C_BG * 0.30 + mix(C_LOW, C_MID, 0.4) * 0.010 + vec3(0.005, 0.007, 0.020);
+    col += cover_stage(p, 0.013, 1.7, R * 1.1, 1.05);                  // the cover behind it all, soft and dim, as the Defaults show it
     col += pearl(0.60 + u_seed, 0.50) * exp(-r * r / 0.55) * (0.010 + 0.007 * u_energy + 0.012 * u_drop);
     col += pearl(th / TAU + u_seed, 0.35) * exp(-sqr((r - 0.56) / 0.17)) * (0.008 + 0.009 * u_energy + 0.012 * u_drop);
     col += stars(p + 0.002 * u_flow, 14.0) * 0.08;

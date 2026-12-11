@@ -90,6 +90,7 @@ vec4 scene(vec2 p, vec2 uv){
 
     // ---- the stage: near black, a few stars, a breath of light behind the stone
     vec3 col = C_BG * 0.18 + vec3(0.003, 0.004, 0.010);
+    col += cover_stage(p, 0.013, 1.7, R * 1.1, 1.05);                  // the cover behind it all, soft and dim, as the Defaults show it
     col += prism(th / TAU + 0.3) * exp(-r * r / 0.35) * (0.010 + 0.012 * u_energy + 0.022 * u_drop);
     col += stars(p + 0.002 * u_flow, 16.0) * 0.08;
 

@@ -121,6 +121,7 @@ vec4 scene(vec2 p, vec2 uv){
 
     // ---- the stage: a dark room, a breath of the lamps behind the metal
     vec3 col = C_BG * 0.22 + vec3(0.005, 0.007, 0.012);
+    col += cover_stage(p, 0.013, 1.7, R * 1.1, 0.95);                  // the cover behind it all, soft and dim, as the Defaults show it
     col += mix(la, lb, 0.5 + 0.5 * sin(th)) * exp(-r * r / 0.55) * (0.012 + 0.010 * u_energy + 0.016 * u_drop);
 
     // ---- the ring and its dotted line, behind the metal: brighter where the lamps are

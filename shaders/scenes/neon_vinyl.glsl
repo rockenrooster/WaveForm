@@ -69,6 +69,7 @@ vec4 scene(vec2 p, vec2 uv){
 
     // ---- the stage: dark, one lamp's colour to the left and the other's to the right, a glow behind the record
     vec3 col = C_BG * 0.28 + vec3(0.005, 0.008, 0.014);
+    col += cover_stage(p, 0.013, 1.7, R * 1.1, 1.05);                  // the cover behind it all, soft and dim, as the Defaults show it
     col += mix(sweep(0.37 + u_seed), sweep(0.87 + u_seed), smoothstep(-1.2, 1.2, p.x)) * (0.0045 + 0.002 * u_energy);
     col += sweep(tc) * exp(-r * r / 0.36) * (0.012 + 0.010 * u_energy + 0.022 * u_drop);
     col += stars(p + 0.002 * u_flow, 20.0) * 0.06;
