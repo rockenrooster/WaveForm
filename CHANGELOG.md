@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.30
+
+- Look column: a song's Drops and Lyrics switches show their new position at once. They flipped back for a second or two while the change was saved, and a second click then undid the first.
+- Drops: holding Space plays or stops once (it started and stopped the clip over and over).
+- Settings: "Reset every setting" waits for the render to end, like the folder buttons (it changes where the videos go).
+
 ## 0.1.0.29
 
 - Lyrics timing: Earlier never moves a line later. Two lines timed together by listening (same start) kept jumping to just after the line above when the second was moved earlier; it stays now. The first line at the song's start no longer says "It cannot start before the line above".

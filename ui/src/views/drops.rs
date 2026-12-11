@@ -766,7 +766,8 @@ impl App {
         if !ui.ctx().text_edit_focused() && !focus_elsewhere {
             let (space, delete, left, right, shift, undo) = ui.input(|i| {
                 (
-                    i.key_pressed(egui::Key::Space),
+                    // Its first press only: held down, Windows repeats it, and the clip started and stopped over and over.
+                    i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Space, pressed: true, repeat: false, .. })),
                     i.key_pressed(egui::Key::Delete),
                     i.key_pressed(egui::Key::ArrowLeft),
                     i.key_pressed(egui::Key::ArrowRight),

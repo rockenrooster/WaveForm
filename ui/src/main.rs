@@ -173,6 +173,9 @@ pub struct App {
     pub lyrics: views::lyrics::Sheet,
     /// A song's drop list as it was when its drops were switched off in the Look column: switched on, it comes back.
     pub drops_kept: HashMap<String, Value>,
+    /// A song's Drops or Lyrics switch just flipped in the Look column ((title, "drops" or "lyrics") -> on, when): shown
+    /// so until the song list agrees, a few seconds at most (the save and the list's new read take a second or two).
+    pub song_switch: HashMap<(String, &'static str), (bool, Instant)>,
     pub speech: views::lyrics::Speech,
     screenshot: Option<(PathBuf, Instant)>,
     /// Renders started; the last one is `run`'s id.
@@ -286,6 +289,7 @@ impl App {
             drops: views::drops::Editor::default(),
             lyrics: views::lyrics::Sheet::default(),
             drops_kept: HashMap::new(),
+            song_switch: HashMap::new(),
             speech: views::lyrics::Speech::default(),
             screenshot: None,
             runs: 0,
@@ -447,6 +451,7 @@ impl App {
                     }
                 }
                 self.info = Some(info);
+                self.switches_listed();
                 // A development aid (WAVEFORM_DROP=file;folder): those dropped on the window, once.
                 static DROP_AID: std::sync::Once = std::sync::Once::new();
                 if let Some(paths) = std::env::var_os("WAVEFORM_DROP") {

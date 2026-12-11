@@ -213,7 +213,7 @@ impl App {
     fn song_switches(&mut self, ui: &mut egui::Ui) {
         let Some(song) = self.picture_song().cloned() else { return };
         // "Drops in this song" is off when its list is empty (the engine reads [] as "no drops").
-        let drops_on = song.drops.as_ref().and_then(serde_json::Value::as_array).is_none_or(|list| !list.is_empty());
+        let drops_on = self.switch_shown(&song.title, "drops", song.drops.as_ref().and_then(serde_json::Value::as_array).is_none_or(|list| !list.is_empty()));
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             ui.allocate_ui_with_layout(egui::vec2(150.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -222,6 +222,7 @@ impl App {
             });
             let mut on = drops_on;
             if views::toggle(ui, &mut on, "Drops").on_hover_text("The ring and the flash on its drops. Off: none in this song").changed() {
+                self.song_switch.insert((song.title.clone(), "drops"), (on, std::time::Instant::now()));
                 self.quick_drops(&song.title, song.drops.as_ref(), on);
             }
             ui.label(egui::RichText::new("Drops").color(theme::TEXT));
@@ -231,7 +232,7 @@ impl App {
             }
             ui.add_space(14.0);
             let has = song.lyrics.is_some();
-            let mut lyrics_on = has && song.lyrics_on;
+            let mut lyrics_on = has && self.switch_shown(&song.title, "lyrics", song.lyrics_on);
             let toggle = ui.add_enabled_ui(has, |ui| views::toggle(ui, &mut lyrics_on, "Lyrics")).inner;
             let toggle = toggle
                 .on_hover_text(if song.lyrics.as_deref() == Some("timed") {
@@ -243,12 +244,37 @@ impl App {
             if toggle.changed()
                 && let Some(engine) = &self.engine
             {
+                self.song_switch.insert((song.title.clone(), "lyrics"), (lyrics_on, std::time::Instant::now()));
                 engine.lyrics(&song.title, serde_json::json!({"on": lyrics_on}));
             }
             ui.label(egui::RichText::new("Lyrics").color(if has { theme::TEXT } else { QUIET }));
             if views::button(ui, "Edit…").on_hover_text("This song's lyrics: from its file, pasted, or an LRC file").clicked() {
                 self.open_lyrics();
             }
+        });
+    }
+
+    /// A switch as just flipped, until the song list says the same (or 6 s have passed: the save failed, and the list
+    /// is the truth). It flipped back for a second or two before, and a second click then undid the first.
+    fn switch_shown(&self, title: &str, which: &'static str, listed: bool) -> bool {
+        match self.song_switch.get(&(title.to_string(), which)) {
+            Some((on, at)) if *on != listed && at.elapsed() < std::time::Duration::from_secs(6) => *on,
+            _ => listed,
+        }
+    }
+
+    /// A new song list came: the switches it agrees with are no longer held.
+    pub fn switches_listed(&mut self) {
+        let Some(info) = &self.info else { return };
+        self.song_switch.retain(|(title, which), (on, _)| {
+            info.songs.iter().find(|s| &s.title == title).is_some_and(|s| {
+                let listed = if *which == "drops" {
+                    s.drops.as_ref().and_then(serde_json::Value::as_array).is_none_or(|list| !list.is_empty())
+                } else {
+                    s.lyrics_on
+                };
+                listed != *on
+            })
         });
     }
 

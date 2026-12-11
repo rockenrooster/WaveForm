@@ -35,6 +35,16 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   `lyrics/<title>.lrc` (hand) with `<title>.before.lrc` (listening) to tune it.
 - Screenshots: `WAVEFORM_SHEET=timing` with `WAVEFORM_TIMING_LINE`, `WAVEFORM_TIMING_AT`, `WAVEFORM_TIMING_TAP`.
 - `TAP_LEAD_S` (0.06 s taken off each Enter) is an estimate; only the owner's ear can confirm it.
+- Audit, three rounds (2026-12-10, the owner: "the lyrics editor is really buggy", seen on another PC, not theirs):
+  releases 0.1.0.28 to 0.1.0.30 (CHANGELOG). The editor is driven in tests: `App::for_test()` (main.rs) and
+  `lyric_timing.rs` tests `mod drive` run real frames of the view with keys and clicks (no window, no engine);
+  `a_session_with_the_sound_device` (ignored: `cargo test session -- --ignored`) plays silence through waveOut.
+  Choices left as the plan has them: Enter sets the selected line (not the one being sung), and Space after a pause
+  plays from the selected line, not from where it stopped. If the owner finds either confusing, those are the two to
+  change (the art director's call).
+- Screenshots need songs: the dev folder's songs folder is empty (they moved to `D:\Music\Music\Static Trapeze`); a
+  scratch engine folder with its own `user.json` pointing there works (copy `stviz`, `config.toml`, `palettes.json`,
+  the exe; junctions for `shaders`, `assets`, `.venv`).
 
 ## Lyrics and weighted kicks (2026-12-09)
 

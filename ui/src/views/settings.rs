@@ -378,8 +378,15 @@ impl App {
         // Two steps: it takes the folders, the reactions, the quality and the artist name back at once.
         let asked_id = egui::Id::unique("reset-asked");
         let asked = ui.ctx().data(|d| d.get_temp::<bool>(asked_id)).unwrap_or(false);
-        if !asked {
-            if views::button(ui, "Reset every setting to the defaults…").on_hover_text("Every setting back to what config.toml says").clicked() {
+        // Not during a render: it takes the videos folder back too, and the songs still queued would go there.
+        let rendering = self.rendering();
+        if !asked || rendering {
+            let reset = ui
+                .add_enabled_ui(!rendering, |ui| views::button(ui, "Reset every setting to the defaults…"))
+                .inner
+                .on_hover_text("Every setting back to what config.toml says")
+                .on_disabled_hover_text("After the render: it changes where the videos go too");
+            if reset.clicked() {
                 ui.ctx().data_mut(|d| d.insert_temp(asked_id, true));
             }
         } else {
