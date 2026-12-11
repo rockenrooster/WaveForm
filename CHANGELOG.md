@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.32
+
+- Eight new circle looks to pick in Look, made from mockups: Opal, Galaxy Bloom, Screenprint, Ferrofluid, Crystal, Wave Flower, Holo Sphere and Neon Vinyl. Each draws its own spectrum round the cover in the cover's colours, and none is given to a song unless picked.
+
 ## 0.1.0.31
 
 - Lyrics: Esc in a text box (lyrics being pasted, the search) now really only leaves the box. The fix in 0.1.0.29 did not work: Esc still closed the sheet and lost what was typed. Ctrl+F no longer takes the keyboard to the search under an open sheet (in the timing editor it left every key dead until a click).

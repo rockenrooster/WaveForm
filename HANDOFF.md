@@ -21,6 +21,17 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
 - Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.
 
 
+## Eight circle looks from the owner's mockups (2026-12-10, released 2026-12-11)
+
+- `opal, galaxy_bloom, screenprint, ferro, crystal, waveflower, holosphere, neon_vinyl` (`shaders/scenes/`), role
+  `pick`: built from eight mockups the owner sent, reworked by the art director, then a final review against the bar the
+  owner set ("polished at least on the level of default v1 v2"). It fixed opal's black wedges at seeds above 0.72 (a
+  NaN, see `docs/SCENES.md`), kept screenprint's outer rings printed in quiet passages (it shrank to a small record),
+  made crystal's gem read as a stone (white, near black and fire, not a tinted mosaic) and ferro's metal dark chrome,
+  and replaced every `pow(x, 2.0)` with a square. All pass `qa` on Break The Sky and Sea of Glass, a sweep of 11 seeds
+  for black pixels, and run in 8 to 18 ms a frame at 2560x1440. Side-by-sides with the mockups: `previews\new circles\`.
+- Not chosen for any song by themselves: the owner picks them. Role `main` and a `mood` when they say so.
+
 ## Lyric timing by hand (2026-12-10)
 
 - The owner turned down the first editor ("I do not like their plan") and had the art director (Fable) design it:

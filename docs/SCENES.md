@@ -215,3 +215,27 @@ The 18 world scenes, what each shows, its disc, rings and moods: `docs/ART_DIREC
 section 5 (and the mood map in section 6). That file is the brief they were written against.
 The scenes as they were before this round are in `previews/old/scenes_before_round2`; the
 retired ones stay in `shaders/scenes/` as `_*.glsl` and are never picked.
+
+New circle looks (2026-12-10, role `pick`), one for each of eight mockups the owner sent, reworked the same day by the
+art director against the mockups: `opal` (a pearl orb in a crown of frosted-glass rods laid across a circle of beads, in
+twelve fans), `galaxy_bloom` (one unbroken waveform wrapped round a circle, swelling into twelve diamond bursts, round
+two hoops of glass), `screenprint` (a record printed in flat inks, the cover as its label), `ferro` (dark liquid chrome
+standing in spikes round a speaker), `crystal` (a brilliant-cut gem, needles of split light, a crown of six-sided
+crystals), `waveflower` (two twisting ribbons, each a sheet of separate threads), `holosphere` (a wireframe globe with
+bursts of needles) and `neon_vinyl` (a record with neon spectrum bars, a clock arc and a dial). Each draws its own ring
+(`"rings": ["none"]`) and keeps the cover in its disc; each file's header says how it reads its mockup.
+
+Their colours come from the cover, but not flat: with `palc` alone a one-colour cover (most of the catalogue) gave a
+one-colour picture, and the mockups are all several colours. Each file has one small function (`pearl`, `neon`, `hue`,
+`sweep`, `lamp`) that takes the cover's three colours in turn, brings them to one brightness and turns each a little
+round the hue circle, so the look is a family round the cover's hue: a blue cover gives aqua, blue, violet and rose; a
+warm one turns toward rose and hardly toward green (green beside a gold cover looked wrong). `crystal` mixes in a
+prism's rainbow (that is what glass does to light), and `screenprint` prints three inks from the cover beside two
+fixed warm ones (a red and a mustard) and a cream, as a print carries an accent. A new look after a multi-colour
+mockup can copy one of these functions; `u_seed` also changes a count in each (fans, petals, lobes, bursts, facets).
+
+Check a new look at many seeds, not only the default one. The final review (2026-12-11) found `opal` drawing black
+wedges from the cover to the frame's edge at seeds above 0.72: with sixteen fans instead of twelve, a fan's position
+came out a rounding past 1, and `pow(1.0 - x, 1.75)` of a number just below zero is a NaN, in every pixel at that
+angle. A seed sweep that counts pure black pixels (nothing in these looks is pure black) finds such a thing in a
+minute. Write `x * x` for a square: `pow(x, 2.0)` of a negative x is undefined, and only some GPUs forgive it.
