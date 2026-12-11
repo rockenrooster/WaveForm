@@ -43,7 +43,9 @@ choice on every song you add. Each look shows on your own song before you render
 **Colours…**, beside Drops and Lyrics in the Look column, gives a song its own colours, in every look it is made with.
 Start from the cover's colours, WaveForm's own or one of 16 palettes; turn them round the colour wheel or make them
 more or less vivid (how light each one is stays as the looks were made for); or pick any of the five by hand. The
-picture beside them follows as you change them. **Reset…** gives the song back to each look's own colours.
+picture beside them follows as you change them. **Reset…** gives the song back to each look's own colours. The same
+sheet chooses what the Default looks have in their middle for that song: Settings' logo (as always unless changed),
+the song's cover, WaveForm's badge or a picture of your own.
 
 ## Get started
 
@@ -85,8 +87,10 @@ Render column estimates the time and the disk space before you start.
 
 WaveForm finds a song's drops by itself. The Look column has a **Drops** switch for the song shown (off: no drop
 effects in it) and **Edit…** to place them by ear: the song on a timeline, its loud parts
-light. Click to add a **main drop** (the ring and the flash), right-click to make it a **soft drop** (the flash only),
-drag to move it (it settles on the nearest beat), and press **Space** to listen round it. Ctrl+Z undoes. A song that
+light. Click where you want to listen and press **Space** (or **Listen**). **Double-click** adds a **main drop** (the
+ring and the flash) there, and while the song plays **D** drops one where it is; right-click a drop to make it a
+**soft drop** (the flash only), drag to move it (it settles on the nearest beat), and Space with a drop selected
+listens round it. Ctrl+Z undoes. A song that
 should have no drop effects at all: switch **Drops in this song** off. Your list is saved as you go.
 
 ## Lyrics
@@ -103,7 +107,9 @@ runs on your PC and sends nothing anywhere). A song's lyrics are timed when its 
 Listening gets most lines right, not always all. **Check the timing…** in the Lyrics editor plays the song with its
 lines lit as they are sung, and marks the lines WaveForm is not sure of (**N** goes to the next one). Press **Enter**
 the moment a line is sung to set it, **←** and **→** to move it by 0.1 s (Shift: 0.5 s; Alt: the lines after it too),
-**R** when it is right. **Tap through** times a whole song: press Enter as each line starts. Your timing is saved as
+**R** when it is right. **Tap through** times a whole song: press Enter as each line starts. A line too short to read,
+or sung over another, can be left out of the video: **Leave out** on the selected line (or **Delete**); it keeps its
+time, shows crossed out, and **Put back** brings it back. Your timing is saved as
 you go and is never timed again; **Forget my timing…** brings back the one before it.
 
 ## Settings

@@ -21,11 +21,14 @@ pub struct Own {
     pub vivid: f64,
     /// Colours picked by hand ("#rrggbb"), each used as it is.
     pub stops: [Option<String>; 5],
+    /// What the Default looks have in their middle for this song, in place of Settings' badge: "cover", "waveform" or a
+    /// picture's path. None: Settings'.
+    pub badge: Option<String>,
 }
 
 impl Default for Own {
     fn default() -> Own {
-        Own { from: None, hue: 0.0, vivid: 1.0, stops: Default::default() }
+        Own { from: None, hue: 0.0, vivid: 1.0, stops: Default::default(), badge: None }
     }
 }
 
@@ -37,6 +40,7 @@ impl Own {
         own.from = map.get("from").and_then(Value::as_str).map(str::to_string);
         own.hue = map.get("hue").and_then(Value::as_f64).unwrap_or(0.0).clamp(-180.0, 180.0);
         own.vivid = map.get("vivid").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 2.0);
+        own.badge = map.get("badge").and_then(Value::as_str).map(str::trim).filter(|b| !b.is_empty()).map(str::to_string);
         if let Some(list) = map.get("stops").and_then(Value::as_array) {
             for (slot, v) in own.stops.iter_mut().zip(list) {
                 *slot = v.as_str().filter(|s| parse_hex(s).is_some()).map(str::to_lowercase);
@@ -61,6 +65,9 @@ impl Own {
         }
         if self.stops.iter().any(Option::is_some) {
             map.insert("stops".into(), json!(self.stops.iter().map(|s| s.as_ref().map(|s| s.to_lowercase())).collect::<Vec<_>>()));
+        }
+        if let Some(badge) = &self.badge {
+            map.insert("badge".into(), json!(badge));
         }
         (!map.is_empty()).then_some(Value::Object(map))
     }
@@ -177,9 +184,10 @@ mod tests {
     #[test]
     fn the_same_colours_have_the_same_key_however_they_came() {
         let engine = json!({"from": "ember", "hue": 30.0, "stops": [null, null, "#ff0000", null, null]});
-        let here = Own { from: Some("ember".into()), hue: 30.0004, vivid: 1.0, stops: [None, None, Some("#FF0000".into()), None, None] };
+        let here = Own { from: Some("ember".into()), hue: 30.0004, vivid: 1.0, stops: [None, None, Some("#FF0000".into()), None, None], badge: None };
         assert_eq!(Own::key(Some(&engine)), Own::key(here.to_value().as_ref()));
         assert_eq!(Own::default().to_value(), None);
         assert_eq!(Own::key(Some(&json!({"hue": 0, "vivid": 1}))), "");
+        assert_eq!(Own::from_value(Some(&json!({"badge": "cover"}))).to_value(), Some(json!({"badge": "cover"})), "the badge alone is kept");
     }
 }

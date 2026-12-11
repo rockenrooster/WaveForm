@@ -336,21 +336,23 @@ def _decode16k(path: Path):
 def carry_times(old: list[dict], new: list[str]) -> list[dict]:
     """A timing by hand carried over to corrected words (the app's Lyrics editor): old, its lines as
     lyrics.editor_lines gives them; new, the new lines' texts. A new line that is an old line keeps its time, its word
-    times, its end and its doubt; one changed a little (a word corrected) keeps its start and end, not its word times;
+    times, its end, its doubt and whether it is left out; one changed a little (a word corrected) keeps its start and
+    end (and stays out), not its word times;
     any other new line has no time yet, to be set by hand. Lines keep their order, so times never go back."""
     key = lambda s: " ".join(w for w in (_norm(w) for w in str(s).split()) if w)
     a, b = [key(l.get("text")) for l in old], [key(t) for t in new]
-    out = [{"t0": None, "text": t, "words": [], "end": None, "check": None} for t in new]
+    out = [{"t0": None, "text": t, "words": [], "end": None, "check": None, "out": False} for t in new]
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if tag == "equal":
             for k in range(i2 - i1):
                 o = old[i1 + k]
-                out[j1 + k].update(t0=o.get("t0"), words=list(o.get("words") or []), end=o.get("end"), check=o.get("check"))
+                out[j1 + k].update(t0=o.get("t0"), words=list(o.get("words") or []), end=o.get("end"), check=o.get("check"),
+                                   out=bool(o.get("out")))
         elif tag == "replace":
             for k in range(min(i2 - i1, j2 - j1)):
                 o = old[i1 + k]
                 if o.get("t0") is not None and difflib.SequenceMatcher(None, a[i1 + k], b[j1 + k]).ratio() >= 0.6:
-                    out[j1 + k].update(t0=o.get("t0"), end=o.get("end"))
+                    out[j1 + k].update(t0=o.get("t0"), end=o.get("end"), out=bool(o.get("out")))
     return out
 
 
@@ -517,13 +519,14 @@ def rules_of(lrc_text: str) -> int | None:
 
 def hand_lrc(title: str, lines: list) -> str:
     """The LRC of a timing set by hand (the app's editor): every line in song order, each {"t0": seconds | None,
-    "text", "words": [word starts], "end": seconds | None, "check": reason | None}. A line without a time is kept as
-    [--:--.--] (not in the video); word times and the end only when every word has one. Times never go back (two
+    "text", "words": [word starts], "end": seconds | None, "check": reason | None, "out": left out}. A line without a
+    time is kept as [--:--.--] (not in the video); word times and the end only when every word has one. A line left out
+    keeps its time and is listed in an [out:] header (lyrics.outs_of): the video skips it. Times never go back (two
     lines may start together: a timing by listening can place them so)."""
     from .lyrics import CHECKS
     if not isinstance(lines, list) or not lines:
         raise ValueError('"timing" needs "lines": a list of {"t0", "text", ...}')
-    body, checks, prev = [], {}, None
+    body, checks, outs, prev = [], {}, [], None
     for k, l in enumerate(lines, 1):
         if not isinstance(l, dict):
             raise ValueError(f"timing line {k} is not an object")
@@ -532,6 +535,8 @@ def hand_lrc(title: str, lines: list) -> str:
             raise ValueError(f"timing line {k} has no words")
         if l.get("check") in CHECKS:
             checks[k] = l["check"]
+        if l.get("out") is True:
+            outs.append(k)
         t0 = l.get("t0")
         if t0 is None:
             body.append(f"[--:--.--]{text}")
@@ -547,7 +552,8 @@ def hand_lrc(title: str, lines: list) -> str:
                         + (f" <{_stamp(float(end))}>" if end is not None else ""))
         else:
             body.append(f"[{_stamp(t0)}]{text}")
-    head = [f"[ti:{title}]", f"[re:{HAND}]"] + ([_check_header(checks)] if checks else [])
+    head = [f"[ti:{title}]", f"[re:{HAND}]"] + ([_check_header(checks)] if checks else []) + \
+        ([f"[out:{','.join(map(str, outs))}]"] if outs else [])
     return "\n".join(head + body) + "\n"
 
 

@@ -281,6 +281,8 @@ impl App {
                         );
                     });
                 });
+                ui.add_space(16.0);
+                self.badge_choice(ui, &info, &look);
             });
             ui.add_space(24.0);
             ui.vertical(|ui| {
@@ -395,6 +397,65 @@ impl App {
             };
             ui.add(egui::Label::new(RichText::new(words).font(theme::small()).color(CAUTION)).wrap());
         }
+
+    }
+
+    /// What the Default looks have in their middle for this song: Settings' badge (as always unless changed here), the
+    /// song's cover, WaveForm's badge, or a picture.
+    fn badge_choice(&mut self, ui: &mut egui::Ui, info: &Info, look: &str) {
+        heading(ui, "In the middle of the Default looks");
+        let badge = self.colors.own.badge.clone();
+        let file_name = |path: &str| std::path::Path::new(path).file_name().map_or(path.to_string(), |n| n.to_string_lossy().to_string());
+        let shown = match badge.as_deref() {
+            None => "As in Settings".to_string(),
+            Some("cover") => "The song's cover".to_string(),
+            Some("waveform") => "WaveForm's badge".to_string(),
+            Some(path) => file_name(path),
+        };
+        let mut picked: Option<Option<String>> = None;
+        let mut choose_file = false;
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("colors-badge").selected_text(&shown).width(200.0).show_ui(ui, |ui| {
+                let settings = self.get_str(&["look", "badge"], "");
+                let theirs = if settings.is_empty() { "WaveForm's badge".to_string() } else { file_name(&settings) };
+                if ui.selectable_label(badge.is_none(), "As in Settings").on_hover_text(format!("Settings' logo: {theirs}")).clicked() {
+                    picked = Some(None);
+                }
+                if ui.selectable_label(badge.as_deref() == Some("cover"), "The song's cover").on_hover_text("Its cover in the middle, as it is").clicked() {
+                    picked = Some(Some("cover".into()));
+                }
+                if ui.selectable_label(badge.as_deref() == Some("waveform"), "WaveForm's badge").on_hover_text("WaveForm's own badge, whatever Settings have").clicked() {
+                    picked = Some(Some("waveform".into()));
+                }
+                let own_file = badge.as_deref().is_some_and(|b| b != "cover" && b != "waveform");
+                if ui.selectable_label(own_file, "A picture…").on_hover_text("A picture of your own for this song: a round one fits best (PNG, JPG)").clicked() {
+                    choose_file = true;
+                }
+            });
+        });
+        if choose_file
+            && let Some(file) = rfd::FileDialog::new().set_title("The picture in the middle").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]).pick_file()
+        {
+            picked = Some(Some(file.display().to_string()));
+        }
+        if let Some(choice) = picked
+            && choice != self.colors.own.badge
+        {
+            self.colors.own.badge = choice;
+            self.colors.changed();
+        }
+        let channel = info.visuals.iter().any(|v| v.id == look && v.emblem);
+        let note = match badge.as_deref() {
+            Some(path) if path != "cover" && path != "waveform" && !std::path::Path::new(path).is_file() => {
+                ui.label(RichText::new("That picture is not there any more: WaveForm's badge is used.").font(theme::small()).color(CAUTION));
+                None
+            }
+            _ if !channel => Some("Only in the Default looks; the other looks have the cover in the middle already."),
+            _ => None,
+        };
+        if let Some(note) = note {
+            views::quiet(ui, note);
+        }
     }
 }
 
@@ -475,7 +536,7 @@ mod tests {
             lightness: HOUSE_L.to_vec(),
             ..Default::default()
         });
-        app.colors.own = Own { from: Some("ember".into()), hue: 40.0, vivid: 1.4, stops: [Some("#ffffff".into()), None, None, None, None] };
+        app.colors.own = Own { from: Some("ember".into()), hue: 40.0, vivid: 1.4, stops: [Some("#ffffff".into()), None, None, None, None], badge: Some("cover".into()) };
         for _ in 0..3 {
             frame(&mut app, &ctx);
         }

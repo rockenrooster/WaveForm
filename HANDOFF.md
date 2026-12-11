@@ -53,6 +53,9 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.39: Leave out in the lyric timing editor (`[out:]` LRC header), Drops clicks choose where to listen
+  (double-click/D/Add drop place a drop), and a song's own middle picture for the Default looks (its colours' `badge`).
+
 ## Lyric timing by hand (2026-12-10)
 
 - The owner turned down the first editor ("I do not like their plan") and had the art director (Fable) design it:

@@ -80,7 +80,8 @@ impl Check {
     }
 }
 
-/// One line: its start (none: not timed yet), its words' starts (when known), when it has been sung, and a doubt.
+/// One line: its start (none: not timed yet), its words' starts (when known), when it has been sung, a doubt, and
+/// whether it is left out of the video (it keeps its time, and comes back with Put back).
 #[derive(Clone, PartialEq, Debug)]
 struct Line {
     t0: Option<f64>,
@@ -88,6 +89,7 @@ struct Line {
     words: Vec<f64>,
     end: Option<f64>,
     check: Option<Check>,
+    out: bool,
 }
 
 impl Line {
@@ -111,7 +113,7 @@ impl Line {
     }
 
     fn json(&self) -> Value {
-        json!({"t0": self.t0, "text": self.text, "words": self.words, "end": self.end, "check": self.check.map(Check::name)})
+        json!({"t0": self.t0, "text": self.text, "words": self.words, "end": self.end, "check": self.check.map(Check::name), "out": self.out})
     }
 
     /// A line as `json` wrote it (a timing kept on disk because it could not be saved).
@@ -122,6 +124,7 @@ impl Line {
             words: v.get("words").and_then(Value::as_array).map_or(Vec::new(), |a| a.iter().filter_map(Value::as_f64).collect()),
             end: v.get("end").and_then(Value::as_f64),
             check: v.get("check").and_then(Value::as_str).and_then(Check::from_name),
+            out: v.get("out").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 }
@@ -208,11 +211,11 @@ fn set_start(lines: &mut [Line], i: usize, t: f64, all_after: bool, song_end: f6
 }
 
 /// The line being sung at `now`: the last one started, until the next starts, or until 1.5 s after it has been sung
-/// when the next is more than 4 s after that (as the video clears the screen).
+/// when the next is more than 4 s after that (as the video clears the screen). Lines left out are not in the video.
 fn lit(lines: &[Line], now: f64) -> Option<usize> {
-    let i = lines.iter().rposition(|l| l.t0.is_some_and(|t| t <= now))?;
+    let i = lines.iter().rposition(|l| !l.out && l.t0.is_some_and(|t| t <= now))?;
     let sung = lines[i].sung_end()?;
-    let next = lines[i + 1..].iter().find_map(|l| l.t0);
+    let next = lines[i + 1..].iter().filter(|l| !l.out).find_map(|l| l.t0);
     if next.is_none_or(|n| n - sung > 4.0) && now > sung + 1.5 {
         return None;
     }
@@ -236,10 +239,15 @@ fn tap_point(lines: &[Line], i: usize) -> f64 {
     lines[..i].iter().rev().find_map(|l| l.t0).map_or(0.0, |t| (t - TAP_PRE_ROLL_S).max(0.0))
 }
 
-/// The next doubted line after `from`, round to the top.
+/// The next doubted line after `from`, round to the top (not one left out: its time does not show).
 fn next_check(lines: &[Line], from: usize) -> Option<usize> {
     let n = lines.len();
-    (1..=n).map(|k| (from + k) % n).find(|&j| lines[j].check.is_some())
+    (1..=n).map(|k| (from + k) % n).find(|&j| lines[j].check.is_some() && !lines[j].out)
+}
+
+/// The first line from `i` on that is in the video: Tap through skips the lines left out.
+fn next_shown(lines: &[Line], i: usize) -> Option<usize> {
+    (i..lines.len()).find(|&j| !lines[j].out)
 }
 
 /// The singing-free stretch between line `i` and the next, when both have a time and it is long enough for a row.
@@ -479,10 +487,11 @@ impl Editor {
                     words: l.words.clone(),
                     end: l.end,
                     check: l.check.as_deref().and_then(Check::from_name),
+                    out: l.out,
                 })
                 .collect()
         } else {
-            state.written_lines.iter().map(|t| Line { t0: None, text: t.clone(), words: Vec::new(), end: None, check: None }).collect()
+            state.written_lines.iter().map(|t| Line { t0: None, text: t.clone(), words: Vec::new(), end: None, check: None, out: false }).collect()
         };
         self.song = Some(song.to_string());
         self.opened = lines.iter().map(|l| l.t0).collect();
@@ -595,7 +604,7 @@ impl Editor {
     }
 
     fn to_check(&self) -> usize {
-        self.lines.iter().filter(|l| l.check.is_some()).count()
+        self.lines.iter().filter(|l| l.check.is_some() && !l.out).count()
     }
 
     fn timed(&self) -> usize {
@@ -945,6 +954,19 @@ impl App {
         }
     }
 
+    /// Delete: the selected line is left out of the video (too short to read, or sung over another line), or put back.
+    /// It keeps its time either way.
+    fn lyric_leave_out(&mut self) {
+        let e = &mut self.lyrics.editor;
+        if e.tap.is_some() || e.selected >= e.lines.len() {
+            return;
+        }
+        e.remember();
+        let line = &mut e.lines[e.selected];
+        line.out = !line.out;
+        e.changed();
+    }
+
     fn lyric_next_check(&mut self) {
         let e = &self.lyrics.editor;
         if let Some(j) = next_check(&e.lines, e.selected) {
@@ -986,6 +1008,9 @@ impl App {
         }
         e.remember();
         e.tap = Some(Tap { taps: Vec::new() });
+        if let Some(i) = next_shown(&e.lines, e.selected) {
+            e.selected = i; // a line left out is not tapped
+        }
         e.reveal = true;
         e.hand_scrolled = None;
         let t = tap_point(&e.lines, e.selected);
@@ -1000,8 +1025,8 @@ impl App {
         let Some(tap) = e.tap.as_mut() else { return };
         tap.taps.push((i, before));
         e.set_selected(now - TAP_LEAD_S, false, seconds);
-        if i + 1 < e.lines.len() {
-            e.selected = i + 1;
+        if let Some(next) = next_shown(&e.lines, i + 1) {
+            e.selected = next;
             e.reveal = true;
         } else {
             e.tap = None; // the last line: the song plays on
@@ -1051,6 +1076,7 @@ impl App {
                 undo: z == Some(false),
                 redo: z == Some(true) || y,
                 back: pressed_once(i, Key::Backspace),
+                leave_out: pressed_once(i, Key::Delete),
                 shift: m.shift,
                 alt: m.alt,
             }
@@ -1094,6 +1120,9 @@ impl App {
         }
         if k.next {
             self.lyric_next_check();
+        }
+        if k.leave_out {
+            self.lyric_leave_out();
         }
         if k.undo {
             self.lyric_undo();
@@ -1357,6 +1386,7 @@ impl App {
         }
         let mut list = ui.new_child(UiBuilder::new().max_rect(rect));
         let mut clicked = None;
+        let mut leave_out = false;
         let e = &self.lyrics.editor;
         let tapping = e.tap.is_some();
         let (sel, lines, opened) = (e.selected, &e.lines, &e.opened);
@@ -1389,6 +1419,8 @@ impl App {
                 if tapping && chosen {
                     let kb = key_box(p, pos2(right_edge - key_box_width(p, "Enter"), y), "Enter", false, true);
                     right_edge = p.text(pos2(kb.left() - 8.0, y), Align2::RIGHT_CENTER, "when it starts", theme::small(), QUIET).left() - 12.0;
+                } else if line.out {
+                    right_edge = p.text(pos2(right_edge, y), Align2::RIGHT_CENTER, "left out", theme::small(), QUIET).left() - 12.0;
                 } else if let Some(check) = line.check {
                     let words = p.text(pos2(right_edge, y), Align2::RIGHT_CENTER, check.words(), theme::small(), CAUTION);
                     p.circle_filled(pos2(row.left() + 18.0, y), 4.0, CAUTION);
@@ -1398,12 +1430,30 @@ impl App {
                     }
                     right_edge = words.left() - 12.0;
                 }
+                // On the selected line: leave it out of the video, or put it back.
+                if chosen && !tapping {
+                    let (label, w) = if line.out { ("Put back", 104.0) } else { ("Leave out", 112.0) };
+                    let pill = Rect::from_min_size(pos2(right_edge - w, y - 12.0), vec2(w, 24.0));
+                    let tip = if line.out {
+                        "It shows in the video again, at its time (Delete)"
+                    } else {
+                        "Not shown in the video: too short to read, or sung over another line. It keeps its time; Put back brings it back (Delete)"
+                    };
+                    if key_button(ui, pill, label, Some(("Del", false)), Icon::None, Style::Plain, true, "timing-leave-out").on_hover_text(tip).clicked() {
+                        leave_out = true;
+                    }
+                    right_edge = pill.left() - 10.0;
+                }
+                let p = ui.painter();
                 // The time.
                 let changed = line.t0.is_some() && opened.get(i).copied().flatten().is_none_or(|o| (o - line.t0.unwrap_or(o)).abs() > 0.004);
                 let time = line.t0.map_or("–".to_string(), clock);
-                p.text(pos2(row.left() + 84.0, y), Align2::RIGHT_CENTER, time, theme::small(), if changed { CYAN } else { QUIET });
+                let time_color = if line.out { QUIET.gamma_multiply(0.6) } else if changed { CYAN } else { QUIET };
+                p.text(pos2(row.left() + 84.0, y), Align2::RIGHT_CENTER, time, theme::small(), time_color);
                 // The words, lit as they are sung.
-                let base = if tapping && i > sel {
+                let base = if line.out {
+                    QUIET.gamma_multiply(0.8)
+                } else if tapping && i > sel {
                     QUIET.gamma_multiply(0.75)
                 } else if response.hovered() || chosen {
                     TEXT
@@ -1421,7 +1471,8 @@ impl App {
                         base
                     };
                     let sep = if k + 1 < words.len() { " " } else { "" };
-                    job.append(&format!("{word}{sep}"), 0.0, egui::TextFormat { font_id: font.clone(), color, ..Default::default() });
+                    let strikethrough = if line.out { Stroke::new(1.0, QUIET.gamma_multiply(0.8)) } else { Stroke::NONE };
+                    job.append(&format!("{word}{sep}"), 0.0, egui::TextFormat { font_id: font.clone(), color, strikethrough, ..Default::default() });
                 }
                 job.wrap = egui::text::TextWrapping { max_width: (right_edge - (row.left() + 100.0)).max(40.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
@@ -1444,6 +1495,9 @@ impl App {
                 }
             }
         });
+        if leave_out {
+            self.lyric_leave_out();
+        }
         // A clicked line is where the pointer is: it is not scrolled to the middle (it moved away under the pointer).
         if let Some(i) = clicked {
             let e = &mut self.lyrics.editor;
@@ -1505,6 +1559,8 @@ impl App {
             let chosen = i == e.selected;
             let color = if chosen {
                 VIOLET
+            } else if l.out {
+                QUIET.gamma_multiply(0.22)
             } else if lit_line == Some(i) {
                 CYAN
             } else if l.check.is_some() {
@@ -1732,6 +1788,7 @@ struct Keys {
     undo: bool,
     redo: bool,
     back: bool,
+    leave_out: bool,
     shift: bool,
     alt: bool,
 }
@@ -1844,7 +1901,7 @@ mod tests {
     use super::*;
 
     fn line(t: Option<f64>, text: &str) -> Line {
-        Line { t0: t, text: text.into(), words: Vec::new(), end: None, check: None }
+        Line { t0: t, text: text.into(), words: Vec::new(), end: None, check: None, out: false }
     }
 
     fn starts(lines: &[Line]) -> Vec<Option<f64>> {
@@ -1855,7 +1912,7 @@ mod tests {
     fn a_line_set_takes_its_words_and_is_stopped_by_the_line_above() {
         let mut lines = vec![
             line(Some(10.0), "first line"),
-            Line { t0: Some(14.0), text: "second one here".into(), words: vec![14.0, 14.4, 14.9], end: Some(15.5), check: None },
+            Line { t0: Some(14.0), text: "second one here".into(), words: vec![14.0, 14.4, 14.9], end: Some(15.5), check: None, out: false },
             line(Some(20.0), "third"),
         ];
         assert_eq!(set_start(&mut lines, 1, 14.5, false, 200.0), Set { changed: true, stop: None });
@@ -1891,7 +1948,7 @@ mod tests {
 
     #[test]
     fn a_doubted_line_set_by_hand_loses_its_guessed_words() {
-        let mut lines = vec![Line { t0: Some(10.0), text: "a b".into(), words: vec![10.0, 10.5], end: Some(11.0), check: Some(Check::Unheard) }];
+        let mut lines = vec![Line { t0: Some(10.0), text: "a b".into(), words: vec![10.0, 10.5], end: Some(11.0), check: Some(Check::Unheard), out: false }];
         set_start(&mut lines, 0, 12.0, false, 200.0);
         assert_eq!((lines[0].t0, lines[0].words.len(), lines[0].end, lines[0].check), (Some(12.0), 0, None, None));
     }
@@ -2045,6 +2102,38 @@ mod tests {
 
     fn press(key: Key, repeat: bool) -> egui::Event {
         egui::Event::Key { key, physical_key: None, pressed: true, repeat, modifiers: Modifiers::NONE }
+    }
+
+    /// The owner: a way to "delete" a lyric line "if its way to short or has overlapping vocals".
+    #[test]
+    fn delete_leaves_a_line_out_of_the_video_and_puts_it_back() {
+        let mut d = Drive::new(&six(), Some("hand"));
+        d.e().selected = 2;
+        d.frame(vec![]);
+        d.key(Key::Delete);
+        let e = d.e();
+        assert!(e.lines[2].out && e.lines[2].t0 == Some(18.0), "out, its time kept");
+        assert_eq!(lit(&e.lines, 18.5), None, "not sung in the editor either, as the video does not show it");
+        let Some(Save::Lines(v)) = e.take_save() else { panic!("saved as a timing by hand") };
+        assert_eq!((v[2]["out"].clone(), v[1]["out"].clone()), (json!(true), json!(false)));
+        d.key(Key::Delete);
+        assert!(!d.e().lines[2].out, "Delete again puts it back");
+        d.key_with(Key::Z, Modifiers::COMMAND);
+        assert!(d.e().lines[2].out, "Undo takes that back");
+        assert_eq!(Line::from_json(&d.e().lines[2].json()), Some(d.e().lines[2].clone()), "kept on disk as it is");
+    }
+
+    #[test]
+    fn tap_through_skips_a_line_left_out() {
+        let mut d = Drive::new(&six(), Some("hand"));
+        d.e().lines[1].out = true;
+        d.e().tap = Some(Tap { taps: Vec::new() });
+        d.e().selected = 0;
+        d.e().fake_at = Some(9.0);
+        d.key(Key::Enter);
+        assert_eq!(d.e().selected, 2, "the next line the video shows");
+        assert_eq!(d.starts()[1], Some(14.0), "the one left out keeps its time");
+        assert_eq!(next_check(&[line(Some(1.0), "a"), Line { check: Some(Check::Unheard), out: true, ..line(Some(2.0), "b") }], 0), None);
     }
 
     #[test]

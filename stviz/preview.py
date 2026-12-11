@@ -222,8 +222,8 @@ def dress(eng: Engine, song: Song, a, *worlds) -> None:
     meta = worlds[0].meta if worlds and worlds[0] is not None else {}
     if meta.get("disc_art") == "emblem":                  # the channel look: the cover as backdrop, the emblem in the disc
         own = getattr(a, "tuning", None)
-        name, cols = _pal_hex(song, worlds[0], a) if own else ("cover" if a.palette == "cover" else "emblem", None)
-        back, spr = cover.dress(song.art, meta, name, cover_px(eng.h, *worlds), cols, tuned=own is not None)
+        name, cols = _pal_hex(song, worlds[0], a) if cover.recolored(own) else ("cover" if a.palette == "cover" else "emblem", None)
+        back, spr = cover.dress(song.art, meta, name, cover_px(eng.h, *worlds), cols, tuned=cover.recolored(own), disc=(own or {}).get("badge"))
         eng.set_art(back)
         eng.set_cover(None if a.no_disc else spr)
         return

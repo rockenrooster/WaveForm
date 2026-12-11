@@ -259,7 +259,19 @@ the five colours in a row (each a colour picker; one picked shows "× ", which l
 after a change has settled; the still lane draws the picture with those colours (`StillItem.colors`), and the Look
 column asks only for that picture while the sheet is open. `ui/src/colors.rs` repeats the engine's arithmetic for
 the chips; `tests/api_test.py` and its tests share one example. A colour picked brighter than the looks were made
-for (Oklab lightness 0.12 over the stop's, or a background over 0.30) is said in amber.
+for (Oklab lightness 0.12 over the stop's, or a background over 0.30) is said in amber. Under the picture, "In the
+middle of the Default looks" (the owner: "an option to replace the emblem with cover art, default waveform or
+something else, off by default"): As in Settings, the song's cover, WaveForm's badge or a picture; it is the song's
+own colours' `badge` (`cover.dress` disc), so it goes in the same save.
+
+Drops timeline (2026-12-11, the owner: "its not very intuitive the select a spot to play from, instead it
+immediately places a drop when clicking on the graph"): a click sets the listening point (a dashed white line; Space
+and Listen play from it when no drop is selected, and a click while a clip plays moves the sound there); a
+double-click, D or Add drop places a main drop (D while it plays: where the song is).
+
+Lyric timing: Leave out (Delete, or the button on the selected line) leaves a line out of the video, keeping its
+time (the owner: a way to "delete" a line "if its way to short or has overlapping vocals"). The LRC lists it in an
+`[out:3,7]` header (`lyrics.outs_of`); the video, the lit line, Tap through and Next skip it; Put back undoes it.
 
 ## 6. Order of work, and how to know each step is done
 

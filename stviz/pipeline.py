@@ -60,8 +60,9 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
         # The look's colours: from the cover, the channel's own or a named palette, or the song's own (the app's Colours)
         own = cover.song_tuning(cfg, song.stem)
         name, colors = cover.look_colors(art, look.palette, own)
-        shown = colors if own or name in ("cover", "emblem") else None    # a named palette's backdrop: as before
-        back, disc = cover.dress(art, a.meta, name, cover_px(h, a, b), shown, str(cfg["look"].get("badge") or ""), tuned=own is not None)
+        shown = colors if cover.recolored(own) or name in ("cover", "emblem") else None    # a named palette's backdrop: as before
+        back, disc = cover.dress(art, a.meta, name, cover_px(h, a, b), shown, str(cfg["look"].get("badge") or ""),
+                                 tuned=cover.recolored(own), disc=(own or {}).get("badge"))
         eng.set_art(back)                                      # the cover's square, enlarged with firm edges (the channel look: its backdrop)
         eng.set_cover(disc)                                    # the cover in the disc (the channel look: the emblem)
         if mode != "off":

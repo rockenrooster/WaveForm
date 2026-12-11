@@ -89,6 +89,9 @@ def parse_lrc(src: str, duration: float | None = None) -> list[Lyric]:
         text = " ".join(_WORD.sub(" ", rest).split())
         for t in tags:
             starts.append((t, text, words if len(tags) == 1 else []))
+    if outs_of(src):                                          # lines left out in the app's timing editor: not shown
+        gone = {(l["t0"], l["text"]) for l in editor_lines(src) if l["out"] and l["t0"] is not None}
+        starts = [s for s in starts if (round(s[0] - offset, 3), " ".join(s[1].split())) not in gone]
     starts.sort(key=lambda s: s[0])
     out: list[Lyric] = []
     for k, (t, text, words) in enumerate(starts):
@@ -117,6 +120,7 @@ def parse_lrc(src: str, duration: float | None = None) -> list[Lyric]:
 
 _UNTIMED = re.compile(r"\[--:--(?:\.--)?\]")
 _CHECK = re.compile(r"^\[check:(.*)\]\s*$", re.I)
+_OUT = re.compile(r"^\[out:(.*)\]\s*$", re.I)
 CHECKS = ("unheard", "odd", "moved")     # why a line's time is doubted: not heard clearly, timing looks odd, pushed later
 
 
@@ -133,10 +137,22 @@ def checks_of(src: str) -> dict[int, str]:
     return out
 
 
+def outs_of(src: str) -> set[int]:
+    """The lines left out of the video (the app's timing editor: Leave out; a line too short to read, or sung over
+    another), from an [out:3,7] header: line numbers from 1, as editor_lines counts them. They keep their time."""
+    out: set[int] = set()
+    for raw in src.splitlines():
+        m = _OUT.match(raw.strip())
+        if m:
+            out.update(int(k) for k in (p.strip() for p in m.group(1).split(",")) if k.isdigit())
+    return out
+
+
 def editor_lines(src: str) -> list[dict]:
     """Every line of an LRC for the app's timing editor, in song order: {"t0": seconds | None (a line kept without a
     time, written [--:--.--]), "text", "words": word starts (only when the file times every word), "end": when it has
-    been sung | None, "check": why its time is doubted | None}. parse_lrc gives the same timed lines to the video."""
+    been sung | None, "check": why its time is doubted | None, "out": left out of the video}. parse_lrc gives the same
+    timed lines to the video, less the ones left out."""
     offset = 0.0
     out: list[dict] = []
     for raw in src.replace("﻿", "").splitlines():
@@ -169,12 +185,15 @@ def editor_lines(src: str) -> list[dict]:
         for t in tags:
             out.append({"t0": None if t is None else round(t - offset, 3), "text": text,
                         "words": [round(w - offset, 3) for w in words] if t is not None else [],
-                        "end": None if end is None or t is None else round(end - offset, 3), "check": None})
+                        "end": None if end is None or t is None else round(end - offset, 3), "check": None, "out": False})
     if all(l["t0"] is not None for l in out):                 # a line said twice ([00:14][00:40]) goes in twice, in order
         out.sort(key=lambda l: l["t0"])
     for k, why in checks_of(src).items():
         if 1 <= k <= len(out):
             out[k - 1]["check"] = why
+    for k in outs_of(src):
+        if 1 <= k <= len(out):
+            out[k - 1]["out"] = True
     return out
 
 
@@ -501,5 +520,8 @@ if __name__ == "__main__":                                  # a self-check of th
     assert ed[0]["words"] == [5.0, 5.5] and ed[0]["end"] == 6.2 and ed[1]["words"] == [] and ed[1]["end"] is None, ed
     assert [l["check"] for l in ed] == [None, "moved", "unheard", None], ed
     assert [l.text for l in parse_lrc(hand)] == ["One two", "Three four", "Five"]               # the video: timed ones only
+    left = hand.replace("[check:2 moved,3 unheard]", "[check:2 moved,3 unheard]\n[out:2]")      # left out in the editor
+    assert [l.text for l in parse_lrc(left)] == ["One two", "Five"] and round(parse_lrc(left)[0].t1, 2) == 7.7, parse_lrc(left)   # it clears as before a long gap
+    assert [l["out"] for l in editor_lines(left)] == [False, True, False, False] and editor_lines(left)[1]["t0"] == 8.0
     assert [round(l["t0"], 2) for l in editor_lines(src)] == [9.5, 13.5, 17.5, 29.5, 39.5]     # as parse_lrc
     print("lyrics OK")

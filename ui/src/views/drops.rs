@@ -63,6 +63,9 @@ pub struct Editor {
     /// The marks are the finder's, not saved by anyone.
     pub unsaved_found: bool,
     pub selected: Option<usize>,
+    /// Where a click on the timeline put the listening point: Listen and Space play from here when no drop is selected,
+    /// and Add drop places one here. A click only chooses where to listen; placing a drop is its own step.
+    pub cursor: Option<f64>,
     pub dirty: Option<Instant>,
     view: Option<(f64, f64)>,
     dragging: Option<usize>,
@@ -96,6 +99,7 @@ impl Editor {
         self.forget_asked = false;
         self.off_restores = false;
         self.selected = None;
+        self.cursor = None;
         self.view = Some((0.0, timeline.seconds.max(1.0)));
         self.timeline = Some(timeline);
     }
@@ -113,6 +117,23 @@ impl Editor {
         let chosen = self.selected.map(|i| self.marks[i]);
         self.marks.sort_by(|a, b| a.t.total_cmp(&b.t));
         self.selected = chosen.and_then(|c| self.marks.iter().position(|m| *m == c));
+    }
+
+    /// A main drop at `t` (settled on the nearest hard hit unless `free`), selected.
+    fn add_at(&mut self, t: f64, free: bool) {
+        let t = self.snap(t, free);
+        if let Some(i) = self.marks.iter().position(|m| (m.t - t).abs() < 0.05) {
+            self.selected = Some(i); // one there already
+            return;
+        }
+        self.marks.push(Mark { t, main: true });
+        self.selected = Some(self.marks.len() - 1);
+        self.changed();
+    }
+
+    /// Where a new drop goes: where the song is while it plays, else the listening point.
+    fn add_point(&self) -> Option<f64> {
+        self.playing.map(|(start, since)| start + since.elapsed().as_secs_f64().min(PLAY_S)).or(self.cursor)
     }
 
     fn changed(&mut self) {
@@ -249,10 +270,16 @@ impl App {
         self.save_drops_now();
     }
 
+    /// Plays round a drop: from a little before it.
     fn play_from(&mut self, t: f64) {
+        self.play_clip((t - LEAD_S).max(0.0));
+    }
+
+    /// Plays from `start`, exactly (the listening point).
+    fn play_clip(&mut self, start: f64) {
         let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) else { return };
         win::stop_sound();
-        let start = (t - LEAD_S).max(0.0);
+        let start = start.max(0.0);
         // The song file's age is in the name: a replaced master is not heard through an old clip.
         let age = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| &s.title == song)).map_or(0, |s| crate::cache::file_age(&s.file));
         // The title's hash too: two titles that differ only in marks ("A B", "A/B") give two names.
@@ -265,6 +292,18 @@ impl App {
             self.drops.fetching_audio = true;
             self.drops.awaiting = Some(out.clone());
             engine.audio(song, start, PLAY_S, &out);
+        }
+    }
+
+    /// Listen or Space: round the selected drop, else from the listening point, else the middle of what is shown.
+    fn listen(&mut self) {
+        match (self.drops.selected.and_then(|i| self.drops.marks.get(i)), self.drops.cursor) {
+            (Some(m), _) => self.play_from(m.t),
+            (None, Some(t)) => self.play_clip(t),
+            (None, None) => {
+                let at = self.drops.view.map_or(0.0, |(a, b)| (a + b) / 2.0);
+                self.play_from(at);
+            }
         }
     }
 
@@ -385,7 +424,7 @@ impl App {
             ui.add_space(10.0);
             views::quiet(
                 ui,
-                "Click the timeline to add a main drop; drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Space: listen round the selected drop. Delete: remove it. Ctrl+Z: undo.",
+                "Click the timeline to choose where to listen from; Space or Listen plays from there. Double-click, D or Add drop places a main drop there; while the song plays, D places it where the song is. Drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Space with a drop selected: listen round it. Delete: remove it. Ctrl+Z: undo.",
             );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
@@ -403,9 +442,9 @@ impl App {
     fn song_drops_switch(&mut self, ui: &mut egui::Ui) {
         let mut on = !self.drops.marks.is_empty();
         let off_text = if self.drops.unsaved_found {
-            "The finder found no drop in this song. Click the timeline to place one."
+            "The finder found no drop in this song. Double-click the timeline to place one."
         } else {
-            "None: no drop ring, flash or build-up in this song; kicks still show. Click the timeline to place one."
+            "None: no drop ring, flash or build-up in this song; kicks still show. Double-click the timeline to place one."
         };
         let count = self.drops.marks.len();
         let on_text = if count == 1 { "1 drop, shown below.".to_string() } else { format!("{count} drops, shown below.") };
@@ -453,9 +492,26 @@ impl App {
         ui.horizontal(|ui| {
             let playing = self.drops.playing.is_some() || self.drops.fetching_audio;
             let label = if playing { "Stop" } else { "Listen" };
-            let at = sel.map(|i| self.drops.marks[i].t).or_else(|| self.drops.view.map(|(a, b)| (a + b) / 2.0)).unwrap_or(0.0);
-            if ui.add(egui::Button::new(label).min_size(Vec2::new(84.0, 30.0))).on_hover_text("Plays from 3 s before the selected drop (Space)").clicked() {
-                if playing { self.stop_playing() } else { self.play_from(at) }
+            let tip = if sel.is_some() {
+                "Plays from 3 s before the selected drop (Space)"
+            } else if self.drops.cursor.is_some() {
+                "Plays from the point you clicked on the timeline (Space)"
+            } else {
+                "Plays the middle of what is shown. Click the timeline to choose where (Space)"
+            };
+            if ui.add(egui::Button::new(label).min_size(Vec2::new(84.0, 30.0))).on_hover_text(tip).clicked() {
+                if playing { self.stop_playing() } else { self.listen() }
+            }
+            let point = self.drops.add_point();
+            let add = ui.add_enabled(point.is_some(), egui::Button::new("Add drop  D").min_size(Vec2::new(0.0, 30.0)));
+            if add
+                .on_hover_text("A main drop where the song is playing, or at the point you clicked (it settles on the nearest hard hit; Alt: exactly there)")
+                .on_disabled_hover_text("Click the timeline first, or listen: then it goes where the song is")
+                .clicked()
+                && let Some(t) = point
+            {
+                let free = ui.input(|i| i.modifiers.alt);
+                self.drops.add_at(t, free);
             }
             ui.separator();
             ui.add_enabled_ui(sel.is_some(), |ui| {
@@ -670,6 +726,14 @@ impl App {
             painter.text(Pos2::new(x + dx, top), align, label, theme::small(), if hot { TEXT } else { color });
         }
 
+        // The listening point: where a click put it.
+        if let Some(t) = self.drops.cursor.filter(|t| *t >= v0 && *t <= v1) {
+            let x = x_of(t, v0, v1);
+            painter.add(Shape::dashed_line(&[Pos2::new(x, lane.top()), Pos2::new(x, lane.bottom())], Stroke::new(1.5, TEXT.gamma_multiply(0.85)), 5.0, 3.0));
+            let tip = Pos2::new(x, lane.top());
+            painter.add(Shape::convex_polygon(vec![tip + Vec2::new(-6.0, -7.0), tip + Vec2::new(6.0, -7.0), tip + Vec2::new(0.0, 1.0)], TEXT, Stroke::NONE));
+        }
+
         // The playhead, and the time under the pointer.
         if let Some((start, since)) = self.drops.playing {
             let t = start + since.elapsed().as_secs_f64();
@@ -707,21 +771,34 @@ impl App {
         if response.drag_stopped() && self.drops.dragging.take().is_some() {
             self.drops.changed();
         }
-        // Not the click that closed the song list above: that one only closes it.
+        // Not the click that closed the song list above: that one only closes it. A click on a drop selects it; anywhere
+        // else it chooses where to listen from (and the sound goes there if it plays). A double-click places a drop.
         if response.clicked()
             && !self.drops.popup_was_open
             && let Some(p) = response.interact_pointer_pos()
         {
             match near(p, &self.drops.marks) {
-                Some(i) => self.drops.selected = Some(i),
-                None if lane.contains(p) => {
-                    let t = self.drops.snap(t_of(p.x, v0, v1), free);
-                    self.drops.marks.push(Mark { t, main: true });
-                    self.drops.selected = Some(self.drops.marks.len() - 1);
-                    self.drops.changed();
+                Some(i) => {
+                    self.drops.selected = Some(i);
+                    self.drops.cursor = None;
+                }
+                None if lane.contains(p) || ruler.contains(p) => {
+                    let t = t_of(p.x, v0, v1).clamp(0.0, total);
+                    self.drops.cursor = Some(t);
+                    self.drops.selected = None;
+                    if self.drops.playing.is_some() || self.drops.fetching_audio {
+                        self.play_clip(t);
+                    }
                 }
                 None => {}
             }
+        }
+        if response.double_clicked()
+            && !self.drops.popup_was_open
+            && let Some(p) = response.interact_pointer_pos().filter(|p| lane.contains(*p) && near(*p, &self.drops.marks).is_none())
+        {
+            self.drops.add_at(t_of(p.x, v0, v1), free);
+            self.drops.cursor = None;
         }
         if response.secondary_clicked()
             && let Some(i) = response.interact_pointer_pos().and_then(|p| near(p, &self.drops.marks))
@@ -736,7 +813,7 @@ impl App {
             } else if hovered_mark.is_some() {
                 egui::CursorIcon::Grab
             } else {
-                egui::CursorIcon::Crosshair
+                egui::CursorIcon::PointingHand
             });
         }
 
@@ -766,17 +843,23 @@ impl App {
         // press it and play as well).
         let focus_elsewhere = ui.ctx().memory(|m| m.focused()).is_some_and(|id| id != response.id);
         if !ui.ctx().text_edit_focused() && !focus_elsewhere {
-            let (space, delete, left, right, shift, undo) = ui.input(|i| {
+            let (space, delete, left, right, shift, undo, add) = ui.input(|i| {
+                let first = |key: egui::Key| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: k, pressed: true, repeat: false, modifiers, .. } if *k == key && !modifiers.command));
                 (
                     // Its first press only: held down, Windows repeats it, and the clip started and stopped over and over.
-                    i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Space, pressed: true, repeat: false, .. })),
+                    first(egui::Key::Space),
                     i.key_pressed(egui::Key::Delete),
                     i.key_pressed(egui::Key::ArrowLeft),
                     i.key_pressed(egui::Key::ArrowRight),
                     i.modifiers.shift,
                     i.modifiers.command && i.key_pressed(egui::Key::Z),
+                    first(egui::Key::D),
                 )
             });
+            if add && let Some(t) = self.drops.add_point() {
+                let free = ui.input(|i| i.modifiers.alt);
+                self.drops.add_at(t, free);
+            }
             if undo {
                 self.save_drops_now(); // the change in hand becomes one step to undo
                 self.drops.undo();
@@ -785,8 +868,7 @@ impl App {
                 if self.drops.playing.is_some() || self.drops.fetching_audio {
                     self.stop_playing();
                 } else {
-                    let at = self.drops.selected.and_then(|i| self.drops.marks.get(i)).map_or((v0 + v1) / 2.0, |m| m.t);
-                    self.play_from(at);
+                    self.listen();
                 }
             }
             if let Some(i) = self.drops.selected.filter(|&i| i < self.drops.marks.len()) {
@@ -820,6 +902,44 @@ mod tests {
         assert_eq!(marks, vec![Mark { t: 50.03, main: true }, Mark { t: 73.4, main: true }, Mark { t: 113.0, main: false }]);
         assert_eq!(marks[2].entry(), json!("113.00 soft"));
         assert_eq!(marks[1].entry(), json!(73.4));
+    }
+
+    /// The owner: "its not very intuitive the select a spot to play from, instead it immediately places a drop when
+    /// clicking on the graph". A click chooses where to listen; a double-click (or D, or Add drop) places a drop.
+    #[test]
+    fn a_click_chooses_where_to_listen_and_a_double_click_places_a_drop() {
+        use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+        let mut app = crate::App::for_test();
+        app.drops.open = true;
+        app.drops.song = Some("A".into());
+        app.drops.set_timeline(Timeline { seconds: 100.0, level: vec![0.5; 100], hits: vec![[50.02, 0.9]], ..Default::default() });
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut frame = |app: &mut crate::App, events: Vec<Event>| {
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(raw, |ui| app.timeline_canvas(ui));
+            out.textures_delta.clear();
+        };
+        let at = Pos2::new(500.0, 200.0); // the middle of the lane: 50 s
+        let click = |app: &mut crate::App, frame: &mut dyn FnMut(&mut crate::App, Vec<Event>)| {
+            frame(app, vec![Event::PointerMoved(at)]);
+            frame(app, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+            frame(app, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        };
+        frame(&mut app, vec![]);
+        click(&mut app, &mut frame);
+        assert!(app.drops.marks.is_empty(), "a click places no drop");
+        let t = app.drops.cursor.expect("it chooses where to listen");
+        assert!((49.0..51.0).contains(&t), "{t}");
+        assert!(app.drops.dirty.is_none(), "nothing to save");
+        click(&mut app, &mut frame); // the second click of a double-click
+        assert_eq!(app.drops.marks, vec![Mark { t: 50.02, main: true }], "a double-click places one, on the hard hit");
+        assert!(app.drops.dirty.is_some());
+        // D places one where the song is while it plays.
+        app.drops.playing = Some((70.0, Instant::now()));
+        frame(&mut app, vec![Event::Key { key: egui::Key::D, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+        assert_eq!(app.drops.marks.len(), 2);
+        assert!((70.0..70.5).contains(&app.drops.marks[1].t), "{:?}", app.drops.marks);
     }
 
     #[test]

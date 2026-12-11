@@ -297,17 +297,23 @@ def colors(art: Image.Image, palette_name: str) -> list[str] | None:
 
 
 def dress(art: Image.Image, meta: dict, palette_name: str, px: int, pal_colors: list[str] | None = None, badge: str | None = None,
-          tuned: bool = False):
+          tuned: bool = False, disc: str | None = None):
     """What a world gets of a song's cover: (the picture behind u_art, the disc's sprite `px` across).
     Every world but one: the cover's square, enlarged, and the cover in the disc. The channel look
     (meta "disc_art": "emblem"): the cover as backdrop() and the emblem in the disc, in the cover's
     colours when the look's palette is "cover" (recolor), in its own otherwise.
     pal_colors: the look's five colours as hex (colors(), or the named palette's). badge: emblem()'s own.
-    tuned: pal_colors are the song's own colours (look_colors()): the emblem takes them, whatever their source."""
+    tuned: pal_colors are the song's own colours (look_colors()): the emblem takes them, whatever their source.
+    disc: the song's own choice for the middle of the channel look (its tuning's "badge"): "cover" its cover, as it is;
+    "waveform" WaveForm's badge; else a picture's path, in place of Settings' badge. None: Settings'."""
     if meta.get("disc_art") != "emblem":
         return enlarge(square(art)), sprite(art, px)
     own = palette_name != "cover"
     back = backdrop(art, pal_colors or (emblem_palette() if own else palette(art)), 0.75 if own else 0.25)
+    if disc == "cover":
+        return back, sprite(art, px)
+    if disc is not None:
+        badge = "" if disc == "waveform" else disc
     if tuned and pal_colors:
         return back, sprite(recolor(emblem(badge), art, palette_hues(pal_colors)), px, rim=0.0)
     return back, sprite(emblem(badge) if own else recolor(emblem(badge), art), px, rim=0.0)
@@ -319,6 +325,8 @@ def dress(art: Image.Image, meta: dict, palette_name: str, px: int, pal_colors: 
 #   "hue":   degrees, -180..180: every colour turned that far round the Oklab hue circle, its lightness kept
 #   "vivid": 0..2: every colour's chroma times this (0: grey, 1: as it is), its lightness kept
 #   "stops": five "#rrggbb" or null, background to hot accent: a colour picked by hand, used as it is
+#   "badge": what the channel look (the Default looks) has in its middle for this song, in place of Settings' badge:
+#            "cover" the song's cover, "waveform" WaveForm's badge, or a picture's path (dress()'s disc)
 # Turning and vividness keep each colour's lightness, so the flash and fog the looks were tested with hold; a colour
 # picked by hand may be brighter (the render measures every video's flashes all the same). ui/src/colors.rs shows the
 # same arithmetic in the app's swatches; tests/api_test.py and colors.rs's tests check the same examples.
@@ -330,9 +338,9 @@ def tuning(given) -> dict | None:
         return None
     if not isinstance(given, dict):
         raise ValueError("a song's colours must be a table")
-    unknown = sorted(set(given) - {"from", "hue", "vivid", "stops"})
+    unknown = sorted(set(given) - {"from", "hue", "vivid", "stops", "badge"})
     if unknown:
-        raise ValueError(f"a song's colours have no {unknown[0]!r}: from, hue, vivid or stops")
+        raise ValueError(f"a song's colours have no {unknown[0]!r}: from, hue, vivid, stops or badge")
     from .gl import palette_hex
     out: dict = {}
     src = given.get("from")
@@ -356,7 +364,17 @@ def tuning(given) -> dict | None:
             raise ValueError('"stops" must be five colours, "#rrggbb" or null each')
         if any(stops):
             out["stops"] = [s.lower() if s else None for s in stops]
+    badge = given.get("badge")
+    if badge is not None:
+        if not isinstance(badge, str) or not badge.strip() or len(badge) > 1024:
+            raise ValueError('"badge" must be "cover", "waveform" or a picture\'s path')
+        out["badge"] = badge.strip()
     return out or None
+
+
+def recolored(t: dict | None) -> bool:
+    """The song's own colours change its colours (not only its badge)."""
+    return bool(t and set(t) - {"badge"})
 
 
 def song_tuning(cfg: dict, title: str) -> dict | None:

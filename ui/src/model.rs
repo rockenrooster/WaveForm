@@ -97,6 +97,8 @@ pub struct TimedLine {
     pub end: Option<f64>,
     /// Why its time is doubted: "unheard", "odd" or "moved".
     pub check: Option<String>,
+    /// Left out of the video (Leave out): too short to read, or sung over another line. It keeps its time.
+    pub out: bool,
 }
 
 #[derive(Deserialize, Default, Clone)]

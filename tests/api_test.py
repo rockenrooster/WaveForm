@@ -137,7 +137,18 @@ if True:
         from PIL import Image
         a, b = (np.asarray(Image.open(Path(d) / n).convert("RGB"), np.float32) for n in ("own.png", "none.png"))
         assert np.abs(a - b).mean() > 2.0, "the song's own colours did not change its picture"
-    for bad in ({"hue": 400}, {"from": "no such palette"}, {"stops": ["#ff0000"]}, {"vivid": "high"}, {"glow": 1}):
+    # The middle of the Default looks for this song: its cover, in place of the badge.
+    with tempfile.TemporaryDirectory() as d:
+        pics = [{"look": "default_v3", "at": "calm", "out": str(Path(d) / "badge.png"), "colors": None},
+                {"look": "default_v3", "at": "calm", "out": str(Path(d) / "cover.png"), "colors": {"badge": "cover"}}]
+        code, out, err = call("still", {"song": str(ROOT / "songs" / "Api Song.wav"), "width": 320, "height": 180, "items": pics})
+        assert code == 0 and all(o["path"] for o in out), (out, err[-800:])
+        from PIL import Image
+        a, b = (np.asarray(Image.open(Path(d) / n).convert("RGB"), np.float32)[60:120, 130:190] for n in ("badge.png", "cover.png"))
+        assert np.abs(a - b).mean() > 2.0, "the cover did not take the badge's place"
+    code, out, _ = call("colors", {"song": title, "set": {"badge": "cover"}})
+    assert code == 0 and out[0]["colors"] == {"badge": "cover"}, out
+    for bad in ({"hue": 400}, {"from": "no such palette"}, {"stops": ["#ff0000"]}, {"vivid": "high"}, {"glow": 1}, {"badge": ""}):
         code, out, _ = call("colors", {"song": title, "set": bad})
         assert code == 2 and out[0]["event"] == "error", (bad, out)
     code, out, _ = call("colors", {"song": title, "set": {"hue": 0, "vivid": 1}})      # changes nothing: none kept

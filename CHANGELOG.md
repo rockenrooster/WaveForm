@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.39
+
+- Lyrics timing: **Leave out** (or Delete) takes a line out of the video: one too short to read, or sung over another. It keeps its time, shows crossed out, and Tap through skips it; **Put back** brings it back.
+- Drops: a click on the timeline now only chooses where to listen from (Space or Listen plays from there). A double-click places a drop, and so do **Add drop** and **D**: while the song plays, D drops one right where it is.
+- Colours: each song can have its own picture in the middle of the Default looks: its cover, WaveForm's badge or a picture of your own. Off unless chosen: Settings' logo as before.
+
 ## 0.1.0.38
 
 - Colours: **Colours…** beside Drops and Lyrics gives a song its own colours, in every look it is made with. Start from the cover's colours, WaveForm's own or one of 16 palettes, turn them round the colour wheel, make them more or less vivid, or pick any of the five by hand. The picture follows as you change them, and the Default looks' badge takes them too.
