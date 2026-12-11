@@ -116,6 +116,21 @@ def _saved_look(out: Path) -> Look | None:
         return recall(out.stem)
 
 
+def _video_name(base: Path, look: Look) -> Path:
+    """Where a song's new video goes: its own name (base), or, when a video is there already, that name with the new
+    look's appended, "Song (Opal).mp4", then "Song (Opal 2).mp4": making a song again never writes over a video (the
+    owner, 2026-12-11). The video under the song's own name stays the song's: its look is the one the app shows."""
+    if not base.exists():
+        return base
+    title = str(manifest().get(look.main, {}).get("title") or look.main)
+    name = "".join(c for c in title if c not in '<>:"/\\|?*').strip() or "again"
+    for n in range(1, 10000):
+        out = base.with_name(f"{base.stem} ({name}{'' if n == 1 else f' {n}'}).mp4")
+        if not out.exists():
+            return out
+    raise RuntimeError(f"no free name for another video of {base.stem}")
+
+
 def _progress():
     t0, last = [0.0], [0.0]
 
@@ -254,7 +269,7 @@ def _ask_look(cfg: dict, n: int) -> str | None:
 def _ask_redo(n_old: int, n: int, look: str | None) -> str:
     """Question 3, only when some of the songs picked already have a video: skip them or make them again."""
     which = "It already has a video." if n == n_old == 1 else f"{n_old} of these already have a video."
-    print(f"\n3. Done      {which}")
+    print(f"\n3. Done      {which} Made again, a new video goes beside it, the look in its name.")
     if look:                                            # a look was asked for: again means with that look
         return "skip" if _ask(f"   Enter = make again as {look}     s = skip\n> ") == "s" else "new"
     ans = _ask("   Enter = skip     r = make again with a new look     k = make again, keep the look\n> ")
@@ -376,13 +391,13 @@ def run(job: Job, cfg: dict, out_dir: Path, done: set, confirm: bool = False, em
         for k, song in enumerate(todo, 1):
             print(f"\n[{k}/{len(todo)}] {song.stem}")
             tell({"event": "song", "index": k, "of": len(todo), "title": song.stem})
-            out = out_dir / (song.stem + ".mp4")
+            base = out_dir / (song.stem + ".mp4")
             try:
-                out.with_suffix(".part.mp4").unlink(missing_ok=True)         # what a render that was killed left behind
+                base.with_suffix(".part.mp4").unlink(missing_ok=True)        # what a render that was killed left behind
                 f = prepare(song, cfg)
                 # A song keeps its look when asked to, and when its video is simply gone (it is made again as it was)
                 keeps = want is None and song in known and (job.redo == "keep" or (job.redo == "skip" and song not in done))
-                saved = _saved_look(out) if keeps else None
+                saved = _saved_look(base) if keeps else None
                 mood = lambda: place(measure(f, load_cover(str(song))))
                 if saved is None:
                     if keeps:
@@ -395,8 +410,12 @@ def run(job: Job, cfg: dict, out_dir: Path, done: set, confirm: bool = False, em
                     elif look.circle != saved.circle:
                         print(f"      saved ring {saved.circle} does not suit {look.main} any more: picked again")
                 save_state(STATE, state)
+                out = _video_name(base, look)                              # a video there already: a new one beside it
+                if out != base:
+                    out.with_suffix(".part.mp4").unlink(missing_ok=True)
+                    print(f"      {base.name} is there already: this one is {out.name}")
                 print(f"      look: {_describe(look)}")
-                tell({"event": "look", "index": k, "title": song.stem, "text": _describe(look), "drops": f.drops, "rings": f.rings,
+                tell({"event": "look", "index": k, "title": song.stem, "out": str(out), "text": _describe(look), "drops": f.drops, "rings": f.rings,
                       "seconds": f.duration, "look": {"main": look.main, "drop": look.drop, "circle": look.circle,
                                                       "palette": look.palette, "seed": look.seed, "mood": look.mood}})
                 from . import timing                                          # lyrics show on every look

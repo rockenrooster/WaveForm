@@ -548,7 +548,7 @@ impl App {
                     if let Some(current) = run.current.take().filter(|_| !run.job_done) {
                         // A stopped or crashed song leaves a half-written video, often GBs: the engine is gone, so remove it here.
                         if !run.output_dir.is_empty() {
-                            let _ = std::fs::remove_file(std::path::Path::new(&run.output_dir).join(format!("{}.part.mp4", current.title)));
+                            let _ = std::fs::remove_file(current.part(&run.output_dir));
                         }
                         let message = if run.stopped { "Stopped before it was finished." } else { "Not finished: the engine stopped." };
                         run.finished.push(model::Finished {
@@ -1015,7 +1015,7 @@ impl eframe::App for App {
         if let Some(run) = self.run.as_ref().filter(|r| !r.ended && !r.output_dir.is_empty())
             && let Some(current) = &run.current
         {
-            let part = std::path::Path::new(&run.output_dir).join(format!("{}.part.mp4", current.title));
+            let part = current.part(&run.output_dir);
             for _ in 0..20 {
                 if std::fs::remove_file(&part).is_ok() || !part.exists() {
                     break;

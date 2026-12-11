@@ -20,6 +20,7 @@ A job (render):
     {"songs": ["Sea of Glass", "Unseen"] | "all" | "new",     which songs, by title; "new" = those with no video yet
      "look": "random" | "default" | "<visual id>",            optional, default "random"
      "redo": "skip" | "new" | "keep",                         songs that have a video: leave, again with a new look, again as they are
+                                                               (a new video beside the old: "Song (Opal).mp4", never over it)
      "quality": "draft" | "standard" | "high",                optional, default: the settings'
      "settings": {...}}                                       optional: this run only, same shape as config.toml / user.json
 

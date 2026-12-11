@@ -230,7 +230,7 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
                         let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
-                        let again = if made && item.redo != Redo::Skip { " · its video made again" } else { "" };
+                        let again = if made && item.redo != Redo::Skip { " · a new video beside its own" } else { "" };
                         let detail = format!("{} · {}{again}", item.look_words, item.quality);
                         ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
                     });
@@ -360,11 +360,11 @@ impl App {
                 // Cut to the room left: "Make again, same look" is wider than that, and a row wider than the column
                 // pushed the Look column over it.
                 egui::ComboBox::from_id_salt("redo").selected_text(words(redo)).width(ui.available_width()).truncate().show_ui(ui, |ui| {
-                    ui.selectable_value(&mut shown, Redo::Skip, words(Redo::Skip)).on_hover_text("Leave their videos as they are");
-                    ui.selectable_value(&mut shown, Redo::New, words(Redo::New)).on_hover_text("Make them again; the look is picked again");
+                    ui.selectable_value(&mut shown, Redo::Skip, words(Redo::Skip)).on_hover_text("Leave them as they are");
+                    ui.selectable_value(&mut shown, Redo::New, words(Redo::New)).on_hover_text("Make each a new video with a look picked again. It goes beside its video, the look in its name: \"Song (Opal).mp4\"");
                     ui.add_enabled_ui(self.mode == LookMode::Fits, |ui| {
                         ui.selectable_value(&mut shown, Redo::Keep, words(Redo::Keep))
-                            .on_hover_text("Make them again with the world, ring and seed they have, on today's engine")
+                            .on_hover_text("Make each a new video with the world, ring and seed it has, on today's engine. It goes beside its video, the look in its name")
                             .on_disabled_hover_text("Only with \"Fits each song\": another look was asked for");
                     });
                 });

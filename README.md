@@ -121,7 +121,8 @@ signature, closes WaveForm, installs it and opens WaveForm again. Your settings,
 - **Keep the `.look.json` beside each video.** It remembers the video's look, so "Make again, same look" can rebuild
   it on a newer WaveForm.
 - **Making a video again:** select a song that is made, choose *Make again, new look* or *same look* under
-  *Already made*, and add it to the queue.
+  *Already made*, and add it to the queue. The video you have stays: the new one goes beside it with its look in its
+  name, such as `Song (Opal).mp4`.
 - **Something went wrong?** Press **Save a report** (in Settings, or on the banner after a crash): it puts one zip on
   your Desktop with your PC's graphics card and driver, every crash WaveForm and Windows recorded (the last 20 are
   kept, not only the latest), WaveForm's whole log and Windows' own crash reports. Send that zip to whoever helps you;

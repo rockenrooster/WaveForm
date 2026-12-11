@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.35
+
+- Making a song again no longer writes over its video. The new video goes beside it with its look in its name, such as `Song (Opal).mp4` (then `Song (Opal 2).mp4`), with its own `.look.json`. The video under the song's own name stays the song's: its look is the one shown, and "Make again, same look" uses it.
+
 ## 0.1.0.34
 
 - Lyrics: Save in the lyrics box no longer throws away the song's timing. With nothing changed it is greyed out (pressed on the way out, it took the timing with it). When you correct the words of a song you timed by hand, the lines you keep keep their times, a corrected line keeps its start, and only a new or rewritten line needs its time set again.

@@ -57,6 +57,17 @@ with tempfile.TemporaryDirectory() as d:
     assert code == 0 and kinds[0] == "plan" and kinds[-1] == "end" and "done" in kinds and out[-1]["rendered"] == 1, err[-800:]
     assert next(e for e in out if e.get("event") == "look")["drops"] == [], "drops were found with drop finding off"
     assert (d / "out" / "Api Test.mp4").stat().st_size > 20000
+    # Made again: the video there stays, and the new one goes beside it with its look in its name.
+    first = (d / "out" / "Api Test.mp4").stat()
+    code, out, err = call("render", job)
+    made = [Path(e["path"]).name for e in out if e.get("event") == "done"]
+    print("made again:", code, made, "| look event names", [Path(e.get("out", "")).name for e in out if e.get("event") == "look"])
+    assert code == 0 and made == ["Api Test (Default v3).mp4"], (made, err[-800:])
+    assert (d / "out" / "Api Test.mp4").stat().st_mtime_ns == first.st_mtime_ns, "the video there was written over"
+    assert (d / "out" / "Api Test (Default v3).look.json").is_file() and (d / "out" / "Api Test.look.json").is_file()
+    code, out, err = call("render", job)
+    made = [Path(e["path"]).name for e in out if e.get("event") == "done"]
+    assert code == 0 and made == ["Api Test (Default v3 2).mp4"], (made, err[-800:])   # and again: a number, never over one
     code, out, err = call("still", {"song": str(d / "songs" / "Api Test.wav"), "look": "default_v2", "at": 21, "width": 480, "height": 270, "out": str(d / "pic" / "v2.png")})
     print("still: exit", code, out)
     assert code == 0 and Path(out[0]["path"]).stat().st_size > 5000, err[-800:]

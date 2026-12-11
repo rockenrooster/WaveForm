@@ -193,6 +193,9 @@ pub enum Event {
     },
     Look {
         index: usize,
+        /// The video it is made into: the song's own name, or beside a video there already ("Song (Opal).mp4").
+        #[serde(default)]
+        out: String,
         #[serde(default)]
         text: String,
         #[serde(default)]
@@ -240,12 +243,24 @@ pub enum Event {
     Other,
 }
 
+impl Current {
+    /// The half-written video a stopped or crashed render of it leaves: beside the video it was being made into.
+    pub fn part(&self, output_dir: &str) -> std::path::PathBuf {
+        match &self.out {
+            Some(out) => std::path::Path::new(out).with_extension("part.mp4"),
+            None => std::path::Path::new(output_dir).join(format!("{}.part.mp4", self.title)),
+        }
+    }
+}
+
 pub struct Current {
     pub index: usize,
     pub of: usize,
     pub title: String,
     /// None while the engine listens to the song (between `song` and `look`).
     pub look: Option<String>,
+    /// The video it is made into, once the engine has said (`look`): its unfinished `.part.mp4` is beside it.
+    pub out: Option<String>,
     pub song_seconds: f64,
     pub frame: f64,
     pub frames: f64,
@@ -323,6 +338,7 @@ impl Run {
                     of,
                     title,
                     look: None,
+                    out: None,
                     song_seconds,
                     frame: 0.0,
                     frames: 0.0,
@@ -332,9 +348,10 @@ impl Run {
                     lyrics: None,
                 });
             }
-            Event::Look { index, text, seconds } => {
+            Event::Look { index, out, text, seconds } => {
                 if let Some(current) = self.current.as_mut().filter(|c| c.index == index) {
                     current.look = Some(text);
+                    current.out = (!out.is_empty()).then_some(out);
                     current.song_seconds = seconds;
                 }
             }
@@ -467,6 +484,31 @@ mod tests {
         // Kept across a restart (main.rs Saved.queue).
         let back: Vec<Queued> = serde_json::from_str(&serde_json::to_string(&[&queued]).unwrap()).unwrap();
         assert_eq!(back[0].job(), job);
+    }
+
+    #[test]
+    fn a_song_made_again_leaves_its_half_video_beside_the_new_name() {
+        let mut run = Run {
+            id: 1,
+            quality: String::new(),
+            output_dir: r"C:\videos".into(),
+            current: None,
+            finished: vec![],
+            rendered: 0,
+            failed: 0,
+            ended: false,
+            job_done: false,
+            stopped: false,
+            error: None,
+            lengths: Default::default(),
+            video_fps: 60.0,
+        };
+        run.apply(serde_json::from_str(r#"{"event":"song","index":1,"of":1,"title":"A"}"#).unwrap());
+        let part = |run: &Run| run.current.as_ref().map(|c| c.part(&run.output_dir));
+        assert_eq!(part(&run), Some(std::path::PathBuf::from(r"C:\videos\A.part.mp4")), "before the engine has said");
+        // A.mp4 is there already: the engine makes this one beside it, its look in its name.
+        run.apply(serde_json::from_str(r#"{"event":"look","index":1,"title":"A","out":"C:\\videos\\A (Opal).mp4","text":"opal","seconds":100}"#).unwrap());
+        assert_eq!(part(&run), Some(std::path::PathBuf::from(r"C:\videos\A (Opal).part.mp4")), "a Stop removes this one, not A's");
     }
 
     #[test]

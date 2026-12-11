@@ -72,6 +72,11 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   start); N7, Undo back to a timing that was not by hand sends `forget_timing` (`Save::Forget` in the editor); N2,
   `%LOCALAPPDATA%\WaveForm\lyrics-not-saved\<hash>.json` holds a timing whose save failed until one gets through, sent
   again after the first song list of a run (not in a screenshot run).
+- Videos made again (2026-12-11, the owner: "instead of overwriting it needs to append the new look to the name if an
+  existing already exists"): `__main__._video_name` gives `Song (<look title>).mp4`, then `(<title> 2)`, when
+  `Song.mp4` is there; the engine says the name in its `look` event (`out`), and the app removes the right
+  `.part.mp4` on a Stop (`model::Current::part`). `done`, the song list's `video` and its look are still those of
+  `Song.mp4`. Tested in `tests/api_test.py` (three renders of one song).
 - Screenshots need songs: the dev folder's songs folder is empty (they moved to `D:\Music\Music\Static Trapeze`); a
   scratch engine folder with its own `user.json` pointing there works (copy `stviz`, `config.toml`, `palettes.json`,
   the exe; junctions for `shaders`, `assets`, `.venv`).
