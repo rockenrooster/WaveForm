@@ -52,7 +52,7 @@ impl App {
     }
 
     /// `window`: the app's window, the folder dialogs' parent (so they stay in front of it).
-    pub fn settings_sheet(&mut self, ui: &mut egui::Ui, area: Rect, window: &eframe::Frame) {
+    pub fn settings_sheet(&mut self, ui: &mut egui::Ui, area: Rect, window: Option<&eframe::Frame>) {
         let t = ui.ctx().animate_bool_with_time(egui::Id::unique("settings-sheet"), self.settings_open, 0.18);
         if t <= 0.0 {
             return;
@@ -140,8 +140,9 @@ impl App {
     /// One row of a section: its name in a column of its own, then what sets it.
     fn row(ui: &mut egui::Ui, label: &str, help: &str, control: impl FnOnce(&mut egui::Ui)) {
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(112.0, 24.0), egui::Sense::hover());
-            let response = ui.interact(rect, ui.scope_id().with(("row", label)), egui::Sense::hover());
+            // Its own automatic Id: one made from the label and the Ui's scope would be shared with a row of the same
+            // label in another section (sibling Uis share a scope in egui; views::segmented).
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(112.0, 24.0), egui::Sense::hover());
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(theme::BODY), TEXT);
             if !help.is_empty() {
                 response.on_hover_text(help);
@@ -152,7 +153,7 @@ impl App {
     }
 
     // The quality and the videos folder are in the Render column (run.rs render_settings), drops per song in Drops.
-    fn settings_left(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+    fn settings_left(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
         Self::section(ui, "Your logo", "The picture in the middle of the Default looks: WaveForm's badge, or your own.", |ui| {
             self.badge_rows(ui, window);
         });
@@ -198,7 +199,7 @@ impl App {
     }
 
     /// The badge: a round preview, its name, and the way to change it.
-    fn badge_rows(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+    fn badge_rows(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
         let badge = self.get_str(&["look", "badge"], "");
         let own = !badge.is_empty() && std::path::Path::new(&badge).is_file();
         let preview = if own {
@@ -226,8 +227,7 @@ impl App {
                     let label = if badge.is_empty() { "Use my own logo…" } else { "Choose another…" };
                     let choose = views::button(ui, label).on_hover_text("A picture of your own, such as your channel's logo: a round one fits best (PNG, JPG)");
                     if choose.clicked()
-                        && let Some(file) = rfd::FileDialog::new()
-                            .set_parent(window)
+                        && let Some(file) = views::dialog(window)
                             .set_title("Your logo")
                             .add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"])
                             .pick_file()
@@ -245,7 +245,7 @@ impl App {
         }
     }
 
-    fn settings_right(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+    fn settings_right(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
         Self::section(ui, "Title and ring", "What is drawn over every look.", |ui| {
             let mut ring = self.get_bool(&["look", "circle"], true);
             Self::row(ui, "Ring", "A spectrum ring round the cover, in the style each look has", |ui| {
@@ -338,7 +338,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let browse = ui.add_enabled_ui(!rendering, |ui| views::button(ui, "Change…").on_disabled_hover_text("After the render")).inner;
                     if browse.clicked()
-                        && let Some(folder) = rfd::FileDialog::new().set_parent(window).set_directory(&shown).pick_folder()
+                        && let Some(folder) = views::dialog(window).set_directory(&shown).pick_folder()
                     {
                         self.set_setting(&[key], json!(folder.display().to_string()));
                     }

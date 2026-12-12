@@ -284,7 +284,7 @@ impl App {
         }
     }
 
-    pub fn lyrics_sheet(&mut self, ui: &mut egui::Ui, area: Rect, window: &eframe::Frame) {
+    pub fn lyrics_sheet(&mut self, ui: &mut egui::Ui, area: Rect, window: Option<&eframe::Frame>) {
         let t = ui.ctx().animate_bool_with_time(egui::Id::unique("lyrics-sheet"), self.lyrics.open, 0.18);
         if t <= 0.0 {
             return;
@@ -335,7 +335,7 @@ impl App {
         chosen
     }
 
-    fn lyrics_body(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+    fn lyrics_body(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
         if self.lyrics.editor.open {
             self.lyric_editor(ui);
             return;
@@ -501,7 +501,7 @@ impl App {
                 self.lyrics.editing = Some(state.written.clone().unwrap_or_default());
             }
             if views::button(ui, "Use an LRC file…").on_hover_text("Lyrics with their times, from a lyrics editor").clicked()
-                && let Some(file) = rfd::FileDialog::new().set_parent(window).set_title("Timed lyrics").add_filter("LRC", &["lrc", "txt"]).pick_file()
+                && let Some(file) = views::dialog(window).set_title("Timed lyrics").add_filter("LRC", &["lrc", "txt"]).pick_file()
             {
                 match std::fs::read(&file) {
                     Ok(bytes) => {

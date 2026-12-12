@@ -8,7 +8,7 @@ use crate::theme::{self, TEXT};
 use crate::views;
 
 impl App {
-    pub fn problems(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame) {
+    pub fn problems(&mut self, ui: &mut egui::Ui, frame: Option<&eframe::Frame>) {
         egui::CentralPanel::no_frame().frame(egui::Frame::new().inner_margin(egui::Margin::same(16))).show(ui, |ui| {
             theme::card().show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
@@ -58,7 +58,7 @@ impl App {
                         }
                         if self.engine.is_none()
                             && views::button(ui, "Choose the engine folder…").clicked()
-                            && let Some(folder) = rfd::FileDialog::new().set_parent(frame).set_title("The folder with stviz and its Python").pick_folder()
+                            && let Some(folder) = views::dialog(frame).set_title("The folder with stviz and its Python").pick_folder()
                         {
                             self.engine_folder = Some(folder);
                             let ctx = ui.ctx().clone();
@@ -66,7 +66,7 @@ impl App {
                         }
                         if songs_missing
                             && views::button(ui, "Choose where songs come from…").clicked()
-                            && let Some(folder) = rfd::FileDialog::new().set_parent(frame).set_title("The folder with the songs").pick_folder()
+                            && let Some(folder) = views::dialog(frame).set_title("The folder with the songs").pick_folder()
                         {
                             self.set_setting(&["songs_dir"], json!(folder.display().to_string()));
                         }
@@ -75,7 +75,7 @@ impl App {
                         }
                         if videos_wrong
                             && views::button(ui, "Choose where videos go…").clicked()
-                            && let Some(folder) = rfd::FileDialog::new().set_parent(frame).set_title("Where the videos go").pick_folder()
+                            && let Some(folder) = views::dialog(frame).set_title("Where the videos go").pick_folder()
                         {
                             self.set_setting(&["output_dir"], json!(folder.display().to_string()));
                         }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.49
+
+- Render: Draft, Standard and High take a mouse click again. Only the quality to the right of the one chosen could be clicked (the keyboard worked): the first three buttons shared their inner names with the Look column's three buttons beside them, and those took the clicks. A test now clicks every one of these buttons on the real screen, and fails if any two controls on the screen share a name.
+
 ## 0.1.0.48
 
 - Ocean: a drop's shockwave over the water now comes from the badge on the horizon: the whole front runs at you, slightly bowed, instead of opening partway out with its ends curving away at the sides. The little boat on the horizon is in front of the spikes ring, no longer hidden behind it.

@@ -14,7 +14,7 @@ impl App {
     /// The column keeps the same rows whether a render runs or not (the settings, two lines of summary, the "already
     /// made" choice, the buttons), so nothing jumps when one starts or ends. Songs can be added to the queue while it
     /// runs: each keeps what was chosen for it when it was added. `window`: the parent of the folder dialog.
-    pub fn render_panel(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+    pub fn render_panel(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
         let Some(info) = self.info.clone() else { return };
         theme::column_label(ui, "RENDER");
         let rendering = self.rendering();
@@ -323,7 +323,7 @@ impl App {
 
     /// The settings a render is usually started with: the quality and where the videos go. The rest is in Settings.
     /// The quality can be changed during a render (it goes with the songs added after); the folder cannot.
-    fn render_settings(&mut self, ui: &mut egui::Ui, info: &crate::model::Info, window: &eframe::Frame, quality_on: bool, folder_on: bool) {
+    fn render_settings(&mut self, ui: &mut egui::Ui, info: &crate::model::Info, window: Option<&eframe::Frame>, quality_on: bool, folder_on: bool) {
         let mut qualities: Vec<(&String, &crate::model::Quality)> = info.qualities.iter().collect();
         qualities.sort_by_key(|(_, q)| (q.width as u64 * q.height as u64 * q.fps as u64, q.samples));
         let labels: Vec<(String, String)> = qualities
@@ -369,7 +369,7 @@ impl App {
                     })
                     .inner;
                 if change.clicked()
-                    && let Some(picked) = rfd::FileDialog::new().set_parent(window).set_directory(&folder).pick_folder()
+                    && let Some(picked) = views::dialog(window).set_directory(&folder).pick_folder()
                 {
                     self.set_setting(&["output_dir"], json!(picked.display().to_string()));
                 }

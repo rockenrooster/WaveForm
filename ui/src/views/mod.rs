@@ -34,16 +34,21 @@ fn focus_ring(ui: &Ui, response: &Response, radius: u8) {
 }
 
 /// One choice of a few, as a row of equal segments. Returns true when the choice changed.
+///
+/// The segments' Ids come from the row's own (an automatic Id, unique to where the row is). They came from the Ui's
+/// scope, which sibling Uis share in egui: the Render column's Quality row had the Ids of the Look column's mode row
+/// beside it, and the Look column, drawn later, took the first three segments' clicks and names ("i can only mouse
+/// select ones to the right of selected"). The test `screen` in main.rs clicks every one.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str, &str)], enabled: bool) -> bool {
     let height = 32.0;
     let width = ui.available_width();
-    let (outer, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let (outer, row) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     ui.painter().rect(outer, R_CONTROL, theme::BG, Stroke::new(1.0, HAIRLINE), StrokeKind::Inside);
     let seg = (width - 4.0) / options.len() as f32;
     let mut changed = false;
     for (i, (option, label, tip)) in options.iter().enumerate() {
         let rect = Rect::from_min_size(Pos2::new(outer.left() + 2.0 + seg * i as f32, outer.top() + 2.0), Vec2::new(seg, height - 4.0));
-        let id = ui.scope_id().with(("segment", i));
+        let id = row.id.with(("segment", i));
         let sense = if enabled { Sense::click() } else { Sense::hover() };
         let mut response = ui.interact(rect, id, sense);
         if !tip.is_empty() {
@@ -280,6 +285,14 @@ pub fn bright_button(ui: &mut Ui, text: &str) -> Response {
 }
 
 /// A small secondary button.
+/// A file dialog, in front of the window when there is one (none in the tests, which draw the screen without a window).
+pub fn dialog(window: Option<&eframe::Frame>) -> rfd::FileDialog {
+    match window {
+        Some(window) => rfd::FileDialog::new().set_parent(window),
+        None => rfd::FileDialog::new(),
+    }
+}
+
 pub fn button(ui: &mut Ui, text: &str) -> Response {
     ui.add(egui::Button::new(egui::RichText::new(text).font(theme::small())).min_size(Vec2::new(0.0, 26.0)))
 }

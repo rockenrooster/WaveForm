@@ -945,6 +945,36 @@ impl App {
 impl App {
     /// One column: a card in `rect` (less `margin`), its content cut at the rectangle's edges, so nothing in it can
     /// widen it or reach into its neighbour. `covered`: a sheet is over it (it takes no input).
+    /// The songs, the Look and the Render columns, and the sheets that open over the last two. `window`: the parent of
+    /// the file dialogs (None in the tests, which draw this without a window).
+    pub fn main_columns(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
+        let covered = self.settings_open || self.drops.open || self.lyrics.open || self.colors.open; // the sheet's columns take no focus under it
+        egui::Panel::left("songs")
+            .exact_size(320.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 8, top: 8, bottom: 16 }))
+            .show(ui, |ui| {
+                theme::card().show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    self.songs(ui, window);
+                });
+            });
+        let sheet_rect = ui.available_rect_before_wrap();
+        // The Look and Render columns each in a fixed rectangle, cut at its edges. As egui panels, a line wider
+        // than the Render column (a long word, a path) moved the edge egui gives back to the central panel, and the
+        // Look column was drawn over the Render one (the owner: "the LOOK tab overlaps the Render tab").
+        let split = sheet_rect.right() - 320.0;
+        let render_rect = egui::Rect::from_min_max(egui::pos2(split, sheet_rect.top()), sheet_rect.max);
+        let look_rect = egui::Rect::from_min_max(sheet_rect.min, egui::pos2(split, sheet_rect.bottom()));
+        self.column(ui, render_rect, egui::Margin { left: 8, right: 16, top: 8, bottom: 16 }, covered, |app, ui| app.render_panel(ui, window));
+        self.column(ui, look_rect, egui::Margin { left: 8, right: 8, top: 8, bottom: 16 }, covered, |app, ui| app.looks(ui));
+        self.settings_sheet(ui, sheet_rect, window);
+        self.drops_sheet(ui, sheet_rect);
+        self.lyrics_sheet(ui, sheet_rect, window);
+        self.colors_sheet(ui, sheet_rect, window);
+    }
+
     fn column(&mut self, ui: &mut egui::Ui, rect: egui::Rect, margin: egui::Margin, covered: bool, body: impl FnOnce(&mut App, &mut egui::Ui)) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
             ui.shrink_clip_rect(rect);
@@ -1006,35 +1036,10 @@ impl eframe::App for App {
             // While a render runs its panel and Stop stay, whatever a refresh says; the status line tells.
             let render_on = self.rendering() && self.info.is_some();
             if !ready && !render_on {
-                self.problems(ui, frame);
+                self.problems(ui, Some(frame));
                 return;
             }
-            let covered = self.settings_open || self.drops.open || self.lyrics.open || self.colors.open; // the sheet's columns take no focus under it
-            egui::Panel::left("songs")
-                .exact_size(320.0)
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 8, top: 8, bottom: 16 }))
-                .show(ui, |ui| {
-                    theme::card().show(ui, |ui| {
-                        ui.set_min_size(ui.available_size());
-                        self.songs(ui, frame);
-                    });
-                });
-            let sheet_rect = ui.available_rect_before_wrap();
-            // The Look and Render columns each in a fixed rectangle, cut at its edges. As egui panels, a line wider
-            // than the Render column (a long word, a path) moved the edge egui gives back to the central panel, and the
-            // Look column was drawn over the Render one (the owner: "the LOOK tab overlaps the Render tab").
-            let split = sheet_rect.right() - 320.0;
-            let render_rect = egui::Rect::from_min_max(egui::pos2(split, sheet_rect.top()), sheet_rect.max);
-            let look_rect = egui::Rect::from_min_max(sheet_rect.min, egui::pos2(split, sheet_rect.bottom()));
-            let window: &eframe::Frame = frame;
-            self.column(ui, render_rect, egui::Margin { left: 8, right: 16, top: 8, bottom: 16 }, covered, |app, ui| app.render_panel(ui, window));
-            self.column(ui, look_rect, egui::Margin { left: 8, right: 8, top: 8, bottom: 16 }, covered, |app, ui| app.looks(ui));
-            self.settings_sheet(ui, sheet_rect, frame);
-            self.drops_sheet(ui, sheet_rect);
-            self.lyrics_sheet(ui, sheet_rect, frame);
-            self.colors_sheet(ui, sheet_rect);
+            self.main_columns(ui, Some(frame));
         });
         self.was_typing = ctx.text_edit_focused();
     }
@@ -1173,5 +1178,155 @@ mod tests {
         assert!(failure_text("Os error: Not enough memory resources are available (os error 8)").contains("Restart Windows"));
         let other = failure_text("index out of bounds");
         assert!(other.contains("index out of bounds") && other.contains("engine.log") && !other.contains("Restart"));
+    }
+}
+
+/// The main screen as a person uses it: drawn whole, each control found by its name the way a screen reader finds it
+/// (egui's accessibility output) and clicked with the pointer where it is drawn. Written after "i can only mouse select
+/// ones to the right of selected": the Quality row's first three segments had the Ids of the Look column's three (the
+/// two columns are sibling Uis, which share a scope in egui), so the Look column's took their clicks and their names.
+#[cfg(test)]
+mod screen {
+    use super::*;
+    use eframe::egui::{Event, PointerButton, Pos2, RawInput, Rect, Vec2};
+
+    struct Screen {
+        app: App,
+        ctx: egui::Context,
+        /// The named controls of the last frame and where each is drawn.
+        named: Vec<(String, Rect)>,
+        /// What egui painted to say two widgets share an Id (debug builds: "🔥 ...").
+        clashes: Vec<String>,
+    }
+
+    fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+            _ => {}
+        }
+    }
+
+    impl Screen {
+        fn new(app: App) -> Screen {
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            ctx.enable_accesskit();
+            let mut s = Screen { app, ctx, named: Vec::new(), clashes: Vec::new() };
+            for _ in 0..3 {
+                s.frame(vec![]); // the layout settles
+            }
+            s
+        }
+
+        fn frame(&mut self, events: Vec<Event>) {
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))), events, ..Default::default() };
+            let app = &mut self.app;
+            let mut out = self.ctx.run_ui(raw, |ui| {
+                // As App::ui lays it out: the header, the banners and the status line, then the columns.
+                egui::CentralPanel::no_frame().frame(egui::Frame::new().fill(theme::BG)).show(ui, |ui| {
+                    app.header(ui);
+                    app.update_banner(ui);
+                    app.whats_new_window(ui.ctx());
+                    app.crash_banner(ui);
+                    app.status_line(ui);
+                    app.main_columns(ui, None);
+                });
+            });
+            if let Some(update) = &out.platform_output.accesskit_update {
+                self.named = update
+                    .nodes
+                    .iter()
+                    .filter_map(|(_, node)| {
+                        let b = node.bounds()?;
+                        Some((node.label()?.to_string(), Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32))))
+                    })
+                    .collect();
+            }
+            out.textures_delta.clear();
+            let mut all = Vec::new();
+            out.shapes.iter().for_each(|c| texts(&c.shape, &mut all));
+            self.clashes.extend(all.into_iter().filter(|t| t.contains('🔥')));
+        }
+
+        fn click(&mut self, name: &str) {
+            let Some(rect) = self.named.iter().find(|(n, _)| n == name).map(|(_, r)| *r) else {
+                panic!("no control named {name:?} on the screen; there are {:?}", self.named.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>());
+            };
+            let at = rect.center();
+            self.frame(vec![Event::PointerMoved(at)]);
+            self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE }]);
+            self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE }]);
+            self.frame(vec![]);
+        }
+    }
+
+    fn app() -> App {
+        let mut app = App::for_test();
+        let q = |width, height, fps, samples| model::Quality { width, height, fps, samples };
+        let visual = |id: &str, title: &str, kind: &str| model::Visual { id: id.into(), title: title.into(), kind: kind.into(), emblem: id == "emblem" };
+        app.info = Some(Info {
+            songs: vec![model::Song { title: "A Song".into(), file: "C:\\music\\A Song.flac".into(), seconds: 180.0, lyrics: Some("timed".into()), lyrics_on: true, ..Default::default() }],
+            visuals: vec![visual("emblem", "Emblem", "default"), visual("default_v2", "Default v2", "channel"), visual("ocean", "Ocean", "world")],
+            default: "emblem".into(),
+            quality: "high".into(),
+            qualities: [("draft", q(1280, 720, 30, 1)), ("standard", q(2560, 1440, 60, 2)), ("high", q(2560, 1440, 60, 4)), ("4k", q(3840, 2160, 60, 2))]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+            songs_dir: "C:\\music".into(),
+            output_dir: "C:\\videos".into(),
+            ..Default::default()
+        });
+        app.settings = serde_json::json!({"video": {"quality": "high"}});
+        app.selected = ["A Song".to_string()].into();
+        app
+    }
+
+    /// egui itself finds two widgets with one Id (debug builds): the screen in every state it has must have none.
+    #[test]
+    fn no_two_controls_share_an_id() {
+        let mut s = Screen::new(app());
+        let check = |s: &mut Screen, state: &str| {
+            s.frame(vec![]);
+            s.frame(vec![]);
+            assert!(s.clashes.is_empty(), "{state}: {:?}", s.clashes);
+        };
+        check(&mut s, "the main screen");
+        for mode in [LookMode::Pick, LookMode::Default, LookMode::Fits] {
+            s.app.mode = mode;
+            check(&mut s, &format!("the Look column in {mode:?}"));
+        }
+        s.app.open_colors();
+        check(&mut s, "the Colors sheet");
+        s.app.close_colors();
+        s.app.open_drops();
+        check(&mut s, "the Drops sheet");
+        s.app.close_drops();
+        s.app.open_lyrics();
+        check(&mut s, "the Lyrics sheet");
+        s.app.close_lyrics();
+        s.app.settings_open = true;
+        check(&mut s, "the Settings sheet");
+        s.app.settings_open = false;
+        s.app.updater.pretend_update(update::Version([9, 9, 9, 9]));
+        s.app.whats_new = true;
+        check(&mut s, "the update banner and What's new");
+    }
+
+    #[test]
+    fn every_quality_and_every_look_mode_takes_a_click() {
+        let mut s = Screen::new(app());
+        let mode = s.app.mode;
+        for (name, key) in [("Draft", "draft"), ("Standard", "standard"), ("4K", "4k"), ("High", "high"), ("Draft", "draft")] {
+            s.click(name);
+            assert_eq!(s.app.get_str(&["video", "quality"], ""), key, "clicking {name}");
+            assert_eq!(s.app.mode, mode, "clicking the quality {name} changed the look mode");
+        }
+        for (name, m) in [("Pick", LookMode::Pick), ("Default", LookMode::Default), ("Fits each song", LookMode::Fits)] {
+            s.click(name);
+            assert_eq!(s.app.mode, m, "clicking {name}");
+            assert_eq!(s.app.get_str(&["video", "quality"], ""), "draft", "clicking the look mode {name} changed the quality");
+        }
     }
 }

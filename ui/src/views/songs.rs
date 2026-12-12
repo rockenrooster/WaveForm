@@ -15,7 +15,7 @@ const ROW: f32 = 56.0;
 
 impl App {
     /// `window`: the parent of the folder and file dialogs.
-    pub fn songs(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+    pub fn songs(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
         let Some(info) = self.info.as_ref() else { return };
         let (mut add, mut new_folder, mut clear) = (None, None, false);
         let rendering = self.rendering();
@@ -27,7 +27,7 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let pick = views::button(ui, "Add songs…").on_hover_text("Pick song files from any folder; dropping them on the window does the same");
                 if pick.clicked()
-                    && let Some(files) = rfd::FileDialog::new().set_parent(window).set_title("Songs to add").add_filter("Songs", &SONG_TYPES).pick_files()
+                    && let Some(files) = views::dialog(window).set_title("Songs to add").add_filter("Songs", &SONG_TYPES).pick_files()
                 {
                     add = Some(files);
                 }
@@ -73,7 +73,7 @@ impl App {
                     .inner;
                 if change.clicked()
                     && let Some(folder) =
-                        rfd::FileDialog::new().set_parent(window).set_title("The folder with the songs").set_directory(&info.songs_dir).pick_folder()
+                        views::dialog(window).set_title("The folder with the songs").set_directory(&info.songs_dir).pick_folder()
                 {
                     new_folder = Some(folder);
                 }

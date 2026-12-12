@@ -53,6 +53,14 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.49: "i can only mouse select ones to the right of selected" (the Quality row). `views::segmented` made its
+  segments' Ids from `ui.scope_id()`, which sibling Uis share in egui 0.38: the Render and Look columns (both
+  `App::column`) gave Quality's Draft/Standard/High the Ids of Look's Fits/Default/Pick, drawn later, which took their
+  clicks and accessibility names; 4K (a fourth) had no twin. Now the Ids come from the row's own automatic Id; the
+  Settings rows too. `main.rs` `mod screen`: the main screen drawn whole without a window (`App::main_columns`,
+  file dialogs through `views::dialog(Option<&Frame>)`), egui's own Id-clash warnings ("🔥") must be none in every
+  state (Look modes, each sheet, the update banner and What's new), and every Quality and Look-mode segment is found by
+  its accessible name and clicked with pointer events. Add new screens' states there.
 - 0.1.0.48: Ocean, "the main drop shockwave ... doesn't look like its coming from the badge on the horizon" and "the
   little boat draws behind the circle_spikes": the front's centre FD 26 -> 160 units (starts at the horizon; its far
   side is in the mist), and the boat's pixels return alpha 0 (the world's alpha hides the ring and disc there).

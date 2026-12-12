@@ -162,7 +162,7 @@ impl App {
         if info.visuals.iter().any(|v| v.id == look && v.emblem) { self.get_str(&["look", "emblem_colors"], "cover") } else { "cover".to_string() }
     }
 
-    pub fn colors_sheet(&mut self, ui: &mut egui::Ui, area: Rect) {
+    pub fn colors_sheet(&mut self, ui: &mut egui::Ui, area: Rect, window: Option<&eframe::Frame>) {
         let t = ui.ctx().animate_bool_with_time(egui::Id::unique("colors-sheet"), self.colors.open, 0.18);
         if t <= 0.0 {
             return;
@@ -180,12 +180,12 @@ impl App {
                 let size = rect.size() - Vec2::new(64.0, 64.0);
                 ui.set_min_size(size);
                 ui.set_max_size(size);
-                self.colors_body(ui);
+                self.colors_body(ui, window);
             });
         });
     }
 
-    fn colors_body(&mut self, ui: &mut egui::Ui) {
+    fn colors_body(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
         let Some(info) = self.info.clone() else { return };
         let titles: Vec<String> = info.songs.iter().map(|s| s.title.clone()).collect();
         let own_now = self.colors.own != Own::default();
@@ -282,7 +282,7 @@ impl App {
                     });
                 });
                 ui.add_space(16.0);
-                self.badge_choice(ui, &info, &look);
+                self.badge_choice(ui, &info, &look, window);
             });
             ui.add_space(24.0);
             ui.vertical(|ui| {
@@ -402,7 +402,7 @@ impl App {
 
     /// What the Default looks have in their middle for this song: Settings' badge (as always unless changed here), the
     /// song's cover, WaveForm's badge, or a picture.
-    fn badge_choice(&mut self, ui: &mut egui::Ui, info: &Info, look: &str) {
+    fn badge_choice(&mut self, ui: &mut egui::Ui, info: &Info, look: &str, window: Option<&eframe::Frame>) {
         heading(ui, "In the middle of the Default looks");
         let badge = self.colors.own.badge.clone();
         let file_name = |path: &str| std::path::Path::new(path).file_name().map_or(path.to_string(), |n| n.to_string_lossy().to_string());
@@ -434,7 +434,7 @@ impl App {
             });
         });
         if choose_file
-            && let Some(file) = rfd::FileDialog::new().set_title("The picture in the middle").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]).pick_file()
+            && let Some(file) = views::dialog(window).set_title("The picture in the middle").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]).pick_file()
         {
             picked = Some(Some(file.display().to_string()));
         }
@@ -512,7 +512,7 @@ mod tests {
 
     fn frame(app: &mut App, ctx: &egui::Context) {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1180.0, 760.0))), ..Default::default() };
-        let mut out = ctx.run_ui(raw, |ui| app.colors_sheet(ui, Rect::from_min_size(Pos2::new(320.0, 60.0), Vec2::new(860.0, 660.0))));
+        let mut out = ctx.run_ui(raw, |ui| app.colors_sheet(ui, Rect::from_min_size(Pos2::new(320.0, 60.0), Vec2::new(860.0, 660.0)), None));
         out.textures_delta.clear();
     }
 
