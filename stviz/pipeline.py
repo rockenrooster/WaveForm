@@ -56,9 +56,9 @@ def render_song(song: Path, out: Path, cfg: dict, f: Features, look, progress=No
         circle = eng.load(look.circle or "circle_none")            # the disc is always on
         eng.hit_soft = float(a.meta.get("hit_soft", 0.0))          # a world that wants its hits softer than the song's (emblem)
         eng.ring_soft = float(a.meta.get("ring_soft", 0.0))        # or only the drop's ring (eclipse, skyline)
-        eng.react = cfg.get("react", {})                           # the owner's multipliers on the house reactions
-        # The look's colours: from the cover, the channel's own or a named palette, or the song's own (the app's Colours)
+        # The look's colours: from the cover, the channel's own or a named palette, or the song's own (the app's Colors)
         own = cover.song_tuning(cfg, song.stem)
+        eng.react = cover.reacting(cfg.get("react"), own)          # the owner's multipliers on the house reactions, or the song's own
         name, colors = cover.look_colors(art, look.palette, own)
         shown = colors if cover.recolored(own) or name in ("cover", "emblem") else None    # a named palette's backdrop: as before
         back, disc = cover.dress(art, a.meta, name, cover_px(h, a, b), shown, str(cfg["look"].get("badge") or ""),

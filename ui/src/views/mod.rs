@@ -293,6 +293,44 @@ pub fn dialog(window: Option<&eframe::Frame>) -> rfd::FileDialog {
     }
 }
 
+/// One of the reactions (colors::REACTIONS) as a percentage: 0–200 % in steps of 5 %, `width` wide, with a mark on the
+/// rail at `mark` (where a double-click takes it: 100 % in Settings, Settings' value in a song's Colors sheet). It is
+/// named `label` for screen readers and the screen tests; the name shown beside it is a label of its own. `value`
+/// follows the pointer; the caller keeps it. Also returns whether it was double-clicked (to go back to the mark): egui's
+/// slider senses drags only, so its response never says so, and "Double-click a slider for 100 %" in Settings did
+/// nothing on the rail until the screen tests clicked it (2026-12-11).
+pub fn percent_slider(ui: &mut Ui, label: &str, help: &str, value: &mut f64, mark: f64, width: f32) -> (Response, bool) {
+    ui.spacing_mut().slider_width = width;
+    let response = ui.add(
+        egui::Slider::new(value, 0.0..=2.0)
+            .step_by(0.05)
+            .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
+            .custom_parser(|s| s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)),
+    );
+    let (enabled, now) = (ui.is_enabled(), *value);
+    let thick = ui.text_style_height(&egui::TextStyle::Body).max(ui.spacing().interact_size.y);
+    // Named on the rail, the node egui made for the slider: named on the whole response (rail and value box), the node
+    // took the value box's room too, and a point on it was no longer that value on the rail.
+    let mut rail = response.clone();
+    rail.rect = Rect::from_center_size(Pos2::new(response.rect.left() + width / 2.0, response.rect.center().y), Vec2::new(width, thick));
+    rail.widget_info(|| egui::WidgetInfo::slider(enabled, now, label));
+    // The mark where egui puts the handle for that value.
+    let inset = slider_inset(ui.style(), thick);
+    let x = response.rect.left() + inset + (width - 2.0 * inset) * (mark.clamp(0.0, 2.0) / 2.0) as f32;
+    ui.painter().vline(x, (response.rect.bottom() - 2.0)..=(response.rect.bottom() + 2.0), Stroke::new(1.5, QUIET));
+    let twice = response.hovered() && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
+    (response.on_hover_text(help), twice)
+}
+
+/// How far in from each end of a slider `thick` high its handle's centre travels (egui's SliderGeometry: the
+/// handle's radius, the thickness / 2.5, times the aspect ratio of a square handle; egui's own handle is 0.75 wide).
+pub fn slider_inset(style: &egui::Style, thick: f32) -> f32 {
+    match style.visuals.handle_shape {
+        egui::style::HandleShape::Circle => thick / 2.5,
+        egui::style::HandleShape::Rect { aspect_ratio } => thick / 2.5 * aspect_ratio,
+    }
+}
+
 pub fn button(ui: &mut Ui, text: &str) -> Response {
     ui.add(egui::Button::new(egui::RichText::new(text).font(theme::small())).min_size(Vec2::new(0.0, 26.0)))
 }

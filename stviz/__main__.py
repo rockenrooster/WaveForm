@@ -100,7 +100,7 @@ def _duration(song: Path) -> float:
 def _describe(look: Look) -> str:
     drop = f" -> {look.drop} on drops" if look.drop else ""
     circle = f" + ring {look.circle.removeprefix('circle_')}" if look.circle else ""
-    pal = {"cover": "colours from the cover", "emblem": "the channel's own colours"}.get(look.palette, f"palette {look.palette}")
+    pal = {"cover": "colors from the cover", "emblem": "the channel's own colors"}.get(look.palette, f"palette {look.palette}")
     mood = f" | song energy {look.mood[0]:.2f}, brightness {look.mood[1]:.2f}" if look.mood else ""
     return f"{look.main}{drop}{circle} | {pal} | seed {look.seed:.4f}{mood}"
 

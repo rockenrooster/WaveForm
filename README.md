@@ -22,7 +22,7 @@
 ## What it does
 
 - **A world for every song.** Each song gets a scene that fits its mood (an ocean, an aurora, an eclipse, a city of
-  cubes and more), built around the song's own cover art, in the cover's colours.
+  cubes and more), built around the song's own cover art, in the cover's colors.
 - **It moves with the music.** Kicks, bass and the song's drops drive the picture: a ring and a flash where a drop
   lands, a build-up before it. Every video is measured for flashing, and one that flashes more than 3 times a second
   over a quarter of the picture is marked for you to check.
@@ -41,12 +41,14 @@
 the middle (WaveForm's, or your own logo), the spectrum round it, the cover behind. **Pick** puts one look of your
 choice on every song you add. Each look shows on your own song before you render it.
 
-**Colours…**, beside Drops and Lyrics in the Look column, gives a song its own colours, in every look it is made with.
-Start from the cover's colours, WaveForm's own or one of 16 palettes; turn them round the colour wheel or make them
+**Colors…**, beside Drops and Lyrics in the Look column, gives a song its own colors, in every look it is made with.
+Start from the cover's colors, WaveForm's own or one of 16 palettes; turn them round the color wheel or make them
 more or less vivid (how light each one is stays as the looks were made for); or pick any of the five by hand. The
-picture beside them follows as you change them. **Reset…** gives the song back to each look's own colours. The same
-sheet chooses what the Default looks have in their middle for that song: Settings' logo (as always unless changed),
-the song's cover, WaveForm's badge or a picture of your own.
+picture beside them follows as you change them. The same sheet chooses what the Default looks have in their middle for
+that song (Settings' logo as always unless changed, the song's cover, WaveForm's badge or a picture of your own), and
+how its picture reacts: camera movement, kick brightness and drop flash of its own, in place of Settings' (each
+slider is as in Settings until you move it; **Use Settings'** or a double-click gives it back). **Reset…** gives the
+song back to each look's own colors and to Settings' reactions.
 
 ## Get started
 
@@ -99,7 +101,7 @@ should have no drop effects at all: switch **Drops in this song** off. Your list
 ## Lyrics
 
 Every look can show a song's lyrics, the line being sung, timed to the singing: as **Karaoke** (the line
-fills with colour as it is sung), **Highlight** (the whole line lights up), **Rise** (word by word) or **Cinema** (quiet, with a hairline). WaveForm takes them from
+fills with color as it is sung), **Highlight** (the whole line lights up), **Rise** (word by word) or **Cinema** (quiet, with a hairline). WaveForm takes them from
 the song file's own lyrics tag, or from the Lyrics editor (**Edit…** beside the **Lyrics** switch in the Look column),
 where you can paste them or use an LRC file. It times
 them itself by listening to the song: the first time, it asks to download its speech model (about 1.7 GB, once; it
@@ -121,7 +123,7 @@ you go and is never timed again; **Forget my timing…** brings back the one bef
 Everything is saved as you change it.
 
 - **Reactions:** how much the camera moves, how much a kick brightens the picture, how strong a drop's flash is.
-- **The default look:** which version Default means, its colours (from each cover, or cyan and violet) and the
+- **The default look:** which version Default means, its colors (from each cover, or cyan and violet) and the
   **badge** in the middle: WaveForm's, or a picture of your own, such as your channel's logo.
 - **The picture:** the ring round the cover, the title card (at the start, always, or never) and the artist name on it.
 - **Lyrics:** on or off, the style, and the speech model that times them.

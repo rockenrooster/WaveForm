@@ -48,7 +48,7 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 | `covers` | `{"out_dir", "size"}` | `{"title", "path"}` per song, then `{"event":"end","count"}` |
 | `settings` | settings object | `{"saved", "settings"}`: user.json keeps what differs from config.toml (so a later default still arrives) and what was chosen before until it is changed back to the default, and the drops placed in the app; a quality or default look that no longer exists is let go; a videos folder in the songs folder is refused |
 | `timeline` | `{"song", "points"}` | `{"title", "seconds", "level": [0..1], "hits": [[s, strength]], "found": [{"t", "main"}], "pinned", "source"}` |
-| `colors` | `{"song"}`, or `{"song", "set": {...} \| null}` | what the song's colours start from (`cover`, `emblem`, `palettes`: five `#rrggbb` each), its own (`colors`, user.json `colors`) and the tested `lightness` per stop; with `set`, saves its own (`from`, `hue` -180..180, `vivid` 0..2, `stops`: five colours or null; `stviz.cover.tuning`) -> `{"saved", "colors"}`. A `still` item's `colors` draws it with colours not saved yet |
+| `colors` | `{"song"}`, or `{"song", "set": {...} \| null}` | what the song's colours start from (`cover`, `emblem`, `palettes`: five `#rrggbb` each), its own (`colors`, user.json `colors`) and the tested `lightness` per stop; with `set`, saves its own (`from`, `hue` -180..180, `vivid` 0..2, `stops`: five colours or null, `badge`, `react`: the song's own camera, kick_light, flash 0..2; `stviz.cover.tuning`) -> `{"saved", "colors"}`. A `still` item's `colors` draws it with colours not saved yet |
 | `drops` | `{"song", "drops": [73.4, "113.0 soft"] \| null}` | `{"saved", "pinned", "source"}`: the song's list goes to user.json `drops` and wins over config.toml's; `[]` means no drops; null removes it |
 | `audio` | `{"song", "start", "seconds", "out"}` | `{"path", "start", "seconds"}`: that stretch as a WAV (at most 900 s: the timing editor takes the whole song), to listen round a drop |
 | `lyrics` | `{"song"}` and a change: `text`, `on`, `style`, `skip_parens`, `time`, `timing: {"lines"}` (a timing by hand), `forget_timing` | the song's lyrics as they stand: `lines`, `timed` (auto, hand, own or null), `timed_lines` (every line with `t0` or null, `words`, `end`, `check`), `written_lines`, `marked`, `before`, ... (the docstring of `stviz/api.py lyrics`) |
@@ -77,7 +77,7 @@ Events of `render`, in order:
 
     {"event":"plan","songs":[titles],"skipped":n,"quality":"high","need_bytes":n,"free_bytes":n,"output_dir":"..."}
     {"event":"song","index":1,"of":3,"title":"..."}
-    {"event":"look","index":1,"title":"...","text":"ocean + ring spikes | colours from the cover | seed 0.5598 ...",
+    {"event":"look","index":1,"title":"...","text":"ocean + ring spikes | colors from the cover | seed 0.5598 ...",
      "seconds":182.0,"drops":[[52.6,74.2],...],"rings":[52.6,...],"look":{"main","drop","circle","palette","seed","mood"}}
     {"event":"progress","index":1,"frame":812,"frames":10920,"fps":41.3,"eta_s":244.7}      at most 4 a second
     {"event":"done","index":1,"title":"...","path":"...mp4","seconds":265.1,"mb":512.3,"flash":1.4,"flash_over_s":0.0}
@@ -262,7 +262,13 @@ the chips; `tests/api_test.py` and its tests share one example. A colour picked 
 for (Oklab lightness 0.12 over the stop's, or a background over 0.30) is said in amber. Under the picture, "In the
 middle of the Default looks" (the owner: "an option to replace the emblem with cover art, default waveform or
 something else, off by default"): As in Settings, the song's cover, WaveForm's badge or a picture; it is the song's
-own colours' `badge` (`cover.dress` disc), so it goes in the same save.
+own colours' `badge` (`cover.dress` disc), so it goes in the same save. Under that, "How this song's picture reacts"
+(the owner: "'How the picture reacts' settings should also be allowed per song under 'colors' button fix spelling
+lol", 2026-12-11): Settings' three sliders (`colors::REACTIONS`, `views::percent_slider`) in a row each, a mark at
+Settings' value; as in Settings until moved, then the song's own (`react` in its colours: `cover.reacting` lays it over
+Settings' in `pipeline` and in stills); "Use Settings'" or a double-click gives one back. The picture is made smaller
+when the sheet is short (`BELOW_PICTURE`); `main.rs` `mod screen` checks it all shows at 1180x760 and clicks the
+sliders. The app says "Colors" since (the owner's spelling).
 
 Drops timeline (2026-12-11, the owner: "its not very intuitive the select a spot to play from, instead it
 immediately places a drop when clicking on the graph"): a click sets the listening point (a dashed white line; Space

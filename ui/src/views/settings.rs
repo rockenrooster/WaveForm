@@ -7,6 +7,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Rect, RichText, Vec2};
 use serde_json::{Value, json};
 
+use crate::colors::REACTIONS;
 use crate::theme::{self, HAIRLINE, QUIET, TEXT};
 use crate::views;
 use crate::{App, VERSION, win};
@@ -43,7 +44,7 @@ impl App {
         get(&self.settings, path).and_then(Value::as_bool).unwrap_or(default)
     }
 
-    fn get_f64(&self, path: &[&str], default: f64) -> f64 {
+    pub fn get_f64(&self, path: &[&str], default: f64) -> f64 {
         get(&self.settings, path).and_then(Value::as_f64).unwrap_or(default)
     }
 
@@ -97,23 +98,12 @@ impl App {
     fn percent_slider(&mut self, ui: &mut egui::Ui, label: &str, help: &str, path: &[&str]) {
         let mut value = self.get_f64(path, 1.0);
         ui.label(RichText::new(label).color(TEXT)).on_hover_text(help);
-        ui.spacing_mut().slider_width = (ui.available_width() - 96.0).clamp(120.0, 260.0);
-        let response = ui
-            .add(
-                egui::Slider::new(&mut value, 0.0..=2.0)
-                    .step_by(0.05)
-                    .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
-                    .custom_parser(|s| s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)),
-            )
-            .on_hover_text(format!("{help} Double-click: back to 100 %."));
-        // The mark at 100 %.
-        let rail = ui.spacing().slider_width;
-        let x = response.rect.left() + rail / 2.0;
-        ui.painter().vline(x, (response.rect.bottom() - 2.0)..=(response.rect.bottom() + 2.0), egui::Stroke::new(1.5, QUIET));
-        if response.double_clicked() {
+        let width = (ui.available_width() - 96.0).clamp(120.0, 260.0);
+        let (response, twice) = views::percent_slider(ui, label, &format!("{help} Double-click: back to 100 %."), &mut value, 1.0, width);
+        if twice {
             value = 1.0;
         }
-        if response.changed() || response.double_clicked() {
+        if response.changed() || twice {
             self.set_setting(path, json!((value * 100.0).round() / 100.0));
         }
     }
@@ -158,7 +148,7 @@ impl App {
             self.badge_rows(ui, window);
         });
 
-        Self::section(ui, "The Default look", "Which version \"Default\" means, and its colours.", |ui| {
+        Self::section(ui, "The Default look", "Which version \"Default\" means, and its colors.", |ui| {
             let current = self.get_str(&["look", "default"], "emblem");
             let channel: Vec<(String, String)> =
                 self.info.as_ref().map_or(Vec::new(), |i| super::looks::channel_looks(i).into_iter().map(|v| (v.id.clone(), v.title.clone())).collect());
@@ -182,7 +172,7 @@ impl App {
             }
             ui.add_space(6.0);
             let mut colors = self.get_str(&["look", "emblem_colors"], "cover");
-            Self::row(ui, "Colours", "The logo and the spectrum in each cover's colours, or always in WaveForm's", |ui| {
+            Self::row(ui, "Colors", "The logo and the spectrum in each cover's colors, or always in WaveForm's", |ui| {
                 let a = ui.radio_value(&mut colors, "cover".to_string(), "From each cover");
                 let b = ui.radio_value(&mut colors, "emblem".to_string(), "Cyan and violet");
                 if a.changed() || b.changed() {
@@ -191,11 +181,16 @@ impl App {
             });
         });
 
-        Self::section(ui, "How the picture reacts", "100 % is as WaveForm makes it. Double-click a slider for 100 %.", |ui| {
-            self.percent_slider(ui, "Camera movement", "The zoom on kicks and on a drop.", &["react", "camera"]);
-            self.percent_slider(ui, "Kick brightness", "How much brighter a kick makes the picture.", &["react", "kick_light"]);
-            self.percent_slider(ui, "Drop flash", "The flash, bloom and colour fringe when a drop lands.", &["react", "flash"]);
-        });
+        Self::section(
+            ui,
+            "How the picture reacts",
+            "100 % is as WaveForm makes it. Double-click a slider for 100 %. A song can have its own (Colors… in the Look column).",
+            |ui| {
+                for (key, label, help) in REACTIONS {
+                    self.percent_slider(ui, label, help, &["react", key]);
+                }
+            },
+        );
     }
 
     /// The badge: a round preview, its name, and the way to change it.
@@ -284,7 +279,7 @@ impl App {
             Self::row(ui, "Style", "How the words are drawn", |ui| {
                 let mut changed = false;
                 for (value, label, help) in [
-                    ("karaoke", "Karaoke", "The line fills with colour as it is sung; the next one waits under it"),
+                    ("karaoke", "Karaoke", "The line fills with color as it is sung; the next one waits under it"),
                     ("highlight", "Highlight", "The line lights up whole when its turn comes; the next one waits under it"),
                     ("rise", "Rise", "Each word rises into place as it is sung"),
                     ("cinema", "Cinema", "Quiet, with a hairline drawn under the line as it is sung"),

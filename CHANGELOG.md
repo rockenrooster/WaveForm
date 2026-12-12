@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.51
+
+- Colors: a song can react its own way. Under the picture, "How this song's picture reacts" has Settings' camera movement, kick brightness and drop flash for that song alone, in its videos and its pictures. Each slider is as in Settings until you move it; Use Settings' or a double-click gives it back.
+- Settings: a double-click on a reaction slider puts it back at 100 %, as the sheet says. On the slider itself it did nothing.
+- Spelling: Colors, as everywhere else in the app.
+
 ## 0.1.0.50
 
 - Ocean: the little boat always sits in the water. At the top of its ride on the swell it floated a pixel above the waterline; now at least a pixel of its hull is under the water through the whole song, at every quality.
@@ -52,11 +58,11 @@
 
 - Lyrics timing: **Leave out** (or Delete) takes a line out of the video: one too short to read, or sung over another. It keeps its time, shows crossed out, and Tap through skips it; **Put back** brings it back.
 - Drops: a click on the timeline now only chooses where to listen from (Space or Listen plays from there). A double-click places a drop, and so do **Add drop** and **D**: while the song plays, D drops one right where it is.
-- Colours: each song can have its own picture in the middle of the Default looks: its cover, WaveForm's badge or a picture of your own. Off unless chosen: Settings' logo as before.
+- Colors: each song can have its own picture in the middle of the Default looks: its cover, WaveForm's badge or a picture of your own. Off unless chosen: Settings' logo as before.
 
 ## 0.1.0.38
 
-- Colours: **Colours…** beside Drops and Lyrics gives a song its own colours, in every look it is made with. Start from the cover's colours, WaveForm's own or one of 16 palettes, turn them round the colour wheel, make them more or less vivid, or pick any of the five by hand. The picture follows as you change them, and the Default looks' badge takes them too.
+- Colors: **Colors…** beside Drops and Lyrics gives a song its own colors, in every look it is made with. Start from the cover's colors, WaveForm's own or one of 16 palettes, turn them round the color wheel, make them more or less vivid, or pick any of the five by hand. The picture follows as you change them, and the Default looks' badge takes them too.
 - Cubes: the camera no longer jolts forward on every kick (it stepped ahead on each one, and the picture zoomed in as well). It flies on steadily; a drop still lands as before.
 
 ## 0.1.0.37
@@ -87,7 +93,7 @@
 
 ## 0.1.0.32
 
-- Eight new circle looks to pick in Look, made from mockups: Opal, Galaxy Bloom, Screenprint, Ferrofluid, Crystal, Wave Flower, Holo Sphere and Neon Vinyl. Each draws its own spectrum round the cover in the cover's colours, and none is given to a song unless picked.
+- Eight new circle looks to pick in Look, made from mockups: Opal, Galaxy Bloom, Screenprint, Ferrofluid, Crystal, Wave Flower, Holo Sphere and Neon Vinyl. Each draws its own spectrum round the cover in the cover's colors, and none is given to a song unless picked.
 
 ## 0.1.0.31
 
@@ -143,7 +149,7 @@
 ## 0.1.0.23
 
 - Releases are built faster: the tests run on the optimized build, so its libraries are compiled once, not twice.
-- A kick's light (the glow round the badge, the bloom, the colour fringe, each world's flares) follows the same kicks as the zoom now: each kick as heavy as it is, snares, claps and synth stabs not at all. Every hard hit used to light up at full strength.
+- A kick's light (the glow round the badge, the bloom, the color fringe, each world's flares) follows the same kicks as the zoom now: each kick as heavy as it is, snares, claps and synth stabs not at all. Every hard hit used to light up at full strength.
 
 ## 0.1.0.22
 
@@ -182,7 +188,7 @@
 
 ## 0.1.0.15
 
-- Lyrics in the video, on the Default looks: the line being sung, timed to the singing. Three styles (Settings, Lyrics): Karaoke (the line fills with colour as it is sung, the next one waits under it), Rise (each word rises into place as it is sung) and Cinema (quiet spaced capitals with a hairline drawn under them). The figure in the middle moves up a little to make room.
+- Lyrics in the video, on the Default looks: the line being sung, timed to the singing. Three styles (Settings, Lyrics): Karaoke (the line fills with color as it is sung, the next one waits under it), Rise (each word rises into place as it is sung) and Cinema (quiet spaced capitals with a hairline drawn under them). The figure in the middle moves up a little to make room.
 - Where lyrics come from: the song file's own lyrics tag (FLAC, MP3, MP4), or the new **Lyrics** sheet (paste them, or use an LRC file with times). Each song has its own switch.
 - WaveForm times lyrics itself, by listening: a speech model (Whisper large-v3 turbo) runs on the PC and the written words are matched to what it hears, word by word. It is downloaded once, on request (Settings, Lyrics, or the Lyrics sheet; about 1.7 GB, every file checked against its checksum), and a song's lyrics are timed when its video is made, or at once in the sheet. Only lyrics that are written down are timed; WaveForm never writes lyrics itself.
 - The camera's zoom on a kick follows the kick: a song's heaviest kicks zoom as before, lighter ones less, and snares, claps and synth stabs not at all (they used to zoom as much as the biggest kick). The same for the Default looks' badge swelling on a kick.
@@ -211,7 +217,7 @@
 
 ## 0.1.0.10
 
-- The Default looks' badge is WaveForm's own now, and Settings can put a picture of your own there instead ("Badge in the middle": Choose…, or back to WaveForm's). The channel badge that was built in is gone. Its colours: "From each cover" or "Cyan and violet".
+- The Default looks' badge is WaveForm's own now, and Settings can put a picture of your own there instead ("Badge in the middle": Choose…, or back to WaveForm's). The channel badge that was built in is gone. Its colors: "From each cover" or "Cyan and violet".
 - The Songs column shows where songs come from, with Change…, and has Add songs… to pick song files from any folder, and Clear… to empty the list (no folder, no added songs; it asks first, and no file is touched).
 - Look names read as they do everywhere else ("Default v3", not "default_v3") in the Songs list, the queue and the progress.
 - The Render column: the song being made comes before the queue, the queue's × line up on the right, and the lists fit the column. Folder paths start at the left.
@@ -256,7 +262,7 @@
 - Saving: opening a song's drops no longer holds up saves; a slider moved just after another no longer jumps back; settings you chose stay chosen when a later default happens to match them; settings, looks and pictures are written whole even when another part of the app is reading them.
 - Render: the end line and Open folder stay above the list of finished songs; "Ended with an error" when it was not stopped, with Open log; Stop needs a real second click; Stop and close removes the half-made video; pictures stop for the render; the window title shows the progress and the taskbar flashes when it ends.
 - Drops: Ctrl+Z undoes the last change; Listen plays the drop asked for, and a replaced song's clips are made again; an empty list in config.toml means no drops here too; moving drops updates the drop pictures.
-- Looks: new looks are marked (new) and stay out of "Fits each song" until approved; pictures follow the colour, ring and drops settings after they are saved; long titles are cut with their full name on hover.
+- Looks: new looks are marked (new) and stay out of "Fits each song" until approved; pictures follow the color, ring and drops settings after they are saved; long titles are cut with their full name on hover.
 - The problem screen shows why a chosen folder was refused, and offers Reset the settings, Choose the videos folder and Open log; Reset in Settings asks first; a second WaveForm brings the first forward even while it renders; the window fits small screens on start.
 - Releases: built and signed on separate machines, checked against the key the app trusts, after the engine and scene checks; release.ps1 stops on new files (use -AllowNew) and on commits with a private email.
 
@@ -268,7 +274,7 @@
 - The videos folder can no longer be the songs folder (a video named like its song would replace it). A damaged looks.json stops a render instead of being overwritten; a damaged user.json can be reset from the problem screen and is kept as user.damaged.json.
 - Render: Stop deletes the half-made video; a render that started while an update downloaded is not killed; Render waits until the last one has fully ended; the summary warns when the drive is too small.
 - Drops: an empty list now means "no drops" for that song; Listen and the song arrows no longer play or load the wrong song; a note says when Find drops is off.
-- Pictures: they follow the colour and ring settings and the song's drops, leave memory when another song is shown, pause while rendering, and a missing cover no longer keeps the window busy.
+- Pictures: they follow the color and ring settings and the song's drops, leave memory when another song is shown, pause while rendering, and a missing cover no longer keeps the window busy.
 - Smaller fixes: songs made earlier get Play and Show in folder (right-click); long titles end in an ellipsis; the list scrolls smoothly; the window fits smaller screens; Esc closes lists first; panics on very short songs are gone.
 - Releases are signed in their own step, so the signing key never meets the build tools.
 
@@ -294,7 +300,7 @@ The first release of WaveForm, the desktop app for the StaticTrapeze visualizer.
 
 - One window: songs on the left (covers, search, selection), the look in the middle (Fits each song, Default, Pick,
   with every visual rendered on the song), Render on the right with live progress, Stop, and the finished videos.
-- Settings: find drops on or off, camera, kick brightness and drop flash, the default look and its colours, the ring,
+- Settings: find drops on or off, camera, kick brightness and drop flash, the default look and its colors, the ring,
   the title card, quality, fades, folders. Saved at once.
 - Drops: a song on a timeline; place main drops (the ring and the flash) and soft drops (the flash only) by hand, listen
   round each one.

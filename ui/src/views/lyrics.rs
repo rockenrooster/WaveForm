@@ -431,7 +431,7 @@ impl App {
             let default = format!("As in Settings ({})", style_name(&state.default_style));
             let mut changed = ui.radio_value(&mut style, None, default).on_hover_text("Settings, Lyrics, Style: the same for every song").changed();
             for (value, help) in [
-                ("karaoke", "The line fills with colour as it is sung; the next one waits under it"),
+                ("karaoke", "The line fills with color as it is sung; the next one waits under it"),
                 ("highlight", "The line lights up whole when its turn comes; the next one waits under it"),
                 ("rise", "Each word rises into place as it is sung"),
                 ("cinema", "Quiet, with a hairline drawn under the line as it is sung"),

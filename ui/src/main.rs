@@ -1188,13 +1188,16 @@ mod tests {
 #[cfg(test)]
 mod screen {
     use super::*;
+    use eframe::egui::accesskit::Role;
     use eframe::egui::{Event, PointerButton, Pos2, RawInput, Rect, Vec2};
 
     struct Screen {
         app: App,
         ctx: egui::Context,
-        /// The named controls of the last frame and where each is drawn.
-        named: Vec<(String, Rect)>,
+        /// The window's size.
+        size: Vec2,
+        /// The named things of the last frame, what they are and where each is drawn.
+        named: Vec<(String, Role, Rect)>,
         /// What egui painted to say two widgets share an Id (debug builds: "🔥 ...").
         clashes: Vec<String>,
     }
@@ -1208,19 +1211,31 @@ mod screen {
     }
 
     impl Screen {
+        /// The window at the size it opens at.
         fn new(app: App) -> Screen {
+            Screen::sized(app, Vec2::new(1280.0, 800.0))
+        }
+
+        fn sized(app: App, size: Vec2) -> Screen {
             let ctx = egui::Context::default();
             theme::install(&ctx);
             ctx.enable_accesskit();
-            let mut s = Screen { app, ctx, named: Vec::new(), clashes: Vec::new() };
+            let mut s = Screen { app, ctx, size, named: Vec::new(), clashes: Vec::new() };
             for _ in 0..3 {
                 s.frame(vec![]); // the layout settles
             }
             s
         }
 
+        /// Frames until a sheet has slid in or out (0.18 s; a frame is 1/60 s here).
+        fn settle(&mut self) {
+            for _ in 0..20 {
+                self.frame(vec![]);
+            }
+        }
+
         fn frame(&mut self, events: Vec<Event>) {
-            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))), events, ..Default::default() };
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), events, ..Default::default() };
             let app = &mut self.app;
             let mut out = self.ctx.run_ui(raw, |ui| {
                 // As App::ui lays it out: the header, the banners and the status line, then the columns.
@@ -1239,7 +1254,7 @@ mod screen {
                     .iter()
                     .filter_map(|(_, node)| {
                         let b = node.bounds()?;
-                        Some((node.label()?.to_string(), Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32))))
+                        Some((node.label()?.to_string(), node.role(), Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32))))
                     })
                     .collect();
             }
@@ -1249,15 +1264,49 @@ mod screen {
             self.clashes.extend(all.into_iter().filter(|t| t.contains('🔥')));
         }
 
-        fn click(&mut self, name: &str) {
-            let Some(rect) = self.named.iter().find(|(n, _)| n == name).map(|(_, r)| *r) else {
-                panic!("no control named {name:?} on the screen; there are {:?}", self.named.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>());
-            };
-            let at = rect.center();
-            self.frame(vec![Event::PointerMoved(at)]);
+        /// Where the control called `name` is drawn (a control, not the words shown beside it).
+        fn find(&self, name: &str) -> Option<Rect> {
+            self.named.iter().find(|(n, role, _)| n == name && *role != Role::Label).map(|(_, _, r)| *r)
+        }
+
+        fn rect(&self, name: &str) -> Rect {
+            self.find(name).unwrap_or_else(|| {
+                panic!("no control named {name:?} on the screen; there are {:?}", self.named.iter().map(|(n, ..)| n.as_str()).collect::<Vec<_>>())
+            })
+        }
+
+        fn press(&mut self, at: Pos2) {
             self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE }]);
             self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE }]);
+        }
+
+        fn click_at(&mut self, at: Pos2) {
+            self.frame(vec![Event::PointerMoved(at)]);
+            self.press(at);
             self.frame(vec![]);
+        }
+
+        /// A double-click, a moment after any click before it: egui counts clicks less than 0.3 s apart as one
+        /// double- or triple-click.
+        fn double_click_at(&mut self, at: Pos2) {
+            self.settle();
+            self.frame(vec![Event::PointerMoved(at)]);
+            self.press(at);
+            self.press(at);
+            self.frame(vec![]);
+        }
+
+        fn click(&mut self, name: &str) {
+            let at = self.rect(name).center();
+            self.click_at(at);
+        }
+
+        /// Where the slider called `name` has its handle at `value` (0..2): egui insets the handle's travel at both
+        /// ends (views::slider_inset).
+        fn slider_at(&self, name: &str, value: f64) -> Pos2 {
+            let rail = self.rect(name);
+            let inset = views::slider_inset(&self.ctx.global_style(), rail.height());
+            Pos2::new(rail.left() + inset + (rail.width() - 2.0 * inset) * (value / 2.0) as f32, rail.center().y)
         }
     }
 
@@ -1298,7 +1347,18 @@ mod screen {
             check(&mut s, &format!("the Look column in {mode:?}"));
         }
         s.app.open_colors();
-        check(&mut s, "the Colors sheet");
+        check(&mut s, "the Colors sheet, reading the song's colors");
+        let five = |c: &str| vec![c.to_string(); 5];
+        s.app.colors.start = Some(model::Palettes {
+            cover: five("#334455"),
+            emblem: five("#7744aa"),
+            palettes: [("ember".to_string(), five("#aa4411")), ("ocean".to_string(), five("#114488"))].into(),
+            lightness: colors::HOUSE_L.to_vec(),
+            ..Default::default()
+        });
+        s.app.colors.own.stops[1] = Some("#ff0000".into());
+        s.app.colors.own.react = [Some(0.5), None, Some(1.5)];
+        check(&mut s, "the Colors sheet, with colors and reactions of the song's own");
         s.app.close_colors();
         s.app.open_drops();
         check(&mut s, "the Drops sheet");
@@ -1327,6 +1387,65 @@ mod screen {
             s.click(name);
             assert_eq!(s.app.mode, m, "clicking {name}");
             assert_eq!(s.app.get_str(&["video", "quality"], ""), "draft", "clicking the look mode {name} changed the quality");
+        }
+    }
+
+    /// The song's own reactions in its Colors sheet: a slider takes a click where it is drawn and the song has its own
+    /// value; "Use Settings'" or a double-click gives it back to Settings, whose value it then shows.
+    #[test]
+    fn a_song_reacts_its_own_way_from_its_colors_sheet() {
+        let mut app = app();
+        app.settings = serde_json::json!({"video": {"quality": "high"}, "react": {"camera": 0.8}});
+        let mut s = Screen::new(app);
+        s.app.open_colors();
+        s.settle();
+        assert_eq!(s.app.colors.own.react, [None; 3]);
+        assert!(s.find("Use Settings'").is_none(), "nothing of the song's own yet");
+        let at = s.slider_at("Camera movement", 1.5);
+        s.click_at(at);
+        assert_eq!(s.app.colors.own.react, [Some(1.5), None, None], "a click on the camera slider at 150 %");
+        assert!(s.app.colors.dirty.is_some(), "and it is to be saved");
+        s.click("Use Settings'");
+        assert_eq!(s.app.colors.own.react, [None; 3], "Use Settings' gives it back to Settings");
+        let at = s.slider_at("Kick brightness", 0.5);
+        s.click_at(at);
+        assert_eq!(s.app.colors.own.react, [None, Some(0.5), None], "a click on the kick slider at 50 %");
+        s.double_click_at(at);
+        assert_eq!(s.app.colors.own.react, [None; 3], "a double-click gives it back to Settings");
+        let at = s.slider_at("Drop flash", 0.0);
+        s.click_at(at);
+        assert_eq!(s.app.colors.own.react, [None, None, Some(0.0)], "the flash off for this song");
+        s.app.save_colors_now();
+        assert_eq!(s.app.colors.settled, Some(serde_json::json!({"react": {"flash": 0.0}})), "what is saved and drawn with");
+        assert_eq!(s.app.get_f64(&["react", "flash"], 1.0), 1.0, "Settings are as they were");
+    }
+
+    /// Settings' sliders take a click where they are drawn, and a double-click puts one back at 100 %.
+    #[test]
+    fn the_settings_sliders_take_a_click() {
+        let mut s = Screen::new(app());
+        s.app.settings_open = true;
+        s.settle();
+        let at = s.slider_at("Camera movement", 0.5);
+        s.click_at(at);
+        assert_eq!(s.app.get_f64(&["react", "camera"], 1.0), 0.5);
+        s.double_click_at(at);
+        assert_eq!(s.app.get_f64(&["react", "camera"], 0.0), 1.0);
+    }
+
+    /// Everything in the Colors sheet shows in the window at the size it opens at and at the smallest it can be made:
+    /// the reactions are under the badge choice, under the picture.
+    #[test]
+    fn the_colors_sheet_fits_the_smallest_window() {
+        for size in [Vec2::new(1280.0, 800.0), Vec2::new(1180.0, 760.0)] {
+            let mut s = Screen::sized(app(), size);
+            s.app.open_colors();
+            s.app.colors.own.react = [Some(0.5), Some(0.5), Some(0.5)];
+            s.settle();
+            for name in ["Camera movement", "Kick brightness", "Drop flash", "Use Settings'", "Close"] {
+                let r = s.rect(name);
+                assert!(r.bottom() <= size.y - 16.0 && r.right() <= size.x - 16.0, "{name} at {r:?} is cut off in a {size:?} window");
+            }
         }
     }
 }

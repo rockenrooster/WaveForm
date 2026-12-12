@@ -327,6 +327,9 @@ def dress(art: Image.Image, meta: dict, palette_name: str, px: int, pal_colors: 
 #   "stops": five "#rrggbb" or null, background to hot accent: a colour picked by hand, used as it is
 #   "badge": what the channel look (the Default looks) has in its middle for this song, in place of Settings' badge:
 #            "cover" the song's cover, "waveform" WaveForm's badge, or a picture's path (dress()'s disc)
+#   "react": how this song's picture reacts, in place of Settings' (config [react]): {"camera", "kick_light", "flash"},
+#            each 0..2 times WaveForm's own (gl.HOUSE); one left out follows Settings (reacting()). Asked for with the
+#            sheet: "'How the picture reacts' settings should also be allowed per song under 'colors'" (2026-12-11).
 # Turning and vividness keep each colour's lightness, so the flash and fog the looks were tested with hold; a colour
 # picked by hand may be brighter (the render measures every video's flashes all the same). ui/src/colors.rs shows the
 # same arithmetic in the app's swatches; tests/api_test.py and colors.rs's tests check the same examples.
@@ -337,17 +340,17 @@ def tuning(given) -> dict | None:
     if given is None:
         return None
     if not isinstance(given, dict):
-        raise ValueError("a song's colours must be a table")
-    unknown = sorted(set(given) - {"from", "hue", "vivid", "stops", "badge"})
+        raise ValueError("a song's colors must be a table")
+    unknown = sorted(set(given) - {"from", "hue", "vivid", "stops", "badge", "react"})
     if unknown:
-        raise ValueError(f"a song's colours have no {unknown[0]!r}: from, hue, vivid, stops or badge")
+        raise ValueError(f"a song's colors have no {unknown[0]!r}: from, hue, vivid, stops, badge or react")
     from .gl import palette_hex
     out: dict = {}
     src = given.get("from")
     if src is not None:
         names = palette_hex()
         if not isinstance(src, str) or (src not in ("cover", "emblem") and src not in names):
-            raise ValueError(f'colours from "{src}": cover, emblem or one of {", ".join(names)}')
+            raise ValueError(f'colors from "{src}": cover, emblem or one of {", ".join(names)}')
         out["from"] = src
     for key, lo, hi, same in (("hue", -180.0, 180.0, 0.0), ("vivid", 0.0, 2.0, 1.0)):
         v = given.get(key, same)
@@ -361,7 +364,7 @@ def tuning(given) -> dict | None:
             s is None or (isinstance(s, str) and len(s) == 7 and s[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in s[1:]))
             for s in stops)
         if not ok:
-            raise ValueError('"stops" must be five colours, "#rrggbb" or null each')
+            raise ValueError('"stops" must be five colors, "#rrggbb" or null each')
         if any(stops):
             out["stops"] = [s.lower() if s else None for s in stops]
     badge = given.get("badge")
@@ -369,12 +372,39 @@ def tuning(given) -> dict | None:
         if not isinstance(badge, str) or not badge.strip() or len(badge) > 1024:
             raise ValueError('"badge" must be "cover", "waveform" or a picture\'s path')
         out["badge"] = badge.strip()
+    react = given.get("react")
+    if react is not None:
+        if not isinstance(react, dict):
+            raise ValueError('"react" must be a table: camera, kick_light, flash')
+        bad = sorted(set(react) - set(REACTIONS))
+        if bad:
+            raise ValueError(f'"react" has no {bad[0]!r}: camera, kick_light or flash')
+        mine = {}
+        for key in REACTIONS:
+            v = react.get(key)
+            if v is None:
+                continue                                      # follows Settings
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.0 <= v <= 2.0:
+                raise ValueError(f'"react" {key} must be a number from 0 to 2')
+            mine[key] = round(float(v), 2)                    # kept even at 1: it is this song's, whatever Settings say
+        if mine:
+            out["react"] = mine
     return out or None
 
 
+# The reactions a song may have its own of (tuning()'s "react"), as config [react] names them.
+REACTIONS = ("camera", "kick_light", "flash")
+
+
 def recolored(t: dict | None) -> bool:
-    """The song's own colours change its colours (not only its badge)."""
-    return bool(t and set(t) - {"badge"})
+    """The song's own colours change its colours (not only its badge or how it reacts)."""
+    return bool(t and set(t) - {"badge", "react"})
+
+
+def reacting(settings: dict | None, t: dict | None) -> dict:
+    """How the song's picture reacts (gl.Engine.react): Settings' multipliers (config [react]), with the song's own
+    (t, tuning()) in their place."""
+    return {**(settings or {}), **((t or {}).get("react") or {})}
 
 
 def song_tuning(cfg: dict, title: str) -> dict | None:
@@ -384,7 +414,7 @@ def song_tuning(cfg: dict, title: str) -> dict | None:
         return tuning((cfg.get("colors") or {}).get(title))
     except ValueError as e:
         import sys
-        print(f"warning: {title}: its own colours are not used ({e})", file=sys.stderr)
+        print(f"warning: {title}: its own colors are not used ({e})", file=sys.stderr)
         return None
 
 

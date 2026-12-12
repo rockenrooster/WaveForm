@@ -148,7 +148,26 @@ if True:
         assert np.abs(a - b).mean() > 2.0, "the cover did not take the badge's place"
     code, out, _ = call("colors", {"song": title, "set": {"badge": "cover"}})
     assert code == 0 and out[0]["colors"] == {"badge": "cover"}, out
-    for bad in ({"hue": 400}, {"from": "no such palette"}, {"stops": ["#ff0000"]}, {"vivid": "high"}, {"glow": 1}, {"badge": ""}):
+    # How the song's picture reacts, in place of Settings' (the Colors sheet too): kept as given (even 1: Settings may
+    # say otherwise), no recolouring, laid over Settings' in the engine, and in its pictures.
+    from stviz import cover as C
+    code, out, _ = call("colors", {"song": title, "set": {"react": {"camera": 0.5, "flash": 0, "kick_light": 1}}})
+    assert code == 0 and out[0]["colors"] == {"react": {"camera": 0.5, "kick_light": 1.0, "flash": 0.0}}, out
+    assert not C.recolored(out[0]["colors"]) and C.recolored({"hue": 10, "react": {"flash": 0}})
+    assert C.reacting({"camera": 0.9, "kick_light": 1.0, "flash": 1.0}, {"react": {"camera": 0.5}}) == {"camera": 0.5, "kick_light": 1.0, "flash": 1.0}
+    assert C.reacting({"camera": 0.9}, None) == {"camera": 0.9}
+    with tempfile.TemporaryDirectory() as d:
+        calm, wild = {"react": {"camera": 0, "kick_light": 0, "flash": 0}}, {"react": {"camera": 2, "kick_light": 2, "flash": 2}}
+        pics = [{"look": "default_v3", "at": "drop", "out": str(Path(d) / "calm.png"), "colors": calm},
+                {"look": "default_v3", "at": "drop", "out": str(Path(d) / "wild.png"), "colors": wild}]
+        code, out, err = call("still", {"song": str(ROOT / "songs" / "Api Song.wav"), "width": 320, "height": 180, "items": pics})
+        assert code == 0 and all(o["path"] for o in out), (out, err[-800:])
+        from PIL import Image
+        a, b = (np.asarray(Image.open(Path(d) / n).convert("RGB"), np.float32) for n in ("calm.png", "wild.png"))
+        print("a drop with no reactions against twice Settings':", round(float(np.abs(a - b).mean()), 2))
+        assert np.abs(a - b).mean() > 1.0, "the song's own reactions did not reach its picture"
+    for bad in ({"hue": 400}, {"from": "no such palette"}, {"stops": ["#ff0000"]}, {"vivid": "high"}, {"glow": 1}, {"badge": ""},
+                {"react": {"camera": 3}}, {"react": {"zoom": 1}}, {"react": 1}, {"react": {"flash": True}}):
         code, out, _ = call("colors", {"song": title, "set": bad})
         assert code == 2 and out[0]["event"] == "error", (bad, out)
     code, out, _ = call("colors", {"song": title, "set": {"hue": 0, "vivid": 1}})      # changes nothing: none kept

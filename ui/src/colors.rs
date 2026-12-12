@@ -10,6 +10,14 @@ pub const HOUSE_L: [f64; 5] = [0.09, 0.37, 0.70, 0.82, 0.95];
 /// What the five stops are called in the sheet.
 pub const STOP_NAMES: [&str; 5] = ["Background", "Shadows", "Main", "Second", "Highlight"];
 
+/// How the picture reacts (Settings, and a song's own in its Colors sheet): the key in the settings and in
+/// `stviz.cover.tuning`'s "react", its name, and what it does.
+pub const REACTIONS: [(&str, &str, &str); 3] = [
+    ("camera", "Camera movement", "The zoom on kicks and on a drop."),
+    ("kick_light", "Kick brightness", "How much brighter a kick makes the picture."),
+    ("flash", "Drop flash", "The flash, bloom and color fringe when a drop lands."),
+];
+
 /// A song's own colours, as `stviz.cover.tuning` keeps them. The default changes nothing (the look's own colours).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Own {
@@ -24,11 +32,13 @@ pub struct Own {
     /// What the Default looks have in their middle for this song, in place of Settings' badge: "cover", "waveform" or a
     /// picture's path. None: Settings'.
     pub badge: Option<String>,
+    /// How this song's picture reacts, in REACTIONS' order, 0..2 each, in place of Settings'. None: Settings'.
+    pub react: [Option<f64>; 3],
 }
 
 impl Default for Own {
     fn default() -> Own {
-        Own { from: None, hue: 0.0, vivid: 1.0, stops: Default::default(), badge: None }
+        Own { from: None, hue: 0.0, vivid: 1.0, stops: Default::default(), badge: None, react: [None; 3] }
     }
 }
 
@@ -46,7 +56,17 @@ impl Own {
                 *slot = v.as_str().filter(|s| parse_hex(s).is_some()).map(str::to_lowercase);
             }
         }
+        if let Some(react) = map.get("react").and_then(Value::as_object) {
+            for (slot, (key, ..)) in own.react.iter_mut().zip(REACTIONS) {
+                *slot = react.get(key).and_then(Value::as_f64).map(|v| round2(v.clamp(0.0, 2.0)));
+            }
+        }
         own
+    }
+
+    /// The song has colours of its own (or its own badge): not only its own reactions.
+    pub fn recolors(&self) -> bool {
+        Own { react: [None; 3], ..self.clone() } != Own::default()
     }
 
     /// As the engine keeps it (what `tuning` gives back): only what changes something, None when nothing does.
@@ -68,6 +88,10 @@ impl Own {
         }
         if let Some(badge) = &self.badge {
             map.insert("badge".into(), json!(badge));
+        }
+        let react: Map<String, Value> = REACTIONS.iter().zip(self.react).filter_map(|((key, ..), v)| Some((key.to_string(), json!(round2(v?))))).collect();
+        if !react.is_empty() {
+            map.insert("react".into(), Value::Object(react));
         }
         (!map.is_empty()).then_some(Value::Object(map))
     }
@@ -97,6 +121,11 @@ impl Own {
 
 fn round3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
+}
+
+/// As the engine keeps a reaction (`round(v, 2)`; the sliders move in steps of 5 %).
+fn round2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
 }
 
 const M1: [[f64; 3]; 3] = [[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]];
@@ -184,10 +213,26 @@ mod tests {
     #[test]
     fn the_same_colours_have_the_same_key_however_they_came() {
         let engine = json!({"from": "ember", "hue": 30.0, "stops": [null, null, "#ff0000", null, null]});
-        let here = Own { from: Some("ember".into()), hue: 30.0004, vivid: 1.0, stops: [None, None, Some("#FF0000".into()), None, None], badge: None };
+        let here = Own { from: Some("ember".into()), hue: 30.0004, vivid: 1.0, stops: [None, None, Some("#FF0000".into()), None, None], ..Own::default() };
         assert_eq!(Own::key(Some(&engine)), Own::key(here.to_value().as_ref()));
         assert_eq!(Own::default().to_value(), None);
         assert_eq!(Own::key(Some(&json!({"hue": 0, "vivid": 1}))), "");
         assert_eq!(Own::from_value(Some(&json!({"badge": "cover"}))).to_value(), Some(json!({"badge": "cover"})), "the badge alone is kept");
+    }
+
+    /// A song's own reactions, as `stviz.cover.tuning` keeps them: each one set is kept (even at 100 %: Settings may
+    /// say otherwise), one not set follows Settings, and they are no colours of its own.
+    #[test]
+    fn a_song_keeps_its_own_reactions_as_the_engine_does() {
+        let engine = json!({"react": {"camera": 0.5, "flash": 0.0, "kick_light": 1.0}});
+        let own = Own::from_value(Some(&engine));
+        assert_eq!(own.react, [Some(0.5), Some(1.0), Some(0.0)]);
+        assert_eq!(own.to_value(), Some(engine.clone()));
+        assert!(!own.recolors(), "reactions alone are no colours of its own");
+        let only_camera = Own { react: [Some(1.5000004), None, None], ..Own::default() };
+        assert_eq!(only_camera.to_value(), Some(json!({"react": {"camera": 1.5}})));
+        assert_eq!(Own::key(only_camera.to_value().as_ref()), Own::key(Some(&json!({"react": {"camera": 1.5}}))));
+        assert_eq!(Own::from_value(Some(&json!({"react": {"camera": 9}}))).react[0], Some(2.0), "past the end: as far as it goes");
+        assert!(Own { hue: 10.0, react: [Some(0.5), None, None], ..Own::default() }.recolors());
     }
 }

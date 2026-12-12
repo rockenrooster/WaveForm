@@ -1,13 +1,15 @@
-//! Colours: one song's own colours, in every look it is made with (user.json `colors`, `stviz.api colors`). They start
+//! Colors: one song's own colours, in every look it is made with (user.json `colors`, `stviz.api colors`). They start
 //! from the cover's colours, the channel's or one of the 16 palettes, and can be turned round the colour wheel, made
 //! more or less vivid, and picked by hand, each of the five. Saved as they change; the picture follows once they settle.
+//! Also what the Default looks have in their middle for the song, and how its picture reacts (Settings' three
+//! reactions, its own in their place).
 
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::Value;
 
-use crate::colors::{self, HOUSE_L, Own, STOP_NAMES};
+use crate::colors::{self, HOUSE_L, Own, REACTIONS, STOP_NAMES};
 use crate::model::{Info, Palettes, Song};
 use crate::theme::{self, CAUTION, CYAN, ERROR, HAIRLINE, QUIET, TEXT};
 use crate::views;
@@ -18,6 +20,10 @@ const STOP_SHORT: [&str; 5] = ["Back", "Shade", "Main", "Second", "Accent"];
 
 /// How long the colours rest before they are saved and drawn (a slider being dragged is not saved at every step).
 const SETTLE: Duration = Duration::from_millis(350);
+
+/// The height under the picture in the left column: its title and moments, the badge choice and the reactions (the
+/// picture is made smaller when the sheet is short; the screen tests check all of it shows at the smallest window).
+const BELOW_PICTURE: f32 = 290.0;
 
 #[derive(Default)]
 pub struct Sheet {
@@ -189,8 +195,9 @@ impl App {
         let Some(info) = self.info.clone() else { return };
         let titles: Vec<String> = info.songs.iter().map(|s| s.title.clone()).collect();
         let own_now = self.colors.own != Own::default();
+        let recolored = self.colors.own.recolors();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Colours").font(theme::semibold(theme::HEADING)).color(TEXT));
+            ui.label(RichText::new("Colors").font(theme::semibold(theme::HEADING)).color(TEXT));
             ui.add_space(12.0);
             let current = self.colors.song.clone().unwrap_or_default();
             let index = titles.iter().position(|t| *t == current);
@@ -220,7 +227,7 @@ impl App {
                 // Two steps: colours picked by hand are not lost to one stray click.
                 let label = if self.colors.reset_asked { "Back to the look's?" } else { "Reset…" };
                 let reset = ui.add_enabled_ui(own_now, |ui| views::button(ui, label)).inner;
-                let reset = reset.on_hover_text("Forget this song's own colours: each look takes its own again");
+                let reset = reset.on_hover_text("Forget this song's own colors and reactions: each look takes its own colors again, and Settings' reactions");
                 if reset.clicked() {
                     if self.colors.reset_asked {
                         self.colors.own = Own::default();
@@ -236,10 +243,10 @@ impl App {
         ui.add_space(2.0);
         views::quiet(
             ui,
-            if own_now {
-                "This song's own colours, in every look it is made with. Saved as you change them."
+            if recolored {
+                "This song's own colors, in every look it is made with. Saved as you change them."
             } else {
-                "The look's own colours. Change any of them and they become this song's own, in every look it is made with."
+                "The look's own colors. Change any of them and they become this song's own, in every look it is made with."
             },
         );
         if let Some(error) = &self.colors.error {
@@ -257,7 +264,8 @@ impl App {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(pic_w);
-                let h = (pic_w * 9.0 / 16.0).min(room.y - 40.0).max(60.0);
+                // Under the picture: the moments, the badge and the reactions; the picture leaves them room.
+                let h = (pic_w * 9.0 / 16.0).min(room.y - BELOW_PICTURE).max(60.0);
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(h * 16.0 / 9.0, h), Sense::hover());
                 let path = self.still(&song, &look, self.moment);
                 let ready = self.ready.contains(&path).then_some(path.as_path());
@@ -283,6 +291,8 @@ impl App {
                 });
                 ui.add_space(16.0);
                 self.badge_choice(ui, &info, &look, window);
+                ui.add_space(16.0);
+                self.reaction_controls(ui);
             });
             ui.add_space(24.0);
             ui.vertical(|ui| {
@@ -294,7 +304,7 @@ impl App {
 
     fn colors_controls(&mut self, ui: &mut egui::Ui, info: &Info, look: &str) {
         let Some(start) = self.colors.start.clone() else {
-            views::quiet(ui, if self.colors.loading { "Reading the song's colours…" } else { "" });
+            views::quiet(ui, if self.colors.loading { "Reading the song's colors…" } else { "" });
             return;
         };
         let auto = self.look_source(info, look);
@@ -331,7 +341,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.allocate_ui_with_layout(Vec2::new(90.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| ui.label(RichText::new("Hue").color(TEXT)));
             ui.add(egui::Slider::new(&mut hue, -180.0..=180.0).step_by(1.0).suffix("°"))
-                .on_hover_text("Turns every colour round the colour wheel; how light each one is stays as it is");
+                .on_hover_text("Turns every color round the color wheel; how light each one is stays as it is");
         });
         if hue != self.colors.own.hue {
             self.colors.own.hue = hue;
@@ -349,7 +359,7 @@ impl App {
         }
 
         ui.add_space(12.0);
-        heading(ui, "The five colours");
+        heading(ui, "The five colors");
         let base = match from.as_str() {
             "cover" => &start.cover,
             "emblem" => &start.emblem,
@@ -374,7 +384,7 @@ impl App {
                         self.colors.changed();
                     }
                     if picked {
-                        if ui.add(egui::Button::new(RichText::new(format!("{short} ×")).font(theme::small()).color(TEXT)).small().wrap_mode(egui::TextWrapMode::Extend)).on_hover_text("Not picked by hand: it follows the colours above again").clicked() {
+                        if ui.add(egui::Button::new(RichText::new(format!("{short} ×")).font(theme::small()).color(TEXT)).small().wrap_mode(egui::TextWrapMode::Extend)).on_hover_text("Not picked by hand: it follows the colors above again").clicked() {
                             self.colors.own.stops[i] = None;
                             self.colors.changed();
                         }
@@ -398,6 +408,46 @@ impl App {
             ui.add(egui::Label::new(RichText::new(words).font(theme::small()).color(CAUTION)).wrap());
         }
 
+    }
+
+    /// How this song's picture reacts, in place of Settings' ("'How the picture reacts' settings should also be allowed
+    /// per song under 'colors'", 2026-12-11): Settings' three sliders, each as Settings have it until it is moved, then
+    /// this song's own; "Use Settings'" (or a double-click on the slider) gives it back to Settings.
+    fn reaction_controls(&mut self, ui: &mut egui::Ui) {
+        heading(ui, "How this song's picture reacts");
+        for (i, (key, label, help)) in REACTIONS.iter().enumerate() {
+            let settings = self.get_f64(&["react", key], 1.0);
+            let own = self.colors.own.react[i];
+            let mut value = own.unwrap_or(settings);
+            let mut follow = false;
+            ui.horizontal(|ui| {
+                // The names in a column of their own, so the three sliders line up (the slider itself carries the name
+                // for screen readers).
+                let (rect, name) = ui.allocate_exact_size(Vec2::new(128.0, 24.0), Sense::hover());
+                ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, *label, egui::FontId::proportional(theme::BODY), TEXT);
+                name.on_hover_text(*help);
+                let width = (ui.available_width() - 190.0).clamp(110.0, 240.0);
+                let tip = format!("{help} Double-click: as in Settings ({:.0} %).", settings * 100.0);
+                let (response, twice) = views::percent_slider(ui, label, &tip, &mut value, settings, width);
+                if twice {
+                    follow = true;
+                } else if response.changed() {
+                    self.colors.own.react[i] = Some((value * 100.0).round() / 100.0);
+                    self.colors.changed();
+                }
+                if own.is_some() {
+                    if views::button(ui, "Use Settings'").on_hover_text(format!("Back to Settings' {:.0} %", settings * 100.0)).clicked() {
+                        follow = true;
+                    }
+                } else {
+                    ui.label(RichText::new("as in Settings").font(theme::small()).color(QUIET));
+                }
+            });
+            if follow && self.colors.own.react[i].is_some() {
+                self.colors.own.react[i] = None;
+                self.colors.changed();
+            }
+        }
     }
 
     /// What the Default looks have in their middle for this song: Settings' badge (as always unless changed here), the
@@ -536,7 +586,14 @@ mod tests {
             lightness: HOUSE_L.to_vec(),
             ..Default::default()
         });
-        app.colors.own = Own { from: Some("ember".into()), hue: 40.0, vivid: 1.4, stops: [Some("#ffffff".into()), None, None, None, None], badge: Some("cover".into()) };
+        app.colors.own = Own {
+            from: Some("ember".into()),
+            hue: 40.0,
+            vivid: 1.4,
+            stops: [Some("#ffffff".into()), None, None, None, None],
+            badge: Some("cover".into()),
+            react: [Some(0.5), None, Some(0.0)],
+        };
         for _ in 0..3 {
             frame(&mut app, &ctx);
         }

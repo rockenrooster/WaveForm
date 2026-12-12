@@ -282,13 +282,15 @@ impl App {
                 self.open_lyrics();
             }
             ui.add_space(14.0);
-            // No switch: a song always has colours, its own or each look's.
-            let own = song.colors.is_some();
-            let label = egui::RichText::new("Colours…").color(if own { theme::CYAN } else { theme::TEXT });
-            let tip = if own {
-                "This song has its own colours, in every look it is made with: change them"
-            } else {
-                "This song's colours: from its cover, the channel's or a palette, turned, more or less vivid, or picked by hand"
+            // No switch: a song always has colours, its own or each look's, and reacts as Settings say or its own way.
+            let own = crate::colors::Own::from_value(song.colors.as_ref());
+            let (recolored, reacts) = (own.recolors(), own.react.iter().any(Option::is_some));
+            let label = egui::RichText::new("Colors…").color(if recolored || reacts { theme::CYAN } else { theme::TEXT });
+            let tip = match (recolored, reacts) {
+                (true, true) => "This song has its own colors and reacts its own way, in every look it is made with: change them",
+                (true, false) => "This song has its own colors, in every look it is made with: change them",
+                (false, true) => "This song reacts its own way (camera, kick brightness or drop flash), in every look: change it",
+                (false, false) => "This song's colors (from its cover, the channel's or a palette, turned, more or less vivid, or picked by hand) and how its picture reacts",
             };
             if ui.add(egui::Button::new(label)).on_hover_text(tip).clicked() {
                 self.open_colors();

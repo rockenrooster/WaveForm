@@ -563,9 +563,9 @@ def drops(req: dict) -> int:
 def colors(req: dict) -> int:
     """{"song": title} -> {"title", "cover": five colours from its cover, "emblem": the channel's own, "palettes": {name:
     five}, "colors": the song's own (user.json [colors]) or null, "lightness": the Oklab lightness the looks were tested
-    with, per stop}: what the app's Colours sheet starts from. Colours are "#rrggbb", background to hot accent.
-    {"song", "set": {...} | null} saves the song's own colours instead (cover.tuning says what they may hold; null or {}:
-    none, the look's own again) -> {"saved", "colors"}."""
+    with, per stop}: what the app's Colors sheet starts from. Colours are "#rrggbb", background to hot accent.
+    {"song", "set": {...} | null} saves the song's own colours instead, and how its picture reacts (cover.tuning says
+    what they may hold; null or {}: none, the look's own colours and Settings' reactions again) -> {"saved", "colors"}."""
     from . import cover, gl
     song = _song_path(req["song"])
     if "set" in req:

@@ -511,7 +511,7 @@ impl App {
                     ui.allocate_ui(egui::Vec2::new(ui.available_width(), 12.0), |ui| views::progress_bar(ui, frac));
                 }
                 Some(text) => {
-                    // "ocean + ring spikes | colours from the cover | seed ..." -> "Ocean, spikes ring".
+                    // "ocean + ring spikes | colors from the cover | seed ..." -> "Ocean, spikes ring".
                     let first = text.split(" | ").next().unwrap_or(text);
                     let (id, ring) = first.split_once(" + ring ").unwrap_or((first, "none"));
                     let title = self.info.as_ref().map_or(id.to_string(), |i| i.look_title(id));

@@ -53,6 +53,16 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.51: per-song reactions ("'How the picture reacts' settings should also be allowed per song under 'colors'
+  button fix spelling lol"). A song's `colors` entry may hold `react` {camera, kick_light, flash} 0..2 (`cover.tuning`;
+  not a recolouring: `recolored` ignores it); `cover.reacting(cfg[react], own)` is `Engine.react` in `pipeline` and in
+  `preview.dress` (stills, from `a.tuning`). The Colors sheet's left column has the three sliders under the badge choice
+  (`colors::REACTIONS` names them for both sheets; `views::percent_slider` draws both, named for accessibility on the
+  rail, and reports double-clicks itself: egui's slider senses drags only, so Settings' "double-click for 100 %" never
+  worked on the rail until the screen test clicked it). Visible "colour" is "color" everywhere (app, engine messages,
+  README, CHANGELOG); code comments keep their spelling. Checked: `mod screen` clicks each slider at a value, Use
+  Settings', double-clicks, and the sheet fits 1180x760; UI Automation in the built app set a song's camera to 1.5 and the
+  engine saved it to that song only.
 - 0.1.0.50: Ocean, "make sure the ocean boat is at least 1px into the water across the whole song": the hull's SDF
   goes on `sunk = 0.0015 + 2.5 px` under its waterline (it rides +-0.0015 on the swell; the edge is 2 px soft), so
   its solid dark reaches 1.5 px under the horizon at the top of its ride (rays meet the water from <= 0.25 px under
