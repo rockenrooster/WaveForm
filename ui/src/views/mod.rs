@@ -283,3 +283,12 @@ pub fn bright_button(ui: &mut Ui, text: &str) -> Response {
 pub fn button(ui: &mut Ui, text: &str) -> Response {
     ui.add(egui::Button::new(egui::RichText::new(text).font(theme::small())).min_size(Vec2::new(0.0, 26.0)))
 }
+
+/// A small amber "!" on a button's top right corner: something behind it wants a look (drops not checked by ear,
+/// lyric lines whose timing is doubted).
+pub fn alert_mark(ui: &Ui, button: Rect) {
+    let c = button.right_top() + Vec2::new(-2.0, 2.0);
+    let p = ui.painter();
+    p.circle(c, 6.5, theme::CAUTION, Stroke::new(1.5, theme::BG));
+    p.text(c + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER, "!", egui::FontId::proportional(10.0), theme::BG);
+}

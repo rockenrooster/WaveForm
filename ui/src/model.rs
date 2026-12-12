@@ -46,6 +46,10 @@ pub struct Song {
     pub lyrics_on: bool,
     /// When its timed lyrics were last written (0: none). Part of a still's key.
     pub lyrics_stamp: f64,
+    /// Lines of its timing that are doubted and not left out: a mark on the Lyrics Edit… button.
+    pub lyrics_checks: u32,
+    /// Its timing by listening is from before doubtful lines were marked: how sure it is, is not known (a mark too).
+    pub lyrics_unmarked: bool,
     /// Its own lyrics style (the Lyrics sheet); none: Settings'. Part of a still's key.
     pub lyrics_style: Option<String>,
     /// Its own colours (the Colours sheet, `colors::Own`); none: each look's own. Part of a still's key.

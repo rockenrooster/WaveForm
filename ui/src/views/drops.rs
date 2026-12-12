@@ -375,14 +375,23 @@ impl App {
         ui.add_space(2.0);
         let source = match (&self.drops.timeline, self.drops.unsaved_found) {
             (None, _) => String::new(),
-            (Some(_), true) => "What the drop finder found. Not checked by ear: change anything and it is saved as yours.".into(),
+            (Some(_), true) => "What the drop finder found, not checked by ear. Listen; change anything, or press They're right: it is saved as yours.".into(),
             (Some(tl), false) => match tl.source.as_deref() {
                 Some("app") => "Your list, placed here. Saved as you change it; it wins over config.toml and the finder.".into(),
                 Some("config") => "Your list from config.toml. Change anything and it is saved here instead.".into(),
                 _ => "Saved as you change it.".into(),
             },
         };
-        views::quiet(ui, source);
+        ui.horizontal_wrapped(|ui| {
+            views::quiet(ui, source);
+            if self.drops.timeline.is_some()
+                && self.drops.unsaved_found
+                && views::bright_button(ui, "They're right").on_hover_text("Keep the finder's drops as they are, as checked by ear").clicked()
+            {
+                self.drops.changed(); // as if placed here: saved as this song's list
+                self.save_drops_now();
+            }
+        });
         // The switch for every song that Settings had: drops are set per song here now, so it is only shown when an
         // older copy left it off.
         if self.settings.pointer("/timing/drops") == Some(&Value::Bool(false)) {

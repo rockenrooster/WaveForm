@@ -90,7 +90,8 @@ effects in it) and **Edit…** to place them by ear: the song on a timeline, its
 light. Click where you want to listen and press **Space** (or **Listen**). **Double-click** adds a **main drop** (the
 ring and the flash) there, and while the song plays **D** drops one where it is; right-click a drop to make it a
 **soft drop** (the flash only), drag to move it (it settles on the nearest beat), and Space with a drop selected
-listens round it. Ctrl+Z undoes. A song that
+listens round it. Ctrl+Z undoes. An amber **!** on **Edit…** means the song's drops are the finder's, not checked by
+ear yet: listen, then move them or press **They're right**. A song that
 should have no drop effects at all: switch **Drops in this song** off. Your list is saved as you go.
 
 ## Lyrics
@@ -108,7 +109,8 @@ Listening gets most lines right, not always all. **Check the timing…** in the 
 lines lit as they are sung, and marks the lines WaveForm is not sure of (**N** goes to the next one). Press **Enter**
 the moment a line is sung to set it, **←** and **→** to move it by 0.1 s (Shift: 0.5 s; Alt: the lines after it too),
 **R** when it is right. **Tap through** times a whole song: press Enter as each line starts. A line too short to read,
-or sung over another, can be left out of the video: **Leave out** on the selected line (or **Delete**); it keeps its
+or sung over another, can be left out of the video (an amber **!** on the Lyrics **Edit…** button means some lines'
+timing is doubtful, or the timing is from before doubtful lines were marked): **Leave out** on the selected line (or **Delete**); it keeps its
 time, shows crossed out, and **Put back** brings it back. Your timing is saved as
 you go and is never timed again; **Forget my timing…** brings back the one before it.
 

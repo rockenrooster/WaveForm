@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.43
+
+- Look column: an amber **!** on the Drops and Lyrics **Edit…** buttons when something wants a look. Drops: the song's drops are the drop finder's, never checked by ear (it gets about one drop in ten wrong). Lyrics: lines whose timing is doubtful, or a timing by listening from before doubtful lines were marked. Hover says what it is.
+- Drops: **They're right** keeps the drop finder's drops as they are, as checked by ear, and the mark goes.
+
 ## 0.1.0.42
 
 - Kicks: kicks under a loud bass are no longer missed. In a drop the bass keeps the low end up, so many kicks you hear hardly lifted it and counted for nothing (The Infinite Inside from 1:08). A hit on the beat whose punch rises sharply and dies away at once now counts as the kick it is, as heavy as its neighbours. Snares and bass notes between the beats are left out.

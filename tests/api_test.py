@@ -160,6 +160,8 @@ if True:
     assert tuned == ["#0f0016", "#540b80", "#96b4fe", "#123456", "#ff6c7e"], tuned
     # Lyrics: given in the app, switched off and on for the song, an LRC used as it is, forgotten. (Timing them by
     # listening needs the speech model, a download: not tested here. python -m stviz.timing checks the matching.)
+    code, out, err = call("info")
+    assert code == 0 and next(s for s in out[0]["songs"] if s["title"] == title)["lyrics_checks"] == 0, out[0]["songs"]
     code, out, err = call("lyrics", {"song": title, "text": "[Chorus]\nFirst line here\n\nSecond line"})
     ly = out[0]
     print("lyrics:", code, {k: ly.get(k) for k in ("timed", "from", "on", "model")})
@@ -191,6 +193,13 @@ if True:
     assert code == 0 and out[0]["timed"] == "hand" and out[0]["from"] == "app" and (ROOT / "lyrics" / f"{title}.txt").is_file(), err[-800:]
     assert [l["t0"] for l in tl] == [10.0, None] and tl[1]["check"] == "moved" and tl[0]["words"] == [10.0, 10.4, 10.9] and tl[0]["end"] == 11.6, tl
     assert out[0]["lines"] == [[10.0, "First line here"]] and out[0]["before"] is False and out[0]["marked"] is True, out
+    code, out, _ = call("info")                                             # the song list says one line is doubted
+    assert next(s for s in out[0]["songs"] if s["title"] == title)["lyrics_checks"] == 1, out[0]["songs"]
+    left = [dict(hand[0]), dict(hand[1], out=True)]                         # left out of the video: not to check
+    code, out, _ = call("lyrics", {"song": title, "timing": {"lines": left}})
+    assert code == 0 and [l["out"] for l in out[0]["timed_lines"]] == [False, True], out
+    code, out, _ = call("info")
+    assert next(s for s in out[0]["songs"] if s["title"] == title)["lyrics_checks"] == 0, out[0]["songs"]
     code, out, _ = call("lyrics", {"song": title, "timing": {"lines": [{"t0": 5, "text": "a"}, {"t0": 4, "text": "b"}]}})
     assert code == 2, out                                                   # times that do not rise are refused
     code, out, _ = call("lyrics", {"song": title, "forget_timing": True})

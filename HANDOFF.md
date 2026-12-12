@@ -53,6 +53,12 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.43: the owner: "some kind of warning or alert icon on the drops and lyrics edit buttons to alert for any
+  low confidence drops and lyric timings". The finder has no confidence measure (rules and thresholds; its misses do not
+  show in the song's other drops), so the Drops mark means "not checked by ear" (`song.drops` none). Lyrics: `info`
+  rows carry `lyrics_checks` (doubted lines not left out) and `lyrics_unmarked` (auto, rules < 3). `views::alert_mark`.
+  The drop finder scores 71 of 76 on the FLAC files (75 of 78 on the old files; code unchanged): looked into on the
+  owner's word, no action. `tools/drop_score.py` still reads config.toml's old songs folder.
 - 0.1.0.42: the badge thump (the owner: "you can't see all the beats/kicks, but if there is a pause before a kick, then you
   REALLY see it"; "beat kicks are arguably more important for the zoom kick force feeling. the songs loudest kicks
   should be the biggest for sure, but a sliding scale"). `gl.hit_table` zoom: strength = 0.45 jump + 0.55 loudness of the

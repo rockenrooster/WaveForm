@@ -256,11 +256,22 @@ def info() -> int:
         lk = saved_look(out)
         lrc = lyr.path_for(gl.ROOT, s.stem)
         stamp = lrc.stat().st_mtime_ns if lrc.is_file() else 0             # a still with lyrics follows their timing
+        checks, unmarked = 0, False                                    # lines whose timing is doubted, not left out; and a
+        if stamp:                                                      # timing by listening from before doubts were marked
+            try:
+                body = lyr.read_text_any(lrc)
+                gone = lyr.outs_of(body)
+                checks = sum(1 for k in lyr.checks_of(body) if k not in gone)
+                unmarked = timing.is_auto(body) and (timing.rules_of(body) or 0) < 3
+            except (OSError, ValueError):
+                pass
         rows.append({"title": s.stem, "file": str(s), "added": s.parent != songs_dir, "done": s in done, "video": str(out) if s in done else None,
                      "look": None if lk is None else {"main": lk.main, "circle": lk.circle, "palette": lk.palette, "seed": lk.seed},
                      "drops": cfg.get("drops", {}).get(s.stem), "seconds": secs.get(s, 180.0),
                      "lyrics": "timed" if stamp else "written" if tagged.get(s) or timing.text_path(gl.ROOT, s.stem).is_file() else None,
                      "lyrics_stamp": stamp,
+                     "lyrics_checks": checks,
+                     "lyrics_unmarked": unmarked,
                      "lyrics_on": s.stem not in (cfg.get("lyrics_off") or []),
                      "lyrics_style": (cfg.get("lyrics_styles") or {}).get(s.stem),
                      "colors": (cfg.get("colors") or {}).get(s.stem)})

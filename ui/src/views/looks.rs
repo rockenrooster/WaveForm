@@ -233,7 +233,18 @@ impl App {
                 self.quick_drops(&song.title, song.drops.as_ref(), on);
             }
             ui.label(egui::RichText::new("Drops").color(theme::TEXT));
-            if views::button(ui, "Edit…").on_hover_text("Place this song's drops on its timeline").clicked() {
+            // The finder's drops, never checked by ear: it gets about one in ten wrong (tools/drop_score.py).
+            let unchecked = drops_on && song.drops.is_none() && self.settings.pointer("/timing/drops") != Some(&serde_json::Value::Bool(false));
+            let edit = views::button(ui, "Edit…");
+            if unchecked {
+                views::alert_mark(ui, edit.rect);
+            }
+            let tip = if unchecked {
+                "Not checked by ear: these are the drop finder's, and it gets about one drop in ten wrong. Listen to them here, and keep them or move them"
+            } else {
+                "Place this song's drops on its timeline"
+            };
+            if edit.on_hover_text(tip).clicked() {
                 self.close_lyrics();
                 self.open_drops();
             }
@@ -255,7 +266,19 @@ impl App {
                 engine.lyrics(&song.title, serde_json::json!({"on": lyrics_on}));
             }
             ui.label(egui::RichText::new("Lyrics").color(if has { theme::TEXT } else { QUIET }));
-            if views::button(ui, "Edit…").on_hover_text("This song's lyrics: from its file, pasted, or an LRC file").clicked() {
+            // Lines whose timing the listening doubts (unheard, odd, moved): the timing editor marks them.
+            let doubted = lyrics_on && (song.lyrics_checks > 0 || song.lyrics_unmarked);
+            let edit = views::button(ui, "Edit…");
+            if doubted {
+                views::alert_mark(ui, edit.rect);
+            }
+            let tip = match song.lyrics_checks {
+                _ if !doubted => "This song's lyrics: from its file, pasted, or an LRC file".to_string(),
+                0 => "Timed by listening before doubtful lines were marked: Time them again to see which lines need a look (making the video does it too)".to_string(),
+                1 => "1 line's timing is doubtful: Check the timing… marks it".to_string(),
+                n => format!("{n} lines' timing is doubtful: Check the timing… marks them"),
+            };
+            if edit.on_hover_text(tip).clicked() {
                 self.open_lyrics();
             }
             ui.add_space(14.0);
