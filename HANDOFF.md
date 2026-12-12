@@ -53,6 +53,8 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.45: Ocean, "move the water horizon down a few pixels? move up the circle a few pixels?": HZ -0.12 ->
+  -0.132, disc y 0.20 -> 0.212 (0.012 p each, 9 px at 1440p; the moon's direction and reflection follow both).
 - 0.1.0.44: "need the taskbar icon to show progress too": `win::Taskbar` (ITaskbarList3 through windows-sys COM,
   vtable by hand; raw-window-handle 0.6 for the HWND, eframe's own), from `App::logic` so it moves while minimized.
   Batch progress ((songs before + this song's share) / songs), red (TBPF_ERROR) after an error or a failed song until

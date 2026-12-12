@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.45
+
+- Ocean: the horizon sits a few pixels lower and the moon (the cover's circle) a few pixels higher, about 9 px each at 1440p, so a little more sky shows between the ring and the water.
+
 ## 0.1.0.44
 
 - The taskbar button shows a render's progress: it fills green with the whole batch (the songs made and how far the one in progress is), also while WaveForm is minimized. A render that ended with an error or a failed song turns it red until you look at the window.

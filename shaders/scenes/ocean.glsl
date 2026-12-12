@@ -1,7 +1,7 @@
 /* meta
 {"title": "Ocean", "family": "nature", "roles": ["main"], "energy": 1, "mood": [0.10, 0.30], "demo_palette": "deepsea",
  "affinity": ["sea", "ocean", "tidal", "undertow"],
- "disc": [0.0, 0.20, 0.27], "rings": ["spikes"],
+ "disc": [0.0, 0.212, 0.27], "rings": ["spikes"],
  "ring_fx": {"shade": 0.0, "rays": 0.6, "dust": 0.0, "shock": 0.3},
  "post": {"bloom": 0.9, "threshold": 0.75}}
 */
@@ -22,7 +22,7 @@
 // forming a lattice. Few octaves for the traced shape, more for the normals: the shape gives
 // silhouettes, the normals give the glitter.
 
-const float HZ = -0.12;    // the horizon's height on screen
+const float HZ = -0.132;   // the horizon's height on screen (the owner, 2026-12-11: "a few pixels" down, from -0.12)
 const float FOC = 1.5;
 vec3  MOON;         // direction to the moon, set in scene()
 float WT;           // wave time
