@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.46
+
+- Ocean: the horizon another 18 px lower (at 1440p), 27 px below where it was before 0.1.0.45.
+
 ## 0.1.0.45
 
 - Ocean: the horizon sits a few pixels lower and the moon (the cover's circle) a few pixels higher, about 9 px each at 1440p, so a little more sky shows between the ring and the water.

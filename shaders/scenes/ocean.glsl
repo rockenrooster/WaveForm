@@ -22,7 +22,7 @@
 // forming a lattice. Few octaves for the traced shape, more for the normals: the shape gives
 // silhouettes, the normals give the glitter.
 
-const float HZ = -0.132;   // the horizon's height on screen (the owner, 2026-12-11: "a few pixels" down, from -0.12)
+const float HZ = -0.156;   // the horizon's height on screen (the owner, 2026-12-11: "a few pixels" down from -0.12, then 9 px twice more)
 const float FOC = 1.5;
 vec3  MOON;         // direction to the moon, set in scene()
 float WT;           // wave time
