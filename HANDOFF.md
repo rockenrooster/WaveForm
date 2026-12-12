@@ -53,6 +53,10 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.44: "need the taskbar icon to show progress too": `win::Taskbar` (ITaskbarList3 through windows-sys COM,
+  vtable by hand; raw-window-handle 0.6 for the HWND, eframe's own), from `App::logic` so it moves while minimized.
+  Batch progress ((songs before + this song's share) / songs), red (TBPF_ERROR) after an error or a failed song until
+  the window has focus. Dev aid WAVEFORM_FAKE_PROGRESS=0.4|error. Checked on the real taskbar (green 40 %, red).
 - 0.1.0.43: the owner: "some kind of warning or alert icon on the drops and lyrics edit buttons to alert for any
   low confidence drops and lyric timings". The finder has no confidence measure (rules and thresholds; its misses do not
   show in the song's other drops), so the Drops mark means "not checked by ear" (`song.drops` none). Lyrics: `info`

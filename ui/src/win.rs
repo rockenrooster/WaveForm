@@ -1,14 +1,16 @@
 //! The few Windows calls the app needs: text conversion, error text, ShellExecute, a Job Object
-//! for the engine's process tree, and the single-instance check.
+//! for the engine's process tree, the single-instance check, and the taskbar button's progress.
 
 use std::ffi::c_void;
 use std::mem::zeroed;
 use std::os::windows::io::AsRawHandle;
 use std::process::Child;
-use std::ptr::null;
+use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_OBJECT_0};
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
 use windows_sys::Win32::System::Diagnostics::Debug::{FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS, FormatMessageW};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
@@ -22,7 +24,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MessageBoxW, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL,
     SetForegroundWindow, ShowWindow,
 };
-use windows_sys::core::BOOL;
+use windows_sys::core::{BOOL, GUID, HRESULT};
 
 use crate::{Error, Result};
 
@@ -222,4 +224,91 @@ pub fn play_wav(path: &std::path::Path) {
 
 pub fn stop_sound() {
     unsafe { PlaySoundW(null(), std::ptr::null_mut(), 0) };
+}
+
+/// What the taskbar button's progress bar shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Progress {
+    /// No bar.
+    None,
+    /// Green, this many thousandths full.
+    Normal(u64),
+    /// Red and full: the render ended with an error or a song that failed.
+    Error,
+}
+
+const CLSID_TASKBAR_LIST: GUID = GUID::from_u128(0x56fdf344_fd6d_11d0_958a_006097c9a090);
+const IID_ITASKBAR_LIST3: GUID = GUID::from_u128(0xea1afb91_9e28_4b86_90e9_9e9f8a5eefaf);
+const TBPF_NOPROGRESS: i32 = 0;
+const TBPF_NORMAL: i32 = 2;
+const TBPF_ERROR: i32 = 4;
+
+/// ITaskbarList3's methods as far as SetProgressState, in their order (IUnknown, ITaskbarList, ITaskbarList2, then 3).
+#[repr(C)]
+struct TaskbarListVtbl {
+    _query_interface: usize,
+    _add_ref: usize,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+    hr_init: unsafe extern "system" fn(*mut c_void) -> HRESULT,
+    _add_tab_to_mark_fullscreen: [usize; 5], // AddTab, DeleteTab, ActivateTab, SetActiveAlt, MarkFullscreenWindow
+    set_progress_value: unsafe extern "system" fn(*mut c_void, HWND, u64, u64) -> HRESULT,
+    set_progress_state: unsafe extern "system" fn(*mut c_void, HWND, i32) -> HRESULT,
+}
+
+/// The taskbar button's progress bar (ITaskbarList3), on the window's own thread. While a render runs it fills with
+/// the batch; it goes red when a render ended badly, until the window is looked at.
+pub struct Taskbar {
+    list: *mut *const TaskbarListVtbl,
+    shown: Option<(Progress, Instant)>,
+}
+
+impl Taskbar {
+    /// None when Windows has no taskbar list to give (a server core, a shell replaced).
+    pub fn new() -> Option<Taskbar> {
+        unsafe {
+            CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32); // already done for the window (OLE): S_FALSE, fine
+            let mut p: *mut c_void = null_mut();
+            if CoCreateInstance(&CLSID_TASKBAR_LIST, null_mut(), CLSCTX_INPROC_SERVER, &IID_ITASKBAR_LIST3, &mut p) < 0 || p.is_null() {
+                return None;
+            }
+            let list = p as *mut *const TaskbarListVtbl;
+            if ((**list).hr_init)(p) < 0 {
+                ((**list).release)(p);
+                return None;
+            }
+            Some(Taskbar { list, shown: None })
+        }
+    }
+
+    /// Shows `progress` on the button of `window`. A bar is sent again every two seconds: the button may not have been
+    /// made yet when it was first sent, or Explorer was restarted.
+    pub fn show(&mut self, window: HWND, progress: Progress) {
+        let again = progress != Progress::None && self.shown.is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(2));
+        if self.shown.is_some_and(|(p, _)| p == progress) && !again {
+            return;
+        }
+        unsafe {
+            let (v, p) = (&**self.list, self.list as *mut c_void);
+            match progress {
+                Progress::None => {
+                    (v.set_progress_state)(p, window, TBPF_NOPROGRESS);
+                }
+                Progress::Normal(k) => {
+                    (v.set_progress_state)(p, window, TBPF_NORMAL);
+                    (v.set_progress_value)(p, window, k.min(1000), 1000);
+                }
+                Progress::Error => {
+                    (v.set_progress_state)(p, window, TBPF_ERROR);
+                    (v.set_progress_value)(p, window, 1000, 1000);
+                }
+            }
+        }
+        self.shown = Some((progress, Instant::now()));
+    }
+}
+
+impl Drop for Taskbar {
+    fn drop(&mut self) {
+        unsafe { ((**self.list).release)(self.list as *mut c_void) };
+    }
 }

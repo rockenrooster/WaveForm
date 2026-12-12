@@ -206,6 +206,10 @@ pub struct App {
     pub absent: HashSet<PathBuf>,
     was_focused: bool,
     last_focus_refresh: Option<Instant>,
+    /// The taskbar button's progress bar (made on first use; None after Windows refused one), and the render whose bad
+    /// end the window has been looked at since (its red bar goes then).
+    taskbar: Option<Option<win::Taskbar>>,
+    trouble_seen: u64,
     /// The update "Later" was chosen for (the banner stays hidden for it until the next start).
     pub update_later: Option<String>,
     /// When to look for an update next (an installed copy: soon after start, then every 6 hours while it runs).
@@ -320,6 +324,8 @@ impl App {
             last_focus_refresh: None,
             update_later: None,
             next_update_check: None,
+            taskbar: None,
+            trouble_seen: 0,
         }
     }
 
@@ -708,6 +714,45 @@ impl App {
         }
     }
 
+    /// The taskbar button's progress bar: the batch while it renders (the songs made, and how far the one in progress
+    /// is), red when a render ended with an error or a failed song until the window is looked at, else none.
+    fn taskbar_progress(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = frame.window_handle() else { return };
+        let RawWindowHandle::Win32(w) = handle.as_raw() else { return };
+        let progress = match self.run.as_ref() {
+            Some(run) if !run.ended => {
+                let (at, of) = self.place_in_run(run);
+                let frac = run.current.as_ref().filter(|c| c.frames > 0.0).map_or(0.0, |c| (c.frame / c.frames).clamp(0.0, 1.0));
+                win::Progress::Normal((((at - 1) as f64 + frac) / of.max(1) as f64 * 1000.0).round() as u64)
+            }
+            Some(run) if (run.error.is_some() || run.failed > 0) && !run.stopped && run.id != self.trouble_seen => {
+                if ctx.input(|i| i.focused) {
+                    self.trouble_seen = run.id;
+                    win::Progress::None
+                } else {
+                    win::Progress::Error
+                }
+            }
+            _ => win::Progress::None,
+        };
+        // A development aid (WAVEFORM_FAKE_PROGRESS=0.4, or "error"): the bar without a render, to look at.
+        let progress = match std::env::var("WAVEFORM_FAKE_PROGRESS").ok() {
+            Some(v) if v == "error" => win::Progress::Error,
+            Some(v) => v.parse::<f64>().map_or(progress, |x| win::Progress::Normal((x.clamp(0.0, 1.0) * 1000.0) as u64)),
+            None => progress,
+        };
+        if self.taskbar.is_none() {
+            if progress == win::Progress::None {
+                return; // nothing to show yet: no COM object made for nothing
+            }
+            self.taskbar = Some(win::Taskbar::new());
+        }
+        if let Some(Some(taskbar)) = self.taskbar.as_mut() {
+            taskbar.show(w.hwnd.get() as _, progress);
+        }
+    }
+
     fn take_screenshot(&mut self, ctx: &egui::Context) {
         // A development aid (WAVEFORM_SCREENSHOT=file.png): the window once it has settled.
         let Some((path, since)) = self.screenshot.clone() else { return };
@@ -915,7 +960,7 @@ impl App {
 impl eframe::App for App {
     /// Everything that is not drawing. eframe calls this before each ui(), and also while the window is minimized,
     /// when ui() is not called at all: a render's messages, saves and a close from the taskbar are handled then too.
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         while let Ok(msg) = self.rx.try_recv() {
             self.handle(ctx, msg);
         }
@@ -937,6 +982,7 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(100)); // the bar eases between events
         }
         self.window_title(ctx);
+        self.taskbar_progress(ctx, frame); // also while minimized, when ui() is not called
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

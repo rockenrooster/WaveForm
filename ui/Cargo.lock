@@ -3223,6 +3223,7 @@ dependencies = [
  "egui_extras",
  "embed-resource",
  "image",
+ "raw-window-handle",
  "rfd",
  "serde",
  "serde_json",

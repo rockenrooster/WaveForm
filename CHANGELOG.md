@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.44
+
+- The taskbar button shows a render's progress: it fills green with the whole batch (the songs made and how far the one in progress is), also while WaveForm is minimized. A render that ended with an error or a failed song turns it red until you look at the window.
+
 ## 0.1.0.43
 
 - Look column: an amber **!** on the Drops and Lyrics **Edit…** buttons when something wants a look. Drops: the song's drops are the drop finder's, never checked by ear (it gets about one drop in ten wrong). Lyrics: lines whose timing is doubtful, or a timing by listening from before doubtful lines were marked. Hover says what it is.
