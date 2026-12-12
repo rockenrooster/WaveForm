@@ -53,6 +53,12 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.50: Ocean, "make sure the ocean boat is at least 1px into the water across the whole song": the hull's SDF
+  goes on `sunk = 0.0015 + 2.5 px` under its waterline (it rides +-0.0015 on the swell; the edge is 2 px soft), so
+  its solid dark reaches 1.5 px under the horizon at the top of its ride (rays meet the water from <= 0.25 px under
+  it, at 4K), at any resolution. Measured: no row of sky under the hull in 103 frames across a song at 1440p
+  (every quarter of the ride, kick-zoom frames too) nor at the ride's tops at 720p and 4K; the old hull had one at
+  every top.
 - 0.1.0.49: "i can only mouse select ones to the right of selected" (the Quality row). `views::segmented` made its
   segments' Ids from `ui.scope_id()`, which sibling Uis share in egui 0.38: the Render and Look columns (both
   `App::column`) gave Quality's Draft/Standard/High the Ids of Look's Fits/Default/Pick, drawn later, which took their

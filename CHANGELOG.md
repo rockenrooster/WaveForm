@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.50
+
+- Ocean: the little boat always sits in the water. At the top of its ride on the swell it floated a pixel above the waterline; now at least a pixel of its hull is under the water through the whole song, at every quality.
+
 ## 0.1.0.49
 
 - Render: Draft, Standard and High take a mouse click again. Only the quality to the right of the one chosen could be clicked (the keyboard worked): the first three buttons shared their inner names with the Look column's three buttons beside them, and those took the clicks. A test now clicks every one of these buttons on the real screen, and fails if any two controls on the screen share a name.

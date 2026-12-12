@@ -231,7 +231,13 @@ vec4 scene(vec2 p, vec2 uv){
     float t = trace(ro, rd, amp, chop);
     if (t < 0.0){
         vec3 sk = sky(rd, true, mr);
-        float hull = max(abs(sh.x) - (0.017 - 0.4 * sh.y), max(-sh.y, sh.y - 0.0065));          // a low hull, wider at the deck... seen from far
+        // The hull goes on under its waterline, deeper than the boat rides up and down (0.0015): at the top of its ride
+        // it stood on the sea's line with a pixel of sky under it. Now its edge is 2.5 px under the horizon at every
+        // moment and size of picture, so it is solid dark to 1.5 px under (the edge is 2 px soft), more than a pixel into
+        // the water (rays meet the water from at most a quarter of a pixel under the horizon, at 4K), which hides that
+        // part ("make sure the ocean boat is at least 1px into the water across the whole song").
+        float sunk = 0.0015 + 2.5 * pxl;
+        float hull = max(abs(sh.x) - (0.017 - 0.4 * sh.y), max(-(sh.y + sunk), sh.y - 0.0065));          // a low hull, wider at the deck... seen from far
         float house = max(abs(sh.x + 0.004) - 0.0055, max(0.0060 - sh.y, sh.y - 0.0125));       // the wheelhouse
         float mast = max(abs(sh.x + 0.004) - 0.0009, max(0.0120 - sh.y, sh.y - 0.0190));
         float boat = smoothstep(pxl, -pxl, min(hull, min(house, mast)));
