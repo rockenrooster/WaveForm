@@ -221,7 +221,7 @@ def checks() -> list[str]:
 
 # Rough cost of a song per second of music, by quality, for the app's "about 1.6 GB, 14 min" before a render:
 # render seconds (high: a 3-minute song takes 4 to 7 minutes; draft about a minute) and MiB of video.
-RENDER_X = {"draft": 0.35, "standard": 1.0, "high": 1.9}
+RENDER_X = {"draft": 0.35, "standard": 1.0, "high": 1.9, "4k": 3.8}   # 4k: 1.8-2.2x high's time (measured 2026-12-11)
 
 
 def info() -> int:

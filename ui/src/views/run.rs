@@ -330,7 +330,12 @@ impl App {
             .iter()
             .map(|(name, q)| {
                 let mut chars = name.chars();
-                let label = chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect());
+                // "4k" reads as people write it: 4K.
+                let label = if name.starts_with(|c: char| c.is_ascii_digit()) {
+                    name.to_uppercase()
+                } else {
+                    chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
+                };
                 let smooth = if q.samples > 1 { format!(", {}× smoothing", q.samples) } else { String::new() };
                 (label, format!("{} × {}, {} fps{smooth}", q.width, q.height, q.fps))
             })

@@ -53,6 +53,12 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.47: What's new in the app ("should show a diff between current version and the version to be installed
+  inside the app, not pull up github"): the update check reads CHANGELOG.md at the new tag from raw.githubusercontent
+  (`update::changelog_url`, `notes_between`: versions > current, <= latest) and `whats_new_window` shows them (egui
+  Modal). Unread notes never block the update. Dev aid: WAVEFORM_FAKE_UPDATE + WAVEFORM_FAKE_SINCE + WAVEFORM_SHEET=whatsnew.
+  And "we also need a 4k output option": `[quality.4k]` 3840x2160 60 fps, samples 2; label "4K". Tested on a 30 s song:
+  H.264 High 5.2, 3840x2160 60 fps; 2.2x High's time in default_v2, 1.8x in nebula (RENDER_X 3.8); 4-7 MB a second.
 - 0.1.0.46: Ocean, "move horizon down another 9px", then "9more px": HZ -0.156 (27 px under the original -0.12).
 - 0.1.0.45: Ocean, "move the water horizon down a few pixels? move up the circle a few pixels?": HZ -0.12 ->
   -0.132, disc y 0.20 -> 0.212 (0.012 p each, 9 px at 1440p; the moon's direction and reflection follow both).

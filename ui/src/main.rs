@@ -212,6 +212,8 @@ pub struct App {
     trouble_seen: u64,
     /// The update "Later" was chosen for (the banner stays hidden for it until the next start).
     pub update_later: Option<String>,
+    /// The What's new window is open (the update banner's button).
+    pub whats_new: bool,
     /// When to look for an update next (an installed copy: soon after start, then every 6 hours while it runs).
     next_update_check: Option<Instant>,
 }
@@ -241,6 +243,7 @@ impl App {
         // WAVEFORM_FAKE_CRASH=what it was doing: the banner as after a crash (a development aid for screenshots).
         app.closed_unexpectedly = std::env::var("WAVEFORM_FAKE_CRASH").ok().or_else(report::started);
         app.settings_open = std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "settings");
+        app.whats_new = std::env::var("WAVEFORM_SHEET").is_ok_and(|s| s == "whatsnew"); // with WAVEFORM_FAKE_UPDATE
         app.screenshot = std::env::var_os("WAVEFORM_SCREENSHOT").map(|p| (PathBuf::from(p), Instant::now()));
         // A development aid (WAVEFORM_FAKE_UPDATE=0.9.9.9): an update "found", to look at the banner. Installing it
         // fails safely: there is nothing to download.
@@ -323,6 +326,7 @@ impl App {
             was_focused: true,
             last_focus_refresh: None,
             update_later: None,
+            whats_new: false,
             next_update_check: None,
             taskbar: None,
             trouble_seen: 0,
@@ -995,6 +999,7 @@ impl eframe::App for App {
         egui::CentralPanel::no_frame().frame(egui::Frame::new().fill(theme::BG)).show(ui, |ui| {
             self.header(ui);
             self.update_banner(ui);
+            self.whats_new_window(ui.ctx());
             self.crash_banner(ui);
             self.status_line(ui);
             let ready = self.engine.is_some() && self.info.as_ref().is_some_and(|i| i.problems.is_empty()) && self.info_error.is_none();

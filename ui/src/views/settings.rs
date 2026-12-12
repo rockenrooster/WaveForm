@@ -561,14 +561,75 @@ impl App {
                     if views::button(ui, "Later").on_hover_text("Hide this until WaveForm starts again").clicked() {
                         self.update_later = Some(version.clone());
                     }
-                    if let Some(url) = &result.release_url
-                        && views::button(ui, "What's new").on_hover_text("The release notes, in your browser").clicked()
-                    {
-                        win::open(url);
+                    if views::button(ui, "What's new").on_hover_text("What changed from your version to this one").clicked() {
+                        self.whats_new = true;
                     }
                 });
             });
         });
+    }
+
+    /// What's new: every version from the one running to the one offered, from the newer release's changelog, in the
+    /// app (the owner: "should show a diff between current version and the version to be installed inside the app, not
+    /// pull up github"). Install now from here too; Esc or a click beside it closes it.
+    pub fn whats_new_window(&mut self, ctx: &egui::Context) {
+        if !self.whats_new {
+            return;
+        }
+        let Some(result) = self.updater.last_result().filter(|r| r.can_download) else {
+            self.whats_new = false;
+            return;
+        };
+        let rendering = self.rendering();
+        let mut install = false;
+        let modal = egui::Modal::new(egui::Id::unique("whats-new")).show(ctx, |ui| {
+            ui.set_width(600.0);
+            ui.label(RichText::new(format!("What's new in WaveForm {}", result.latest_version_text)).font(theme::semibold(theme::HEADING)).color(TEXT));
+            let count = result.notes.len();
+            let since = match count {
+                0 => format!("You have {}.", result.current_version),
+                1 => format!("Since your {}: 1 update.", result.current_version),
+                n => format!("Since your {}: {n} updates, newest first.", result.current_version),
+            };
+            views::quiet(ui, since);
+            ui.add_space(10.0);
+            if result.notes.is_empty() {
+                let words = match &result.notes_error {
+                    Some(error) => format!("The notes could not be read just now ({error}). The update itself is signed and ready."),
+                    None => "This version came without notes.".to_string(),
+                };
+                ui.label(RichText::new(words).color(TEXT));
+            }
+            egui::ScrollArea::vertical().max_height((ctx.content_rect().height() - 260.0).clamp(160.0, 520.0)).show(ui, |ui| {
+                for notes in &result.notes {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(notes.version.to_string()).font(theme::semibold(theme::BODY)).color(theme::CYAN));
+                    for item in &notes.items {
+                        ui.horizontal_top(|ui| {
+                            ui.label(RichText::new("•").color(theme::QUIET));
+                            ui.add(egui::Label::new(RichText::new(item).color(TEXT)).wrap());
+                        });
+                    }
+                    ui.add_space(6.0);
+                }
+            });
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                let button = views::accent_button(ui, "Install now", !rendering)
+                    .on_hover_text("Downloads the signed update, closes WaveForm, installs it and opens it again. Your settings, looks, drops and videos stay.")
+                    .on_disabled_hover_text("After the render: finish or stop it first.");
+                install = button.clicked() && !rendering;
+                if views::button(ui, "Close").on_hover_text("Esc").clicked() {
+                    ui.close();
+                }
+            });
+        });
+        if install {
+            self.whats_new = false;
+            self.install_update(ctx);
+        } else if modal.should_close() {
+            self.whats_new = false;
+        }
     }
 
     pub fn install_update(&mut self, ctx: &egui::Context) {

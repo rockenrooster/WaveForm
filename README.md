@@ -28,7 +28,8 @@
   over a quarter of the picture is marked for you to check.
 - **Made for batches.** Set songs up one by one and add them to the queue: each keeps its own look and settings.
   Render them all, overnight if you like, and keep setting up the next ones while it works.
-- **Upload quality.** 2560 × 1440 at 60 fps with anti-aliasing and motion blur, or a quick draft to check a look.
+- **Upload quality.** 2560 × 1440 at 60 fps with anti-aliasing and motion blur, 4K (3840 × 2160 at 60 fps), or a quick
+  draft to check a look.
 
 ## The looks
 
@@ -76,7 +77,8 @@ A song can wait in the queue more than once, a video in another style each time.
 choose another look and press **Add another**: it is made again after the first, beside it, the look in its name
 (`Song (Opal).mp4`). **Update in queue** gives the song waiting in the queue the choices made now instead.
 
-A draft takes about a minute a song; at High, a 3-minute song takes about 6 minutes on a recent graphics card. The
+A draft takes about a minute a song; at High, a 3-minute song takes about 6 minutes on a recent graphics card, and at
+4K about twice that. The
 Render column estimates the time and the disk space before you start.
 
 ## Drops

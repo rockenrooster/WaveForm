@@ -97,6 +97,57 @@ pub struct UpdateCheckResult {
     pub asset_size_bytes: i64,
     pub asset_sha256: Option<String>,
     pub message: String,
+    /// What changed from this version to the newer one: the newer release's CHANGELOG.md, the versions after this one,
+    /// newest first (empty when there is no update, or the notes could not be read: notes_error says why).
+    pub notes: Vec<VersionNotes>,
+    pub notes_error: Option<String>,
+}
+
+/// One version's part of CHANGELOG.md: its items, as plain text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VersionNotes {
+    pub version: Version,
+    pub items: Vec<String>,
+}
+
+/// The notes of the versions after `current` up to `latest`, newest first, from CHANGELOG.md: "## 0.1.0.46" headings,
+/// "- " items, an indented line going on with the item above it. Markdown's emphasis and code marks are taken out.
+pub fn notes_between(changelog: &str, current: Version, latest: Version) -> Vec<VersionNotes> {
+    let plain = |s: &str| s.replace("**", "").replace('`', "");
+    let mut out: Vec<VersionNotes> = Vec::new();
+    let mut keep = false;
+    for line in changelog.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            let version = Version::parse(heading);
+            keep = version.is_some_and(|v| v > current && v <= latest);
+            if let Some(version) = version.filter(|_| keep) {
+                out.push(VersionNotes { version, items: Vec::new() });
+            }
+            continue;
+        }
+        let (Some(notes), true) = (out.last_mut(), keep) else { continue };
+        let text = line.trim();
+        if text.is_empty() || text.starts_with('#') {
+            continue;
+        }
+        match line.strip_prefix("- ") {
+            Some(item) => notes.items.push(plain(item.trim())),
+            None if line.starts_with(' ') && !notes.items.is_empty() => {
+                if let Some(last) = notes.items.last_mut() {
+                    last.push(' ');
+                    last.push_str(&plain(text));
+                }
+            }
+            None => notes.items.push(plain(text)),
+        }
+    }
+    out.sort_by_key(|n| std::cmp::Reverse(n.version));
+    out
+}
+
+/// CHANGELOG.md as it is at a release's tag: the notes of every version up to it.
+pub fn changelog_url(tag: &str) -> String {
+    format!("https://raw.githubusercontent.com/{REPOSITORY_OWNER}/{REPOSITORY_NAME}/{tag}/CHANGELOG.md")
 }
 
 impl UpdateCheckResult {
@@ -114,6 +165,8 @@ impl UpdateCheckResult {
             asset_size_bytes: 0,
             asset_sha256: None,
             message,
+            notes: Vec::new(),
+            notes_error: None,
         }
     }
 
@@ -270,6 +323,8 @@ pub fn check_release(fetch: &dyn Fetch, current: Version, public_key_pem: &str) 
         asset_size_bytes: setup.map_or(0, |asset| asset.size),
         asset_sha256: None,
         message: format!("{PRODUCT_NAME} is up to date."),
+        notes: Vec::new(),
+        notes_error: None,
     };
 
     match (setup, manifest_asset, signature_asset) {
@@ -292,6 +347,15 @@ pub fn check_release(fetch: &dyn Fetch, current: Version, public_key_pem: &str) 
         }
         _ if is_update_available => result.message = "Update found, but signed update assets are missing.".into(),
         _ => {}
+    }
+    // What's new, shown in the app: the newer release's changelog, from this version on. Only text to read: an update
+    // is offered whether it can be read or not.
+    if result.can_download {
+        match fetch.get(&changelog_url(&tag)) {
+            Ok((status, body)) if (200..300).contains(&status) => result.notes = notes_between(&String::from_utf8_lossy(&body), current, latest),
+            Ok((status, _)) => result.notes_error = Some(format!("the release server answered with status {status}")),
+            Err(error) => result.notes_error = Some(error.message),
+        }
     }
     result
 }
@@ -502,9 +566,16 @@ impl UpdateService {
     }
 
     /// A development aid (WAVEFORM_FAKE_UPDATE): an update "found", to look at the update banner. Nothing can be
-    /// downloaded for it, so Install now fails safely with a message.
+    /// downloaded for it, so Install now fails safely with a message. Its notes are the local CHANGELOG.md's (beside the
+    /// exe or above it), from WAVEFORM_FAKE_SINCE (a version) or this one.
     pub fn pretend_update(&self, version: Version) {
         let mut result = UpdateCheckResult::without_release(self.current_version, &version.to_string(), "A pretend update (WAVEFORM_FAKE_UPDATE)".into());
+        let since = std::env::var("WAVEFORM_FAKE_SINCE").ok().and_then(|v| Version::parse(&v)).unwrap_or(self.current_version);
+        let changelog = std::env::current_exe().ok().and_then(|exe| exe.ancestors().skip(1).take(5).find_map(|d| fs::read_to_string(d.join("CHANGELOG.md")).ok()));
+        match changelog {
+            Some(text) => result.notes = notes_between(&text, since, version),
+            None => result.notes_error = Some("no CHANGELOG.md beside the app".into()),
+        }
         result.latest_version = Some(version);
         result.is_update_available = true;
         result.can_download = true;
@@ -760,6 +831,30 @@ mod tests {
         fn check(&self, current: &str) -> UpdateCheckResult {
             check_release(&self.server(), Version::parse(current).expect("version"), &self.pem())
         }
+    }
+
+    #[test]
+    fn whats_new_is_every_version_after_this_one() {
+        let changelog = "# Changelog\n\n## 0.1.0.46\n\n- Ocean: the **horizon** lower.\n\n## 0.1.0.45\n\n- A first item\n  going on here.\n- A `second` one.\n\n## 0.1.0.44\n\n- Taskbar progress.\n\n## 0.1.0.43\n\n- Not new.\n";
+        let notes = notes_between(changelog, Version([0, 1, 0, 43]), Version([0, 1, 0, 46]));
+        assert_eq!(notes.iter().map(|n| n.version).collect::<Vec<_>>(), vec![Version([0, 1, 0, 46]), Version([0, 1, 0, 45]), Version([0, 1, 0, 44])]);
+        assert_eq!(notes[0].items, vec!["Ocean: the horizon lower.".to_string()]);
+        assert_eq!(notes[1].items, vec!["A first item going on here.".to_string(), "A second one.".to_string()]);
+        assert!(notes_between(changelog, Version([0, 1, 0, 46]), Version([0, 1, 0, 46])).is_empty(), "nothing newer");
+    }
+
+    #[test]
+    fn an_update_brings_its_notes_and_is_offered_without_them() {
+        let release = Release::new();
+        let mut responses = release.responses();
+        responses.push((changelog_url("v9.9.9.9"), (200, b"## 9.9.9.9\n\n- Big news.\n\n## 0.3.0.0\n\n- Older news.\n\n## 0.1.0.0\n\n- Ancient.\n".to_vec())));
+        let result = check_release(&FakeServer::new(responses), Version([0, 2, 0, 0]), &release.pem());
+        assert!(result.can_download);
+        assert_eq!(result.notes.iter().map(|n| n.items.join(" ")).collect::<Vec<_>>(), vec!["Big news.", "Older news."]);
+        let offline = release.check("0.2.0.0"); // no changelog to be had
+        assert!(offline.can_download && offline.notes.is_empty() && offline.notes_error.is_some(), "{:?}", offline.notes_error);
+        let current = release.check("9.9.9.9");
+        assert!(current.notes.is_empty() && current.notes_error.is_none(), "no update: nothing fetched");
     }
 
     #[test]

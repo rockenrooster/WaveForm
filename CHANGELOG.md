@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.47
+
+- Updates: **What's new** shows, inside WaveForm, what changed from your version to the one on offer, every version between, newest first, with Install now beside it. It no longer opens GitHub in the browser.
+- Render: a **4K** quality, 3840 × 2160 at 60 fps (2x anti-aliasing: at 4K the pixels are a quarter the size, so it smooths as much as High's 4x at 1440p).
+
 ## 0.1.0.46
 
 - Ocean: the horizon another 18 px lower (at 1440p), 27 px below where it was before 0.1.0.45.
