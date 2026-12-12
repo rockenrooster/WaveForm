@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0.48
+
+- Ocean: a drop's shockwave over the water now comes from the badge on the horizon: the whole front runs at you, slightly bowed, instead of opening partway out with its ends curving away at the sides. The little boat on the horizon is in front of the spikes ring, no longer hidden behind it.
+
 ## 0.1.0.47
 
 - Updates: **What's new** shows, inside WaveForm, what changed from your version to the one on offer, every version between, newest first, with Install now beside it. It no longer opens GitHub in the browser.

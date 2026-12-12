@@ -199,12 +199,15 @@ vec4 scene(vec2 p, vec2 uv){
     // The lens is shifted, not tilted, and the camera does not turn: the horizon and the moon stay put.
     vec3 ro = vec3(0.0, 0.0, 0.9 * u_flow);
     g_camz = ro.z;
-    // The drop's front (u_hits holds the hit a drop starts on, and no other): a ring that opens from a point 26
-    // units out, under the moon. Its radius is chosen so that its near side goes down the frame at a nearly even
-    // pace, from under the horizon to the bottom edge (on the water that is fast at first and ever slower, as a
+    // The drop's front (u_hits holds the hit a drop starts on, and no other): a ring that opens from a point 160
+    // units out, on the horizon under the moon. Its radius is chosen so that its near side goes down the frame at a
+    // nearly even pace, from the horizon to the bottom edge (on the water that is fast at first and ever slower, as a
     // blast wave is). A crisp hit's front lives 1.25 s, a soft one's (a calm song) 2.2 s; it is tallest when
-    // young and has thinned to nothing by the time its near side is at our feet.
-    const float FD = 26.0, EYE = 1.85;
+    // young and has thinned to nothing by the time its near side is at our feet. It opened 26 units out once, under
+    // the horizon, and its sides bent away from us at the frame's edges: it did not come from the badge (the owner,
+    // 2026-12-11). From 160 units out the whole visible front comes at us, its far side is in the sea mist, and it
+    // keeps a slight bow (from 400 it was a straight line).
+    const float FD = 160.0, EYE = 1.85;
     g_fh = 0.0;
     float fa = u_hits[0].x / mix(1.25, 2.2, u_hits[0].z), flit = 0.0;
     if (u_hits[0].y > 0.0 && fa < 1.0){
@@ -231,8 +234,11 @@ vec4 scene(vec2 p, vec2 uv){
         float hull = max(abs(sh.x) - (0.017 - 0.4 * sh.y), max(-sh.y, sh.y - 0.0065));          // a low hull, wider at the deck... seen from far
         float house = max(abs(sh.x + 0.004) - 0.0055, max(0.0060 - sh.y, sh.y - 0.0125));       // the wheelhouse
         float mast = max(abs(sh.x + 0.004) - 0.0009, max(0.0120 - sh.y, sh.y - 0.0190));
-        sk = mix(sk, C_BG * 0.03, smoothstep(pxl, -pxl, min(hull, min(house, mast))));
-        return vec4(sk + lamp, 1.0);
+        float boat = smoothstep(pxl, -pxl, min(hull, min(house, mast)));
+        sk = mix(sk, C_BG * 0.03, boat);
+        // The boat and its light are in front of the moon's ring: the ring is hidden where they are (alpha is
+        // the ring's and the disc's visibility). It was drawn over them ("should draw in front of it").
+        return vec4(sk + lamp, 1.0 - max(boat, sat(exp(-dot(ml, ml) / 5.0e-6))));
     }
     vec3 pos = ro + rd * t;
     float A = amp * exp(-t / 120.0);

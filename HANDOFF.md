@@ -53,6 +53,9 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   zoom on kicks; Cubes has 0. The drop's zoom (`punch_impact`) is unchanged. Its speed on a kick was up to 2.7x its
   median, now 1.3x (the flow's own). `qa` on Break The Sky passes (flash 2, jump 11.9, drop/x 1.49).
 
+- 0.1.0.48: Ocean, "the main drop shockwave ... doesn't look like its coming from the badge on the horizon" and "the
+  little boat draws behind the circle_spikes": the front's centre FD 26 -> 160 units (starts at the horizon; its far
+  side is in the mist), and the boat's pixels return alpha 0 (the world's alpha hides the ring and disc there).
 - 0.1.0.47: What's new in the app ("should show a diff between current version and the version to be installed
   inside the app, not pull up github"): the update check reads CHANGELOG.md at the new tag from raw.githubusercontent
   (`update::changelog_url`, `notes_between`: versions > current, <= latest) and `whats_new_window` shows them (egui
