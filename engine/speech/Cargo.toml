@@ -1,0 +1,11 @@
+[package]
+name = "waveform-speech"
+description = "WaveForm's lyric timing by listening (Whisper), built and shipped apart from the engine."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

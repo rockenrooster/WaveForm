@@ -1,0 +1,11 @@
+[package]
+name = "waveform-media"
+description = "ffmpeg and ffprobe as child processes, for WaveForm's engine."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

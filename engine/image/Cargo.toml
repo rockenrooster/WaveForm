@@ -1,0 +1,11 @@
+[package]
+name = "waveform-image"
+description = "WaveForm's pictures on the CPU: Pillow's operations, fonts, covers, the title card, lyric pictures."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,34 @@
+# The Rust engine (docs/RUST_PORT_PLAN.md). A workspace of its own until the switch, so main's changes to ui\ never
+# conflict with it.
+[workspace]
+resolver = "3"
+members = ["core", "image", "gpu", "media", "cli", "speech"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+rust-version = "1.96"
+
+[workspace.dependencies]
+waveform-core = { path = "core" }
+waveform-image = { path = "image" }
+waveform-gpu = { path = "gpu" }
+waveform-media = { path = "media" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+too_many_arguments = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# The tests check numbers against Python's at release speed (cargo test --release); debug builds of the numeric code
+# stay fast enough for cargo test without it.
+[profile.dev.package."*"]
+opt-level = 2

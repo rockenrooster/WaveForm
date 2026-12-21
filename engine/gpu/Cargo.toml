@@ -1,0 +1,11 @@
+[package]
+name = "waveform-gpu"
+description = "WaveForm's OpenGL engine: the context, the frame, post, particles, the lyrics' pass, readback."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
