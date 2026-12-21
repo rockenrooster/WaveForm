@@ -12,6 +12,7 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         Some("dump") => dump(&args[1..]),
         Some("drop-score") => crate::drop_score::main(&args[1..]),
         Some("drop-rules") => crate::drop_score::rules_main(&args[1..]),
+        Some("pictures") => crate::dev_pictures::main(&args[1..]),
         Some("listen") => {
             // a first analysis, timed: the decode, listen(), the finder's drops
             let song = args.get(1).ok_or("dev listen <song>")?;

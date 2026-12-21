@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod dev;
+mod dev_pictures;
 mod drop_score;
 
 /// The project folder: the working directory or the nearest folder above it, or above this program, that holds

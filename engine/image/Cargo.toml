@@ -9,3 +9,9 @@ rust-version.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+rayon = "1.12"
+serde_json = { workspace = true }
+skrifa = "0.50"
+waveform-core = { workspace = true }

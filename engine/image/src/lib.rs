@@ -1,1 +1,8 @@
-//! WaveForm's pictures on the CPU: Pillow's operations (docs/RUST_PORT_PLAN.md 4.4), fonts, covers, the title card, lyric pictures.
+//! Pictures on the CPU: Pillow's operations, fonts, covers, the title card, lyric pictures.
+
+pub mod font;
+pub mod lyric;
+pub mod pil;
+pub mod raster;
+pub mod text;
+pub mod title;
