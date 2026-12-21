@@ -309,9 +309,34 @@ def np_fixture(a) -> None:
         out.append({"n": n,
                     "sum32": float(x32.sum()), "sum64": float(x.sum()), "mean32": float(x32.mean()), "mean64": float(x.mean()),
                     "pct32": [float(np.percentile(x32, q)) for q in qs], "pct64": [float(np.percentile(x, q)) for q in qs]})
+    # convolve, median, interp, cumsum and pad, on data the Rust tests make again: default_rng(seed).random(n) * 2 - 1
+    conv = []
+    for seed, n, k, mode, f32 in ((1, 300, 5, "same", False), (2, 300, 12, "same", False), (3, 300, 18, "same", False),
+                                  (4, 300, 37, "same", False), (5, 400, 61, "same", False), (6, 500, 181, "same", False),
+                                  (7, 300, 61, "valid", False), (8, 300, 37, "full", False), (9, 300, 3, "valid", False),
+                                  (10, 500, 96, "same", True), (11, 300, 40, "same", True), (12, 300, 9, "same", True),
+                                  (13, 50, 61, "same", False)):
+        r = np.random.default_rng(seed)
+        x, v = r.random(n) * 2 - 1, r.random(k)
+        if f32:
+            x, v = x.astype(np.float32), v.astype(np.float32)
+        y = np.convolve(x, v, mode)
+        conv.append({"seed": seed, "n": n, "k": k, "mode": mode, "f32": f32, "fnv": str(fnv1a(y.tobytes())), "len": len(y)})
+    med = []
+    for n in (1, 2, 3, 4, 7, 8, 100, 101, 1000, 1001):
+        x = np.random.default_rng(100 + n).random(n) * 2 - 1
+        med.append({"n": n, "m64": float(np.median(x)), "m32": float(np.median(x.astype(np.float32)))})
+    r = np.random.default_rng(77)
+    fp = r.random(1000) * 2 - 1
+    pos = np.minimum(np.arange(2000) * (60 / 30), 999)
+    pos2 = np.minimum(np.arange(500) * (60 / 25), 999)
+    extra = {"convolve": conv, "median": med,
+             "interp": [str(fnv1a(np.interp(pos, np.arange(1000), fp).tobytes())), str(fnv1a(np.interp(pos2, np.arange(1000), fp).tobytes()))],
+             "cumsum": [str(fnv1a(np.cumsum(fp).tobytes())), str(fnv1a(np.cumsum(fp.astype(np.float32)).tobytes()))],
+             "pad": [str(fnv1a(np.pad(fp[:10], 4, mode="reflect").tobytes())), str(fnv1a(np.pad(fp[:10], (3, 5), mode="edge").tobytes()))]}
     path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "np.json"
-    path.write_text(json.dumps({"q": list(qs), "cases": out}, indent=1), encoding="utf-8")
-    print(f"{path}: {len(out)} arrays")
+    path.write_text(json.dumps({"q": list(qs), "cases": out, **extra}, indent=1), encoding="utf-8")
+    print(f"{path}: {len(out)} arrays, {len(conv)} convolutions")
 
 
 def fft_fixture(a) -> None:

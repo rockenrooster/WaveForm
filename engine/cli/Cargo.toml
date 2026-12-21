@@ -16,3 +16,4 @@ waveform-gpu = { workspace = true }
 waveform-media = { workspace = true }
 serde_json = { workspace = true }
 png = "0.18"
+sha1_smol = "1"

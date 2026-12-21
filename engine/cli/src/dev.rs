@@ -9,6 +9,8 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
         Some("gpu-replay") => gpu_replay(&args[1..]),
         Some("stage1") => stage1(&args[1..]),
+        Some("dump") => dump(&args[1..]),
+        Some("drop-score") => crate::drop_score::main(&args[1..]),
         _ => Err("dev <tool>: gpu-replay [dump folders] | stage1 <song> <out folder>".into()),
     }
 }
@@ -122,5 +124,140 @@ fn stage1(args: &[String]) -> Result<ExitCode, String> {
         "seconds": {"decode": t_decode, "long": t_long, "db": t_db, "short": t_short, "all": t0.elapsed().as_secs_f64()},
     });
     std::fs::write(out.join("index.json"), serde_json::to_string_pretty(&index).unwrap()).map_err(|e| e.to_string())?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Named arrays in the layout tools\parity\heard.py writes and compares: raw little-endian files, their dtype and
+/// shape in index.json.
+struct Dump {
+    folder: PathBuf,
+    index: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Dump {
+    fn new(folder: &Path) -> Result<Dump, String> {
+        std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        for e in std::fs::read_dir(folder).map_err(|e| e.to_string())?.flatten() {
+            if e.path().extension().is_some_and(|x| x == "bin") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        Ok(Dump { folder: folder.to_path_buf(), index: serde_json::Map::new() })
+    }
+
+    fn raw(&mut self, name: &str, dtype: &str, shape: &[usize], bytes: Vec<u8>) -> Result<(), String> {
+        let file = format!("{}.bin", name.replace('/', "_"));
+        std::fs::write(self.folder.join(&file), bytes).map_err(|e| e.to_string())?;
+        self.index.insert(name.to_owned(), serde_json::json!({"dtype": dtype, "shape": shape, "file": file}));
+        Ok(())
+    }
+
+    fn f32(&mut self, name: &str, v: &[f32], shape: &[usize]) -> Result<(), String> {
+        self.raw(name, "<f4", shape, v.iter().flat_map(|x| x.to_le_bytes()).collect())
+    }
+
+    fn f64(&mut self, name: &str, v: &[f64], shape: &[usize]) -> Result<(), String> {
+        self.raw(name, "<f8", shape, v.iter().flat_map(|x| x.to_le_bytes()).collect())
+    }
+
+    fn i64(&mut self, name: &str, v: &[i64], shape: &[usize]) -> Result<(), String> {
+        self.raw(name, "<i8", shape, v.iter().flat_map(|x| x.to_le_bytes()).collect())
+    }
+
+    fn value(&mut self, name: &str, v: serde_json::Value) {
+        self.index.insert(name.to_owned(), serde_json::json!({ "value": v }));
+    }
+
+    fn close(self) -> Result<usize, String> {
+        let n = self.index.len();
+        let text = serde_json::to_string_pretty(&serde_json::Value::Object(self.index)).map_err(|e| e.to_string())?;
+        std::fs::write(self.folder.join("index.json"), text).map_err(|e| e.to_string())?;
+        Ok(n)
+    }
+}
+
+/// `dev dump <song or "synthetic"> <out folder>`: what the Rust analysis works out of one song, under the names
+/// tools\parity\heard.py gives Python's (`heard.py --compare <python> <rust>` holds them against each other).
+pub fn dump(args: &[String]) -> Result<ExitCode, String> {
+    use waveform_core::analysis::{self, hits, listen};
+    let [song, out] = args else { return Err("dev dump <song or synthetic> <out folder>".into()) };
+    let t0 = std::time::Instant::now();
+    let pcm = if song == "synthetic" { analysis::synth_song() } else { waveform_media::decode(song)? };
+    let mut trace = listen::Trace::default();
+    let h = listen::listen_traced(&pcm, true, Some(&mut trace));
+    let seconds = t0.elapsed().as_secs_f64();
+    let mut d = Dump::new(Path::new(out))?;
+    for (name, v, shape) in &trace.f32s {
+        d.f32(name, v, shape)?;
+    }
+    for (name, v, shape) in &trace.f64s {
+        d.f64(name, v, shape)?;
+    }
+    let mono = analysis::mono(&pcm);
+    let (perc, lowrise, punch) = hits::fine_curves(&mono);
+    d.f32("fine/perc", &perc, &[perc.len()])?;
+    d.f32("fine/lowrise", &lowrise, &[lowrise.len()])?;
+    d.f32("fine/punch", &punch, &[punch.len()])?;
+    d.value("n", h.n.into());
+    d.value("n_out", h.n_out.into());
+    d.value("secs", serde_json::json!(h.secs.iter().map(|&(a, b)| [a, b]).collect::<Vec<_>>()));
+    d.f64("curve/pl", &h.curves.pl, &[h.n])?;
+    d.f32("curve/bs", &h.curves.bs, &[h.n])?;
+    d.f32("curve/sub", &h.curves.sub, &[h.n])?;
+    d.f32("curve/air", &h.curves.air, &[h.n])?;
+    d.value("heard/n", h.n.into());
+    d.value("heard/n_out", h.n_out.into());
+    d.f32("heard/spec", &h.spec, &[h.n_out, analysis::N_BANDS])?;
+    for name in listen::Continuous::NAMES {
+        d.f32(&format!("heard/s/{name}"), h.s.get(name), &[h.n_out])?;
+    }
+    d.f32("heard/hits", &h.hits.concat(), &[h.hits.len(), 6])?;
+    d.f32("heard/onsets", &h.onsets.concat(), &[h.onsets.len(), 2])?;
+    d.value("heard/secs", serde_json::json!(h.secs.iter().map(|&(a, b)| [a, b]).collect::<Vec<_>>()));
+    d.f32("heard/drums", &h.drums.concat(), &[h.drums.len(), 4])?;
+    d.value("heard/peak", h.peak.into());
+    let t1 = std::time::Instant::now();
+    let part = analysis::drops::drop_part(&h, None, true, None, analysis::drops::Rules::default());
+    let found = part.found.as_ref().map(|f| {
+        f.iter()
+            .map(
+                |s| serde_json::json!({"t": s.t, "main": s.main, "confidence": s.confidence, "reason": s.reason, "tick": s.tick, "end": s.end, "next": s.next}),
+            )
+            .collect::<Vec<_>>()
+    });
+    let mut pj = serde_json::json!({
+        "drops": part.drops.iter().map(|&(a, b)| serde_json::json!([a, b])).collect::<Vec<_>>(),
+        "rings": part.rings,
+        "events": part.events.iter().map(|&(a, b, m)| serde_json::json!([a, b, m])).collect::<Vec<_>>(),
+        "exact": part.exact.iter().map(|&(a, b)| serde_json::json!([a, b])).collect::<Vec<_>>(),
+    });
+    if let Some(f) = found {
+        pj["found"] = serde_json::Value::Array(f);
+    }
+    d.value("part", pj);
+    let h = std::sync::Arc::new(h);
+    for fps in [60usize, 30] {
+        let f = analysis::project::project(&h, &part, fps);
+        d.value(&format!("f{fps}/n"), f.n.into());
+        for (name, v) in &f.s {
+            d.f32(&format!("f{fps}/s/{name}"), v, &[f.n])?;
+        }
+        d.value(&format!("f{fps}/events"), serde_json::json!(f.events.iter().map(|&(a, b, m)| serde_json::json!([a, b, m])).collect::<Vec<_>>()));
+        d.f32(&format!("f{fps}/hits"), &f.hits.concat(), &[f.hits.len(), 6])?;
+        d.i64(&format!("f{fps}/hit_ticks"), &f.hit_ticks, &[f.hit_ticks.len()])?;
+        let b = &f.beats;
+        d.value(
+            &format!("f{fps}/beats"),
+            serde_json::json!({
+                "grid": b.grid.map(|g| serde_json::json!([g.0, f64::from(g.1), g.2])),
+                "start": b.start,
+                "pieces": b.pieces.as_ref().map(|p| p.iter().map(|x| x.map(|q| serde_json::json!([q.0, q.1, q.2, q.3]))).collect::<Vec<_>>()),
+            }),
+        );
+    }
+    let t_drops = t1.elapsed().as_secs_f64();
+    let n = d.close()?;
+    println!("  drops and both projections: {t_drops:.2} s");
+    println!("{out}: {n} arrays; the analysis took {seconds:.2} s");
     Ok(ExitCode::SUCCESS)
 }
