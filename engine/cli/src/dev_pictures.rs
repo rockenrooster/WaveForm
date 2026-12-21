@@ -82,3 +82,66 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
     std::fs::write(out.join("sizes.json"), Value::Object(sizes).to_string()).map_err(|e| e.to_string())?;
     Ok(ExitCode::SUCCESS)
 }
+
+/// waveform-engine dev cover <song> <badge or ""> <out folder>: everything image::cover, title and lyric make of a song's
+/// cover, for tools\parity\covers.py to compare with Python's.
+pub fn cover(args: &[String]) -> Result<ExitCode, String> {
+    use waveform_core::{colors, scenes};
+    use waveform_image::{cover, file, lyric, text, title};
+    let [song, badge, out] = args else { return Err("dev cover <song> <badge or \"\"> <out folder>".into()) };
+    let (root, out) = (crate::root()?, Path::new(out));
+    let mut index = Map::new();
+    let mut put = |name: String, im: &Img| -> Result<(), String> {
+        std::fs::write(out.join(format!("{name}.raw")), &im.px).map_err(|e| e.to_string())?;
+        index.insert(name, json!([im.w, im.h, im.c]));
+        Ok(())
+    };
+    let frame = waveform_media::first_frame(song).map(|png| file::decode(&png)).transpose()?;
+    let art = cover::crop(&frame.map_or_else(|| cover::emblem(&root, ""), Ok)?);
+    put("cover".into(), &art)?;
+    put("enlarge".into(), &cover::enlarge(&cover::square(&art)))?;
+    for d in [138, 411, 824] {
+        put(format!("sprite_{d}"), &cover::sprite(&art, d, 0.3))?;
+    }
+    put("sprite_flat".into(), &cover::sprite(&art, 411, 0.0))?;
+    let (own, emblem) = (cover::palette(&art), colors::emblem_palette());
+    let ice = scenes::palette_hex(&root)?.into_iter().find(|p| p.0 == "ice").ok_or("no palette ice")?.1;
+    put("backdrop_own".into(), &cover::backdrop(&art, &own, 0.25, 0.0))?;
+    put("backdrop_emblem".into(), &cover::backdrop(&art, &emblem, 0.75, 0.4))?;
+    put("backdrop_ice".into(), &cover::backdrop(&art, &ice, 0.75, 1.0))?;
+    let odd = ["#ff2020", "#101010", "#20ff80", "#777799", "#f0f0ff"].map(String::from);
+    put("tint".into(), &cover::tint(&art, &odd, 0.75))?;
+    let mark = cover::emblem(&root, badge)?;
+    put("emblem".into(), &mark)?;
+    put("recolor_cover".into(), &cover::recolor(&mark, cover::hues(&art)))?;
+    put("recolor_ice".into(), &cover::recolor(&mark, colors::palette_hues(&ice)))?;
+    let name = Path::new(song).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    for (w, h) in [(1920, 1080), (640, 360), (2560, 1440)] {
+        put(format!("title_{h}"), &title::title_card(w, h, &name, "Static Trapeze", "")?)?;
+    }
+    let lines = [
+        name.as_str(),
+        "Every signal calls, and the AV To Ty line runs on until it has to be broken on two rows by the engine",
+        "Caf\u{e9} \u{fc}ber \u{5149}\u{306e}\u{4e2d}\u{3067}",
+    ];
+    let face = text::Face::new("")?;
+    let mut said = Map::new();
+    for (w, h) in [(1920, 1080), (640, 360)] {
+        for (i, line) in lines.iter().enumerate() {
+            for (role, name) in [(lyric::Role::Big, "big"), (lyric::Role::Small, "small"), (lyric::Role::Rise, "rise"), (lyric::Role::Cinema, "cinema")] {
+                let p = lyric::pic(&face, line, role, w, h)?;
+                put(format!("lyric_{h}_{i}_{name}"), &p.img)?;
+                said.insert(format!("lyric_{h}_{i}_{name}_at"), json!([p.ink_w, p.words, p.left, p.base, p.size, p.split, p.n0]));
+            }
+        }
+    }
+    index.extend(said);
+    let (hp, hs, hb, vivid) = cover::hues(&art);
+    index.insert("hues".into(), json!([hp, hs, hb, vivid]));
+    index.insert("palette".into(), json!(own));
+    index.insert("lightness".into(), json!(cover::lightness(&art)));
+    index.insert("equalizer".into(), json!(cover::has_equalizer(&root, badge)));
+    index.insert("meter".into(), json!(cover::meter_colors(&mark)));
+    std::fs::write(out.join("index.json"), Value::Object(index).to_string()).map_err(|e| e.to_string())?;
+    Ok(ExitCode::SUCCESS)
+}

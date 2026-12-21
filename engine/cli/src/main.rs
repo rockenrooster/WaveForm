@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod checks;
 mod dev;
 mod dev_pictures;
 mod drop_score;

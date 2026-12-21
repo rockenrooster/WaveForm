@@ -11,7 +11,12 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "tga", "tiff", "webp"] }
+png = "0.18"
 rayon = "1.12"
 serde_json = { workspace = true }
 skrifa = "0.50"
 waveform-core = { workspace = true }
+
+[dev-dependencies]
+sha1_smol = "1"

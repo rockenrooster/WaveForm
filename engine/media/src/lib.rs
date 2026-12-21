@@ -23,3 +23,13 @@ pub fn decode(path: &str) -> Result<Vec<f32>, String> {
     }
     Ok(raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
 }
+
+/// The song file's first video frame (its cover) as a PNG; None when it has no picture, or none that ffmpeg can read.
+pub fn first_frame(path: &str) -> Option<Vec<u8>> {
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-i", path, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    (!out.stdout.is_empty()).then_some(out.stdout)
+}

@@ -13,6 +13,7 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         Some("drop-score") => crate::drop_score::main(&args[1..]),
         Some("drop-rules") => crate::drop_score::rules_main(&args[1..]),
         Some("pictures") => crate::dev_pictures::main(&args[1..]),
+        Some("cover") => crate::dev_pictures::cover(&args[1..]),
         Some("listen") => {
             // a first analysis, timed: the decode, listen(), the finder's drops
             let song = args.get(1).ok_or("dev listen <song>")?;
@@ -41,6 +42,25 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
             let bytes: Vec<u8> = tl.iter().flat_map(|r| r.iter().flat_map(|c| c.iter().flat_map(|v| v.to_le_bytes()))).collect();
             std::fs::write(out, bytes).map_err(|e| e.to_string())?;
             Ok(ExitCode::SUCCESS)
+        }
+        Some("mood") => {
+            // the song's mood measures and its place on the catalogue's scale (the finder's drops), as JSON
+            let song = args.get(1).ok_or("dev mood <song>")?;
+            let root = crate::root()?;
+            let h = std::sync::Arc::new(waveform_core::analysis::listen::listen(&waveform_media::decode(song)?, true));
+            let part = waveform_core::analysis::drops::drop_part(&h, None, true, None, Default::default());
+            let f = waveform_core::analysis::project::project(&h, &part, 60);
+            let frame = waveform_media::first_frame(song).map(|png| waveform_image::file::decode(&png)).transpose()?;
+            let art = frame.map_or_else(|| waveform_image::cover::emblem(&root, ""), Ok)?;
+            let m = waveform_core::mood::measure(&f, waveform_image::cover::lightness(&waveform_image::cover::crop(&art)));
+            let (energy, brightness) = waveform_core::mood::place(&m);
+            println!("{}", serde_json::json!({"measures": m.json(), "place": [energy, brightness]}));
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("checks") => {
+            let bad = crate::checks::checks(&crate::root()?)?;
+            println!("{}", waveform_core::py::repr(&serde_json::Value::from(bad.clone())));
+            Ok(if bad.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
         }
         Some("selftest") => {
             let line = waveform_core::analysis::selftest::selftest()?;

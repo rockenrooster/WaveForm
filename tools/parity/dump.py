@@ -367,6 +367,158 @@ def fft_fixture(a) -> None:
     print(f"{path}: {len(out)} lengths; many rows = one row")
 
 
+def colors(a) -> None:
+    """core::colors' reference numbers: Oklab both ways, a song's own colours, their messages."""
+    from stviz import cover as C, gl
+    rng = np.random.default_rng(11)
+    names = {"static": gl.palette_hex()["static"], "ember": gl.palette_hex()["ember"]}
+    out: dict = {}
+    rgb = [[float(v) for v in rng.random(3)] for _ in range(60)] + [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [1.0, 0.0, 0.0]]
+    lab = [[float(a), float(b), float(c)] for a, b, c in zip(rng.random(60), rng.uniform(-0.3, 0.3, 60), rng.uniform(-0.3, 0.3, 60))]
+    out["oklab"] = [[v, C.oklab(v).tolist()] for v in rgb]
+    out["oklab_px"] = [[v, r] for v, r in zip(rgb, C.oklab(np.array(rgb)).tolist())]
+    out["linear"] = [[v, C.linear(v).tolist()] for v in lab]
+    out["linear_px"] = [[v, r] for v, r in zip(lab, C.linear(np.array(lab)).tolist())]
+    xs = [float(v) for v in rng.uniform(-10, 10, 40)] + [0.0, float(np.pi), float(-np.pi)]
+    out["turn"] = [[x, float(C._turn(x)), float(np.asarray(x) % (2 * np.pi))] for x in xs]
+    out["emblem"] = C.emblem_palette()
+    real, gl.palette_hex = gl.palette_hex, lambda: names
+    try:
+        given = [None, {}, {"hue": 30}, {"hue": -127.123456, "vivid": 1.7}, {"vivid": 0.0}, {"vivid": 0.35, "hue": 180}, {"hue": 0, "vivid": 1},
+                 {"stops": ["#FF0000", None, None, "#00ff7F", None], "hue": 12}, {"from": "ember", "hue": 5.0005}, {"fit": 0.4, "vignette": 0, "brightness": 1.25},
+                 {"react": {"camera": 1, "flash": 0.335, "kick_light": None}}, {"equalizer": True, "badge": "  waveform "}, {"equalizer": False, "badge": "cover", "from": "cover"},
+                 {"hue": "1"}, {"hue": 181}, {"vivid": True}, {"fit": None}, {"stops": ["#fff"] * 5}, {"stops": [None] * 5}, {"stops": 3}, {"badge": " "}, {"badge": 4}, {"react": []},
+                 {"react": {"zoom": 1}}, {"react": {"flash": 2.5}}, {"react": {}}, {"equalizer": 1}, {"tone": 1, "size": 2}, {"it's": 1}, [], {"from": "gold"}, {"from": 5}]
+        rows = []
+        for g in given:
+            try:
+                rows.append([g, C.tuning(g)])
+            except ValueError as e:
+                rows.append([g, str(e)])
+        out["tuning"] = rows
+        bases = [names["static"], names["ember"], ["#0a0A0a", "#777777", "#ffffff", "#ff00ff", "#00ff00"]]
+        out["tune"] = [[b, g, C.tune(b, C.tuning(g))] for b in bases for g in given[:13]]
+    finally:
+        gl.palette_hex = real
+    hues = [[float(v) for v in (*rng.uniform(-3.1, 3.1, 3), rng.uniform(0.05, 1.0))] for _ in range(30)]
+    out["cover_palette"] = [[h, C._stops((h[2], h[2] + 0.5 * C._turn(h[0] - h[2]), h[0], h[1], h[1]), h[3])] for h in hues]
+    out["palette_hues"] = [[p, list(C.palette_hues(p))] for p in list(real().values()) + [["#101010", "#202020", "#303030", "#404040", "#505050"]]]
+    path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "colors.json"
+    path.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8", newline="\n")
+    print(f"{path}: {path.stat().st_size} bytes")
+
+
+def lyrics(a) -> None:
+    """core::lyrics' reference answers: made-up LRC texts, as the video's lines and as the timing editor's."""
+    from stviz import lyrics as L
+    srcs = [
+        ("[00:10.00]First line here\n[00:14.00][00:40.00]Said twice\n[00:18.00]<00:18.00>Timed <00:18.50>words <00:19.25>here\n[00:21.00]\n[00:30.00]After a pause\n", 60.0),
+        ("\ufeff[ar:Someone]\r\n[offset: -250 ]\r\n[00:01.5]One\r\n[0:03.25]\ttwo  three\u00a0four \r\n\r\nno time here\r\n[00:05:75]colon form\r\n", 12.5),
+        ("[offset:+1_000]\n[offset:abc]\n[00:20.00]late\n[00:10.00]early\n[00:10.00]same time\n", None),
+        ("[00:05.00]a-b, c's (d) e_f 123\n[00:30.00]\u3042\u308a\u304c\u3068\u3046 \u5149\n[01:00.000]\u00dcber \u00e9t\u00e9!\n", 90.0),
+        ("[00:12.00]<00:12.00>Ev<00:12.25>ery <00:12.50>sig<00:12.80>nal <00:13.20>calls <00:14.00>\n[00:20.00]Next", 30.0),
+        ("[00:12.00]Every<00:12.50> signal<00:13.20> calls<00:14.00>\n[00:12.50]<00:13.00>back <00:12.00>wards\n", None),
+        ("[00:12.00]Every [00:12.50]signal [00:13.20]calls [00:14.00]\n[00:16.00]<00:15.00>before <00:15.50>its line <00:15.75>\n", None),
+        ("[check:2 moved,3 unheard, 9 odd,x moved,+1 odd]\n[OUT:1, 4,+2]\n[00:05.00]One two\n[00:08.00]Three four\n[--:--.--]Not yet timed\n[--:--]Nor this\n[00:12.00]Five\n", None),
+        ("[out:2]\n[00:05.00]<00:05.00>One <00:05.50>two <00:06.20>\n[00:08.00]Three  four\n[00:12.00]Five\n", 14.0),
+        ("[00:05.00]<00:05.00>x<00:05.50><00:05.75>\n[00:07.00]<00:07.10>\n[00:08.00]<00:08.00> <00:08.20>y z\n[00:09.123]w<bad>q [00:9]r\n", 11.0),
+        ("[99:59.99]far\n[00:00.00]start\n[00:00.00]\n[0:0]zero\n[00:123]no\n[00:12.1234]no\n[00:12.]no\n[:12.0]no\n[00:12.5>no\n", None),
+        ("", 5.0),
+    ]
+    out = [{"src": s, "duration": d, "lines": [vars(l) for l in L.parse_lrc(s, d)], "editor": L.editor_lines(s)} for s, d in srcs]
+    for case in out:
+        for l in case["lines"]:                                     # vars() in the order the Rust test writes them
+            l.update({k: l.pop(k) for k in ("t0", "t1", "text", "words", "timed_words", "end")})
+    path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "lyrics.json"
+    path.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8", newline="\n")
+    print(f"{path}: {path.stat().st_size} bytes, {sum(len(c['lines']) for c in out)} lines")
+
+
+def looks(a) -> None:
+    """core::looks' reference picks: Python's picker on made-up scenes (engine/fixtures/looks), one seed and one state a run."""
+    import random
+    from dataclasses import asdict
+    from stviz import gl, looks as L
+    root = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "looks"
+    (root / "shaders" / "scenes").mkdir(parents=True, exist_ok=True)
+    rings = ["bars", "wave", "dots", "none"]
+    scenes = {
+        "alpha": dict(title="Alpha", family="space", roles=["main"], energy=1, mood=[0.2, 0.3], affinity=["star", "low"]),
+        "beta": dict(title="Beta", family="water", roles=["main"], energy=2, mood=[0.5, 0.6], affinity=["sea"], rings=rings[:3]),
+        "gamma": dict(title="Gamma", family="space", roles=["main", "drop"], energy=3, mood=[0.8, 0.4], affinity=["fire"], rings=["wave", "none"]),
+        "delta": dict(title="Delta", family="new", roles=["pick"], energy=2, rings=["none"]),
+        "epsilon": dict(title="Epsilon", family="city", roles=["main"], energy=2, mood=[0.6, 0.9], rings=rings),
+        "storm": dict(title="Storm", family="sky", roles=["drop"], energy=3, rings=["none"]),
+        "badge": dict(title="Badge", family="channel", roles=["optin"], energy=2, disc_art="emblem", rings=["none"]),
+        "old": dict(title="Old", family="line", roles=["legacy"], energy=1, rings=["dots"]),
+        **{f"circle_{k}": dict(title=k.title(), family="circle", roles=["circle"], energy=e) for k, e in
+           (("none", 1), ("bars", 2), ("wave", 1), ("dots", 1), ("scope", 3), ("spikes", 3))},
+    }
+    for k, m in scenes.items():
+        (root / "shaders" / "scenes" / f"{k}.glsl").write_text(f"/* meta\n{json.dumps({**m, 'demo_palette': 'ember'})}\n*/\n", encoding="utf-8", newline="\n")
+    pal = {k: v for k, v in gl.palette_hex().items() if k in ("static", "ember", "ice", "gold", "mono")}
+    (root / "palettes.json").write_text(json.dumps(pal, indent=1), encoding="utf-8", newline="\n")
+    gl.ROOT, gl.SH = root, root / "shaders"
+    man, pals, spec = gl.manifest(), gl.palettes(), {}              # read once: each pick asks for them several times over
+    gl.manifest, gl.palettes, once = (lambda: man), (lambda: pals), gl.disc_spec
+    gl.disc_spec = lambda meta: spec.get(meta["id"]) or spec.setdefault(meta["id"], once(meta))
+    base = dict(scenes=[], palettes=[], palette_source="cover", circle=True, drop_scene_chance=0.0, title_pairing=False, pin={}, rings={},
+                default="badge", emblem_colors="cover")
+    kinds = [{}, dict(palette_source="palettes"), dict(palette_source="palettes", palettes=["ice", "gold"], emblem_colors="emblem"), dict(drop_scene_chance=0.7),
+             dict(title_pairing=True), dict(pin={"Pinned": "beta", "Bad": "nowhere"}), dict(circle=False), dict(rings={"alpha": "spikes", "beta": "none", "epsilon": "dots"}),
+             dict(scenes=["alpha", "gamma"], drop_scene_chance=1.0), dict(scenes=["badge"])]
+    titles = ["Sea of Glass", "Halloween", "Starlight", "Low Tide", "Firefly", "Pinned", "Unseen", "Bad", "Overseas", "Mid-Low"]
+    runs, rnd = [], random.Random(99)
+    for n in range(40):
+        cfg = {"look": {**base, **kinds[n % len(kinds)]}}
+        state, rng, songs = {}, random.Random(n), []
+        for _ in range(16):
+            title, drops = rnd.choice(titles), rnd.random() < 0.6
+            mood = None if n % 4 == 3 else (round(rnd.random(), 3), round(rnd.random(), 3))
+            want = rnd.choice(["badge", "delta", "epsilon"]) if rnd.random() < 0.15 else None
+            saved = L.Look(rnd.choice(["alpha", "beta", "gone", "badge", "old"]), rnd.choice([None, "storm", "gone"]), rnd.choice(["cover", "emblem", "gold", "gone"]),
+                           round(rnd.random(), 4), rnd.choice([None, "circle_none", "circle_bars", "circle_spikes"]), None) if rnd.random() < 0.3 else None
+            song = dict(title=title, drops=drops, mood=mood, want=None if saved else want, saved=asdict(saved) if saved else None)
+            try:
+                look = L.keep(saved, title, drops, cfg, state, rng, mood) if saved else L.choose(title, drops, cfg, state, rng, mood, want)
+                song["look"] = {k: getattr(look, k) for k in ("main", "drop", "circle", "palette", "seed", "mood")}
+            except ValueError as e:
+                song["look"] = str(e)
+            song["state"] = json.loads(json.dumps(state))
+            songs.append(song)
+        runs.append(dict(cfg=cfg, seed=n, songs=songs))
+    (root / "picks.json").write_text(json.dumps(runs, separators=(",", ":")), encoding="utf-8", newline="\n")
+    print(f"{root}: {sum(len(r['songs']) for r in runs)} picks, {(root / 'picks.json').stat().st_size} bytes")
+
+
+def pictures(a) -> None:
+    """waveform-image's reference pictures: what Pillow and stviz/cover.py make of a made-up cover (fixtures/cover.png), hashed,
+    and lines of text in Bahnschrift, checked where the font file is the very one."""
+    import hashlib
+    from PIL import Image, ImageFilter
+    from stviz import cover as C, gl, overlay
+    folder = Path(a.out) if a.out else ROOT / "engine" / "fixtures"
+    art = synth_cover().convert("RGB").resize((300, 300), Image.Resampling.LANCZOS)
+    art.save(folder / "cover.png", optimize=True)
+    h = lambda im: [im.width, im.height, len(im.getbands()), str(fnv1a(im.tobytes()))]
+    R = Image.Resampling
+    mark, ice = C.emblem(""), gl.palette_hex()["ice"]
+    boxed = Image.new("RGB", (420, 340), (0, 0, 0))
+    boxed.paste(art, (60, 20))
+    out = {
+        "resize": [[f, w, k, h(art.resize((w, k), r))] for f, r in (("lanczos", R.LANCZOS), ("bicubic", R.BICUBIC), ("box", R.BOX)) for w, k in ((512, 512), (128, 128), (97, 611), (300, 33))],
+        "blur": [[r, h(art.filter(ImageFilter.GaussianBlur(r)))] for r in (0.62, 1.24, 6.48, 37.44, 400.0)],
+        "to_l": h(art.convert("L")), "crop": h(C.crop(boxed)), "hues": list(C.hues(art)), "palette": C.palette(art),
+        "enlarge": h(C.enlarge(C.square(art))), "sprite": h(C.sprite(art, 411)), "backdrop": [[f, h(C.backdrop(art, ice, 0.75, fit=f))] for f in (0.0, 0.4, 1.0)],
+        "tint": h(C.tint(art, ["#ff2020", "#101010", "#20ff80", "#777799", "#f0f0ff"], 0.75)), "recolor": h(C.recolor(mark, art)), "emblem": h(mark),
+        "equalizer": C._stacked_bars(mark), "meter": [[float(v) for v in side] for side in C._meter_colors(mark)],
+        "font": hashlib.sha1(Path(r"C:\Windows\Fonts\bahnschrift.ttf").read_bytes()).hexdigest(),
+        "title": [[w, k, h(overlay.title_card(w, k, "Velvet AV To Ty\u00f6", "Some One"))] for w, k in ((1920, 1080), (640, 360))],
+    }
+    (folder / "pictures.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8", newline="\n")
+    print(f"{folder}: cover.png {(folder / 'cover.png').stat().st_size} bytes, pictures.json {(folder / 'pictures.json').stat().st_size}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -381,10 +533,18 @@ def main() -> None:
     p.add_argument("--out")
     p = sub.add_parser("np")
     p.add_argument("--out")
+    p = sub.add_parser("colors")
+    p.add_argument("--out")
+    p = sub.add_parser("lyrics")
+    p.add_argument("--out")
+    p = sub.add_parser("looks")
+    p.add_argument("--out")
+    p = sub.add_parser("pictures")
+    p.add_argument("--out")
     p = sub.add_parser("fft")
     p.add_argument("--out")
     a = ap.parse_args()
-    {"gpu": gpu, "rng": rng, "np": np_fixture, "fft": fft_fixture}[a.cmd](a)
+    {"gpu": gpu, "rng": rng, "np": np_fixture, "fft": fft_fixture, "colors": colors, "lyrics": lyrics, "looks": looks, "pictures": pictures}[a.cmd](a)
 
 
 if __name__ == "__main__":

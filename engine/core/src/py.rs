@@ -140,6 +140,93 @@ pub fn to_float(s: &str) -> Option<f64> {
     s.replace('_', "").parse().ok()
 }
 
+/// Python's regular expressions' \w of one character, but for the vowel signs of Indic and Thai scripts, which it leaves out.
+pub fn is_word(c: char) -> bool {
+    c == '_' || c.is_alphanumeric()
+}
+
+/// sum() of floats: compensated since Python 3.12 (Neumaier).
+pub fn sum(values: impl IntoIterator<Item = f64>) -> f64 {
+    let (mut hi, mut lo) = (0.0f64, 0.0f64);
+    for x in values {
+        let t = hi + x;
+        lo += if hi.abs() >= x.abs() { (hi - t) + x } else { (x - t) + hi };
+        hi = t;
+    }
+    if lo != 0.0 && lo.is_finite() { hi + lo } else { hi }
+}
+
+/// json.dumps(value, indent, ensure_ascii): Python's own layout, digits and escapes, so that a file it and this engine write
+/// is the same file.
+pub fn dumps(v: &Value, indent: Option<usize>, ascii: bool) -> String {
+    let mut out = String::new();
+    write_json(v, indent, ascii, 0, &mut out);
+    out
+}
+
+fn write_json(v: &Value, indent: Option<usize>, ascii: bool, depth: usize, out: &mut String) {
+    let line = |out: &mut String, depth: usize| {
+        if let Some(n) = indent {
+            out.push('\n');
+            out.extend(std::iter::repeat_n(' ', n * depth));
+        }
+    };
+    let between = if indent.is_some() { "," } else { ", " };
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) if n.is_f64() => out.push_str(&float(n.as_f64().unwrap())),
+        Value::Number(n) => out.push_str(&n.to_string()),
+        Value::String(s) => write_text(s, ascii, out),
+        Value::Array(a) if a.is_empty() => out.push_str("[]"),
+        Value::Object(o) if o.is_empty() => out.push_str("{}"),
+        Value::Array(a) => {
+            out.push('[');
+            for (i, v) in a.iter().enumerate() {
+                out.push_str(if i > 0 { between } else { "" });
+                line(out, depth + 1);
+                write_json(v, indent, ascii, depth + 1, out);
+            }
+            line(out, depth);
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, v)) in o.iter().enumerate() {
+                out.push_str(if i > 0 { between } else { "" });
+                line(out, depth + 1);
+                write_text(k, ascii, out);
+                out.push_str(": ");
+                write_json(v, indent, ascii, depth + 1, out);
+            }
+            line(out, depth);
+            out.push('}');
+        }
+    }
+}
+
+fn write_text(s: &str, ascii: bool, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 || (ascii && (c as u32) > 0x7e) => {
+                for u in c.encode_utf16(&mut [0; 2]) {
+                    out.push_str(&format!("\\u{u:04x}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,5 +270,9 @@ mod tests {
         assert_eq!(lines("a\n"), ["a"]);
         assert_eq!((to_float(" +250 "), to_float("1_000"), to_float("_1"), to_float("x")), (Some(250.0), Some(1000.0), None, None));
         assert_eq!(repr(&serde_json::json!({"a": [1, 2.0, null, true]})), "{'a': [1, 2.0, None, True]}");
+        let v = serde_json::json!({"a": [1, 2.5, 1e-7], "b": {}, "c\u{e9}\u{1f600}": "x\"\n\u{1}", "d": [], "e": null});
+        assert_eq!(dumps(&v, None, true), r#"{"a": [1, 2.5, 1e-07], "b": {}, "c\u00e9\ud83d\ude00": "x\"\n\u0001", "d": [], "e": null}"#);
+        assert_eq!(dumps(&serde_json::json!({"a": [1, true], "b": 1.0}), Some(1), false), "{\n \"a\": [\n  1,\n  true\n ],\n \"b\": 1.0\n}");
+        assert_eq!(sum([0.1; 10]), 1.0);
     }
 }
