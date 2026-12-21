@@ -206,6 +206,18 @@ numpy:
   (seeds from 734).
 - The analysis cache keeps the PCM and its low-passed copy as float16, and the waveform is drawn from that copy, also
   on the first run (`preview.heard`). Rust rounds to float16 the same way (to nearest, ties to even: the `half` crate).
+- The FFT (measured in phase 1). `np.fft.rfft` of float32 runs numpy's **float64** loop and rounds to complex64 (its
+  loops are listed double first, and the factor 1 is a Python int, so no float32 loop matches exactly); `irfft` of
+  complex64 runs the float32 loop, but the engine only inverts complex128 (a spectrum times a float64 filter).
+  pocketfft's `rfftp` (numpy 2.5.5 vendors it at 33ae5dc) is ported pass for pass (`core::fft`): numpy's to the bit.
+  `|z|` is numpy's AVX2 loop for every value: the larger part times `sqrt(fma(ratio, ratio, 1))`.
+- Memory order. A boolean mask on the columns (`x[:, mask]`) gives numpy a Fortran-ordered copy: its row sums and
+  means run left to right over the columns, not pairwise. So do the ufuncs taken of such a copy (`_onsets`, `_drums`,
+  `_perc_curve`, `_drop_curves`' bands).
+- Maths functions. float64 `log10`, `log`, `exp`, `log1p`, `sin`, `cos` and float32 `log10`, `log1p` are the C
+  runtime's, which Rust's own calls: identical. float32 `exp`, `log`, `sin` and `cos` are numpy's own SIMD code
+  (AVX2 here): ported where a decision rests on one, else within tolerance. A matrix product (`@`) is OpenBLAS's
+  (blocked, FMA): not reproduced, worked in double and rounded once, within tolerance.
 
 Pillow:
 
@@ -420,8 +432,8 @@ The defaults hold until the owner says otherwise.
 
 | Phase | Sessions (estimate) | Status |
 |---|---|---|
-| 0 Set-up | half | The branch and the worktree made, 2026-12-19 |
-| 1 Spike | 1 to 2 | |
+| 0 Set-up | half | Done 2026-12-21: `engine\` with its six crates, CI (`.github\workflows\engine.yml`), the worktree's `.venv` with the versions `build.ps1` and `timing.py` pin (numpy 2.5.5, Pillow 13.0.0, moderngl 5.13.0, glcontext 3.2.0, faster-whisper 1.2.1). The line in main's `CLAUDE.md` waits for the owner's yes. |
+| 1 Spike | 1 to 2 | Done 2026-12-21: go on (below). |
 | 2 Analysis | 4 to 7 | |
 | 3 Pictures | 3 to 4 | |
 | 4 GPU and preview | 2 to 4 | |
@@ -432,3 +444,26 @@ The defaults hold until the owner says otherwise.
 
 The analysis is the long pole: the drop finder's numbers must hold to the last drop. Tolerances changed, differences
 explained, and each gate's measurements go here as the phases are done.
+
+### Phase 1 (2026-12-21, the AMD Radeon RX 9070 XT, driver 26.12.1)
+
+- GPU. The frame of Glasswing (`default_v4`), Nebula, Magnetar and `_smoke` at 1280x720 with 4 samples, through
+  bloom and the composite, made by `waveform-gpu` from the GL calls Python made for it (`tools\parity\dump.py gpu`:
+  every texture write, uniform's bytes, binding, blend switch and draw; `waveform-engine dev gpu-replay`): identical to
+  the bit, all four. The context is moderngl's (a core 3.3 context, its defaults set as moderngl sets them), and the
+  programs' text as `waveform-gpu::shaders` puts it together is the very text Python compiled.
+- Random numbers. SeedSequence, PCG64, `integers` (bytes from buffered 32-bit draws; Lemire for int64) and `uniform`:
+  the noise texture's 1 MiB, mood's and Voltage's draws identical (`engine\fixtures\rng.json`).
+- numpy's sums, means and percentiles (float32 and float64, 19 lengths up to 1.8 million): identical
+  (`fixtures\np.json`). Its FFT (`core::fft`): rfft, irfft and `|z|` in float32 and float64 on 14 lengths up to 2^20:
+  identical (`fixtures\fft.json`).
+- The first stage on all 49 songs (`D:\Music\Music`: Static Trapeze 40, Sky Unfurled 9; `tools\parity\stage1.py`):
+  the decode identical (ffmpeg's bytes); both STFTs identical; the band matrix identical; the four band levels identical
+  (after the Fortran order above); the band-level matrix (`pw @ W.T`, OpenBLAS) within 1.5e-5 dB. Before the FFT was
+  exact (realfft's, 2.8e-7 of each song's peak at worst), Python's analysis handed the Rust STFTs took the same
+  decisions as with its own on all 49: drum hits, onsets, loud sections, the finder's drum hits, the trim, the drops.
+- Start-up: `waveform-engine` starts and exits in 79 ms (PowerShell's own launch included), Python with the engine's
+  imports in 667 ms (bare, 60 ms): 0.6 s saved in each engine process.
+- CPU a frame at 64x36 (the median of 60, the card otherwise idle): the GL calls alone 1.1 to 2.0 ms (12.0 for
+  Magnetar, whose 880k particles keep the card busy even there; the strips' flushes cost most of it); Python's
+  `Engine.frame` 1.5 to 2.5 (12.9): its own work 0.4 to 0.9 ms a frame. Renders keep the card's pace, as section 1 says.

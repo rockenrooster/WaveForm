@@ -1,0 +1,366 @@
+"""The parity harness' Python half (docs/RUST_PORT_PLAN.md 4.3): what the Python engine works out, written where the
+Rust engine's `dev compare` reads it. On the rust-engine branch only; it goes at the switch. It hooks into stviz from
+outside and changes nothing in it.
+
+  gpu   One frame of each look, as the graphics card was handed it: every texture write, uniform (its bytes), texture
+        and framebuffer binding, blend switch and draw, in order (the GL trace), the textures as they stood before the
+        frame, the programs' sources, and the frame read back. The Rust GPU stage replays the trace
+        (waveform-engine dev gpu-replay) and must give the same frame.
+
+  python tools\\parity\\dump.py gpu [--looks default_v4,nebula,magnetar,_smoke] [--res 1280x720] [--samples 4]
+                                  [--at drop] [--out .cache\\parity\\synthetic\\python\\gpu]
+
+  rng   numpy's random numbers as the engine draws them (SeedSequence, PCG64, integers, uniform, the noise
+        texture's bytes) -> engine\fixtures\rng.json, a fixture the Rust tests read.
+
+  np    numpy's sums, means and percentiles of reproducible arrays (default_rng(n).random(n), as float64 and float32)
+        -> engine\fixtures\np.json.
+
+  fft   numpy's rfft, irfft and |z| (float32 and float64) of reproducible arrays, as hashes -> engine\fixtures\fft.json.
+
+The song is the synthetic one (analyze.synth_song) with a synthetic cover, so what this writes may be committed as a
+test fixture. Never the owner's songs into git.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import _moderngl  # noqa: E402
+import moderngl  # noqa: E402
+
+from stviz import analyze as A  # noqa: E402
+from stviz import gl, preview  # noqa: E402
+
+FLAGS = {moderngl.BLEND: "BLEND", moderngl.DEPTH_TEST: "DEPTH_TEST", moderngl.CULL_FACE: "CULL_FACE",
+         moderngl.RASTERIZER_DISCARD: "RASTERIZER_DISCARD", moderngl.PROGRAM_POINT_SIZE: "PROGRAM_POINT_SIZE"}
+MODES = {moderngl.TRIANGLES: "TRIANGLES", moderngl.POINTS: "POINTS"}
+
+
+def synth_cover(n: int = 512) -> Image.Image:
+    """The synthetic song's cover: colour and structure everywhere, the same on every machine (8-bit from float64)."""
+    y, x = np.mgrid[0:n, 0:n] / (n - 1)
+    r = 0.5 + 0.5 * np.sin(6.0 * x + 1.0)
+    g = 0.5 + 0.5 * np.sin(5.0 * y + 2.0 * x)
+    b = 0.5 + 0.5 * np.cos(9.0 * np.hypot(x - 0.5, y - 0.5))
+    return Image.fromarray((np.stack([r, g, b], -1) * 255 + 0.5).astype(np.uint8), "RGB")
+
+
+def synth_song(fps: int):
+    f = A.analyze_pcm(A.synth_song(), fps)
+    return preview.Song("synthetic.wav", f, synth_cover())
+
+
+class Trace:
+    """The GL calls moderngl makes for the engine while `on`, by object name. Installed once, before any context."""
+
+    def __init__(self):
+        self.on, self.events, self.names, self.programs, self.blobs, self.out = False, [], {}, {}, {}, None
+        self.state = {}                                   # {program glo: {uniform: its bytes, hex}}: the last value set, on or not
+
+    def name(self, obj) -> str:
+        return self.names.get(id(obj), f"?{type(obj).__name__}@{id(obj):x}")
+
+    def blob(self, tag: str, data) -> str:
+        fn = f"{len(self.blobs):04d}_{tag}.bin"
+        self.blobs[fn] = bytes(data)
+        return fn
+
+    def install(self) -> None:
+        t = self
+        program, uwrite = moderngl.Context.program, _moderngl.Uniform.write
+
+        def ctx_program(ctx, *args, **kw):
+            p = program(ctx, *args, **kw)
+            t.programs[p.glo] = {"vertex": kw.get("vertex_shader", args[0] if args else None),
+                                 "fragment": kw.get("fragment_shader", args[1] if len(args) > 1 else None), "name": None}
+            return p
+        moderngl.Context.program = ctx_program
+
+        def uniform_write(u, data):
+            t.state.setdefault(u.program_obj, {})[u.name] = bytes(data).hex()
+            if t.on:
+                t.events.append(["uniform", t.programs.get(u.program_obj, {}).get("name") or f"?{u.program_obj}", u.name,
+                                 bytes(data).hex()])
+            return uwrite(u, data)
+        _moderngl.Uniform.write = uniform_write
+
+        for cls in (moderngl.Texture, moderngl.Texture3D):
+            use, write, mips = cls.use, cls.write, cls.build_mipmaps
+
+            def tex_use(tex, location=0, _use=use):
+                if t.on:
+                    t.events.append(["tex", t.name(tex), location])
+                return _use(tex, location)
+
+            def tex_write(tex, data, *a, _write=write, **kw):
+                if t.on:
+                    t.events.append(["write", t.name(tex), t.blob("write_" + t.name(tex).replace("/", "_"), data)])
+                return _write(tex, data, *a, **kw)
+
+            def tex_mips(tex, *a, _mips=mips, **kw):
+                if t.on:
+                    t.events.append(["mipmaps", t.name(tex)])
+                return _mips(tex, *a, **kw)
+            cls.use, cls.write, cls.build_mipmaps = tex_use, tex_write, tex_mips
+
+        fuse, fclear, fread = moderngl.Framebuffer.use, moderngl.Framebuffer.clear, moderngl.Framebuffer.read
+
+        def fbo_use(fbo):
+            if t.on:
+                t.events.append(["fbo", t.name(fbo)])
+            return fuse(fbo)
+
+        def fbo_clear(fbo, red=0.0, green=0.0, blue=0.0, alpha=0.0, *a, **kw):
+            if t.on:
+                t.events.append(["clear", t.name(fbo), [red, green, blue, alpha]])
+            return fclear(fbo, red, green, blue, alpha, *a, **kw)
+
+        def fbo_read(fbo, *a, **kw):
+            data = fread(fbo, *a, **kw)
+            if t.on:
+                comps = kw.get("components", a[1] if len(a) > 1 else 3)
+                t.events.append(["read", t.name(fbo), comps, t.blob("read_" + t.name(fbo), data)])
+            return data
+        moderngl.Framebuffer.use, moderngl.Framebuffer.clear, moderngl.Framebuffer.read = fbo_use, fbo_clear, fbo_read
+
+        render = moderngl.VertexArray.render
+
+        def vao_render(vao, mode=None, vertices=-1, first=0, instances=-1):
+            if t.on:
+                t.events.append(["draw", t.name(vao), MODES.get(mode, str(mode)), first, vertices])
+            return render(vao, mode, vertices, first, instances)
+        moderngl.VertexArray.render = vao_render
+
+        enable, disable, bf = moderngl.Context.enable, moderngl.Context.disable, moderngl.Context.blend_func
+
+        def flags(v):
+            return [n for k, n in FLAGS.items() if v & k]
+
+        def ctx_enable(ctx, f):
+            if t.on:
+                t.events.append(["enable", *flags(f)])
+            return enable(ctx, f)
+
+        def ctx_disable(ctx, f):
+            if t.on:
+                t.events.append(["disable", *flags(f)])
+            return disable(ctx, f)
+
+        def blend_set(ctx, value):
+            if t.on:
+                t.events.append(["blend", *[int(v) for v in value]])
+            bf.fset(ctx, value)
+        moderngl.Context.enable, moderngl.Context.disable = ctx_enable, ctx_disable
+        moderngl.Context.blend_func = property(bf.fget, blend_set)
+
+        flush = gl._flush
+
+        def traced_flush():
+            if t.on:
+                t.events.append(["flush"])
+            flush()
+        gl._flush = traced_flush
+
+
+def _texinfo(tex) -> dict:
+    d = {"size": list(tex.size), "components": tex.components, "dtype": tex.dtype,
+         "filter": [int(v) for v in tex.filter], "repeat": [bool(tex.repeat_x), bool(tex.repeat_y)]}
+    if isinstance(tex, moderngl.Texture3D):
+        d["repeat"].append(bool(tex.repeat_z))
+    return d
+
+
+def gpu(a) -> None:
+    trace = Trace()
+    trace.install()
+    w, h = map(int, a.res.split("x"))
+    song = synth_song(a.fps)
+    out_root = Path(a.out)
+    for look in a.looks.split(","):
+        opts = SimpleNamespace(palette="cover", tuning=None, no_disc=False, ring="auto", seed=0.37, samples=a.samples)
+        trace.programs.clear()                         # GL names start again in each context: nothing of the last look's
+        trace.state.clear()
+        eng = gl.Engine(w, h, a.samples)
+        world = preview._load(eng, look)
+        ring = preview._ring(eng, world, opts)
+        preview.dress(eng, song, opts, world)
+        i = preview._frame_index(song.f, a.at)
+        pal = preview._pal(song, world, opts)
+        if world.feedback:
+            world.reset()
+            for j in range(max(0, i - preview.PREROLL), i):
+                eng.frame(song.f, j, world, pal=pal, seed=opts.seed, circle=ring)
+
+        # Names, as the Rust replay knows them
+        N = trace.names
+        N.clear()
+        for k, v in {"spec": eng.spec, "wave": eng.wave, "noise": eng.noise, "art": eng.art, "cover": eng.cover,
+                     "overlay": eng.overlay, "out": eng.out, "out_tex": eng.out.color_attachments[0]}.items():
+            N.setdefault(id(v), k)
+        N[id(eng.black)] = "black"                     # art, cover or overlay may be this very texture
+        for k, (t, fbo) in enumerate(eng.mips):
+            N[id(t)], N[id(fbo)] = f"mip{k}", f"mip{k}"
+        scenes = [s for s in (world, ring) if s is not None]
+        for s in scenes:
+            for j, (t, fbo) in enumerate(zip(s.tex, s.fbo)):
+                N[id(t)], N[id(fbo)] = f"{s.id}/{j}", f"{s.id}/{j}"
+            N[id(s.vao)] = s.id
+            trace.programs[s.prog.glo]["name"] = s.id
+        for k in ("down", "up", "comp"):
+            N[id(getattr(eng, "v_" + k))] = k
+            trace.programs[getattr(eng, "p_" + k).glo]["name"] = k
+
+        d = out_root / look
+        d.mkdir(parents=True, exist_ok=True)
+        for old in d.glob("*.bin"):
+            old.unlink()
+        trace.events, trace.blobs = [], {}
+        textures = {}
+        seen = set()
+        for tex_name, tex in [("spec", eng.spec), ("wave", eng.wave), ("noise", eng.noise), ("black", eng.black),
+                              ("art", eng.art), ("cover", eng.cover), ("overlay", eng.overlay), ("out_tex", eng.out.color_attachments[0])] + \
+                             [(f"mip{k}", t) for k, (t, _) in enumerate(eng.mips)] + \
+                             [(f"{s.id}/{j}", t) for s in scenes for j, t in enumerate(s.tex)]:
+            name = N.get(id(tex), tex_name)
+            if name in seen:
+                continue
+            seen.add(name)
+            info = _texinfo(tex)
+            info["mipmapped"] = tex.filter[0] in (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.NEAREST_MIPMAP_NEAREST,
+                                                  moderngl.LINEAR_MIPMAP_NEAREST, moderngl.NEAREST_MIPMAP_LINEAR)
+            # The contents before the frame: what was uploaded (cover, art, noise) or simulated (feedback state)
+            if name in ("noise", "black", "art", "cover", "overlay") or (world.feedback and name.startswith(world.id + "/")):
+                info["file"] = trace.blob("tex_" + name.replace("/", "_"), tex.read())
+            textures[name] = info
+
+        # Every uniform as it stands when the frame starts (the samplers' units, set when a program is made; the meter
+        # colours set_cover gave), so the replay starts where Python's frame started.
+        state = {p["name"]: dict(trace.state.get(glo, {})) for glo, p in trace.programs.items() if p["name"]}
+        trace.on = True
+        frame = eng.frame(song.f, i, world, pal=pal, seed=opts.seed, circle=ring)
+        trace.on = False
+
+        for fn, data in trace.blobs.items():
+            (d / fn).write_bytes(data)
+        progs = {p["name"]: {"vertex": p["vertex"], "fragment": p["fragment"]} for p in trace.programs.values() if p["name"]}
+        index = {"look": look, "ring": ring.id if ring is not None else None, "res": [w, h], "samples": a.samples,
+                 "fps": a.fps, "frame": i, "feedback": world.feedback, "particles": world.particles,
+                 "textures": textures, "programs": progs, "uniforms": state, "events": trace.events,
+                 "frame_rgb": next(e[3] for e in trace.events if e[0] == "read")}
+        (d / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
+        Image.frombytes("RGB", (w, h), frame).save(d / "python.png")        # top row first, as preview saves it
+        n_uniforms = sum(e[0] == "uniform" for e in trace.events)
+        print(f"{look}: frame {i}, {len(trace.events)} calls ({n_uniforms} uniforms), {len(trace.blobs)} blobs -> {d}")
+        for s in scenes:
+            s.prog.release()
+        eng.close()
+
+
+def fnv1a(data: bytes) -> int:
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def rng(a) -> None:
+    """numpy's draws for the seeds and calls the engine makes (gl.py's noise, mood's windows, voltage's arcs), and a few
+    more to cover every path of integers (a 64-bit range, several 32-bit word seeds)."""
+    from stviz import voltage
+    out = {"raw": [], "integers": [], "uniform": []}
+    for seed in (0, 7, 734, 735, 2 ** 40 + 5, 2 ** 64 + 3):
+        state = np.random.SeedSequence(seed).generate_state(4, np.uint64)
+        raw = np.random.PCG64(seed).random_raw(8)
+        out["raw"].append({"seed": str(seed), "state": [str(int(v)) for v in state], "next64": [str(int(v)) for v in raw]})
+    noise = np.random.default_rng(7).integers(0, 256, 64 ** 3 * 4, dtype=np.uint8).tobytes()
+    out["noise"] = {"head": list(noise[:256]), "fnv1a": str(fnv1a(noise))}
+    for seed, lo, hi in ((0, A.SR * 5, 2_639_808), (0, A.SR * 5, A.SR * 5 + 1), (0, 0, 2 ** 40), (7, 5, 17), (3, -9, 10 ** 12)):
+        out["integers"].append({"seed": seed, "low": lo, "high": hi,
+                                "values": [int(v) for v in np.random.default_rng(seed).integers(lo, hi, 300)]})
+    pattern = ((0.32, 0.83), (0.10, 0.24), (0.50, 1.30), (0.07, 0.15), (0.20, 0.55), (-0.035, 0.035), (0.36, 0.56), (0, 1),
+               (0.34, 0.62), (0.24, 0.46)) * 3
+    for k in range(voltage.ARCS):
+        r = np.random.default_rng(734 + k)
+        out["uniform"].append({"seed": 734 + k, "draws": [[lo, hi, float(r.uniform(lo, hi))] for lo, hi in pattern]})
+    path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "rng.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    print(f"{path}: {len(out['raw'])} seeds, noise fnv1a {out['noise']['fnv1a']}")
+
+
+def np_fixture(a) -> None:
+    """numpy's reductions, the way the engine calls them, on arrays the Rust tests make again from the same seeds."""
+    qs = (98, 99.9, 95, 90, 50, 10, 0, 100, 2.5)
+    out = []
+    for n in (1, 2, 5, 7, 8, 9, 15, 16, 17, 100, 127, 128, 129, 255, 256, 1000, 4097, 100003, 1843201):
+        x = np.random.default_rng(n).random(n)
+        x32 = x.astype(np.float32)
+        out.append({"n": n,
+                    "sum32": float(x32.sum()), "sum64": float(x.sum()), "mean32": float(x32.mean()), "mean64": float(x.mean()),
+                    "pct32": [float(np.percentile(x32, q)) for q in qs], "pct64": [float(np.percentile(x, q)) for q in qs]})
+    path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "np.json"
+    path.write_text(json.dumps({"q": list(qs), "cases": out}, indent=1), encoding="utf-8")
+    print(f"{path}: {len(out)} arrays")
+
+
+def fft_fixture(a) -> None:
+    """numpy's spectra, hashed (FNV-1a of the bytes), of default_rng(n).random(n) as float32 and float64, with their
+    magnitudes and the inverse of each. Also checks here that numpy's many-rows path (an STFT's) is its one-row path."""
+    out = []
+    for n in (2, 4, 8, 16, 32, 64, 128, 512, 1024, 2048, 4096, 8192, 65536, 2 ** 20):
+        x = np.random.default_rng(n).random(n)
+        x32 = x.astype(np.float32)
+        y32, y64 = np.fft.rfft(x32), np.fft.rfft(x)
+        assert y32.dtype == np.complex64 and y64.dtype == np.complex128
+        out.append({"n": n, "rfft32": str(fnv1a(y32.tobytes())), "rfft64": str(fnv1a(y64.tobytes())),
+                    "abs32": str(fnv1a(np.abs(y32).tobytes())), "abs64": str(fnv1a(np.abs(y64).tobytes())),
+                    "irfft32": str(fnv1a(np.fft.irfft(y32, n).tobytes())), "irfft64": str(fnv1a(np.fft.irfft(y64, n).tobytes()))})
+    rows = np.random.default_rng(5).random((37, 4096)).astype(np.float32)
+    many, one = np.fft.rfft(rows, axis=1), np.stack([np.fft.rfft(r) for r in rows])
+    assert np.array_equal(many.view(np.uint32), one.view(np.uint32)), "numpy's many-rows rfft is not its one-row rfft"
+    z = np.fft.rfft(np.random.default_rng(9).random(4096).astype(np.float32))
+    re, im = np.abs(z.real).astype(np.float32), np.abs(z.imag).astype(np.float32)
+    big, small = np.maximum(re, im), np.minimum(re, im)
+    r = small / big
+    fused = (np.sqrt(np.float32(np.float64(r) * np.float64(r) + 1.0)) * big).astype(np.float32)   # fma: one rounding
+    plain = (np.sqrt(r * r + np.float32(1.0)) * big).astype(np.float32)
+    print("|z| of complex64 is", "the fused formula" if np.array_equal(np.abs(z), fused) else
+          "the plain formula" if np.array_equal(np.abs(z), plain) else "neither formula")
+    path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "fft.json"
+    path.write_text(json.dumps({"cases": out}, indent=1), encoding="utf-8")
+    print(f"{path}: {len(out)} lengths; many rows = one row")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("gpu")
+    p.add_argument("--looks", default="default_v4,nebula,magnetar,_smoke")
+    p.add_argument("--res", default="1280x720")
+    p.add_argument("--samples", type=int, default=4)
+    p.add_argument("--fps", type=int, default=60)
+    p.add_argument("--at", default="drop")
+    p.add_argument("--out", default=str(ROOT / ".cache" / "parity" / "synthetic" / "python" / "gpu"))
+    p = sub.add_parser("rng")
+    p.add_argument("--out")
+    p = sub.add_parser("np")
+    p.add_argument("--out")
+    p = sub.add_parser("fft")
+    p.add_argument("--out")
+    a = ap.parse_args()
+    {"gpu": gpu, "rng": rng, "np": np_fixture, "fft": fft_fixture}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

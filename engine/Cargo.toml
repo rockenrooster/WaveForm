@@ -16,6 +16,9 @@ waveform-core = { path = "core" }
 waveform-image = { path = "image" }
 waveform-gpu = { path = "gpu" }
 waveform-media = { path = "media" }
+# Python writes every float so it reads back to the same bits; float_roundtrip makes serde_json read it so (its default
+# parser may be one unit off in the last place). preserve_order keeps the keys in the order of the file.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
