@@ -130,13 +130,7 @@ fn listen(pcm: &[f32], n: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<bool>, Ve
         for (j, &m) in mag.iter().enumerate() {
             let before = prev.map_or(0.0, |p| p[j]);
             let d = m - before;
-            let rise = if d > 0.0 {
-                d
-            } else if d.is_nan() {
-                d
-            } else {
-                0.0
-            };
+            let rise = if d > 0.0 || d.is_nan() { d } else { 0.0 }; // np.maximum(0, d): NaN goes through
             f += rise * rise;
         }
         flux.push(f);
@@ -229,8 +223,8 @@ fn notes(pcm: &[f32], n: usize, pan: &[[f32; 16]], starts: &[bool], volume: &[f3
             })
             .collect();
         let (lv, wt, up) = (&lvl[i * count..(i + 1) * count], &worth[i * count..(i + 1) * count], &rise[i * count..(i + 1) * count]);
-        for s in 0..NOTES {
-            let Some(mut t) = held[s] else { continue };
+        for slot in held.iter_mut() {
+            let Some(mut t) = *slot else { continue };
             let (mut best, mut score) = (-1i64, -1.0f64);
             for &q in &free {
                 let d = (q as f64 - t[0]).abs();
@@ -242,7 +236,7 @@ fn notes(pcm: &[f32], n: usize, pan: &[[f32; 16]], starts: &[bool], volume: &[f3
             if best < 0 {
                 t[3] += 1.0;
                 t[1] *= 0.86;
-                held[s] = if t[3] > 5.0 { None } else { Some(t) };
+                *slot = if t[3] > 5.0 { None } else { Some(t) };
                 continue;
             }
             let b = best as usize;
@@ -260,7 +254,7 @@ fn notes(pcm: &[f32], n: usize, pan: &[[f32; 16]], starts: &[bool], volume: &[f3
             t[5] = if now > t[5] { now } else { t[5] };
             t[7] += 0.10 * (f64::from(pan[i][group[b]]) - t[7]);
             t[3] = 0.0;
-            held[s] = if t[1] < 0.60 * t[5] { None } else { Some(t) };
+            *slot = if t[1] < 0.60 * t[5] { None } else { Some(t) };
         }
         if begins[i] && i as i64 - last >= 4 && !free.is_empty() {
             let mut cand: Vec<usize> = free.iter().copied().filter(|&q| wt[q] > 0.24 && up[q] > 5.0f32).collect();
@@ -442,7 +436,7 @@ fn sky(volume: &[f32], kicks: &[f32], snap: &[f32], syllable: &[f32], drop: &[bo
         let d = f64::from(u8::from(drop[i]));
         let drum = f64::from(kicks[i]).max(d);
         let accent = drum.max(f64::from(snap[i]) * (0.48 + 0.30 * f64::from(syllable[i])));
-        if drum == 0.0 && ((i as i64 - prev) as f64) < 0.16 * RATE as f64 || drum == 0.0 && accent * v < 0.14 {
+        if drum == 0.0 && (((i as i64 - prev) as f64) < 0.16 * RATE as f64 || accent * v < 0.14) {
             continue;
         }
         prev = i as i64;

@@ -3,7 +3,7 @@ Rust one (waveform-engine dev dump) of each song, array by array, then the array
 MB). Prints one line a song: identical, or what differs; the summary goes to .cache\parity\analysis\report.json.
 
   python tools\parity\analysis.py --songs "D:\Music\Music\Static Trapeze" --songs "D:\Music\Music\Sky Unfurled"
-                                  [--only "Song,Song"] [--keep]
+                                  [--only "Song,Song"] [--keep] [--exe <copy>]
 
 Within tolerance (section 4.2): the band-level matrix (OpenBLAS's float32 product) and what is made of it alone.
 """
@@ -36,6 +36,7 @@ def main() -> None:
     ap.add_argument("--songs", action="append", required=True)
     ap.add_argument("--only")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--exe", default=str(EXE), help="a copy of the program, so that a long run is not in a build's way")
     a = ap.parse_args()
     only = {s.strip() for s in a.only.split(",")} if a.only else None
     songs = sorted({p for d in a.songs for p in Path(d).iterdir() if p.suffix.lower() in EXTS and (only is None or p.stem in only)},
@@ -46,7 +47,7 @@ def main() -> None:
         py, rs = OUT / song.stem / "python", OUT / song.stem / "rust"
         subprocess.run([sys.executable, str(ROOT / "tools" / "parity" / "heard.py"), str(song), str(py)], check=True,
                        stdout=subprocess.DEVNULL, env={**__import__("os").environ, "PYTHONPATH": str(ROOT)})
-        r = subprocess.run([str(EXE), "dev", "dump", str(song), str(rs)], check=True, capture_output=True, text=True)
+        r = subprocess.run([a.exe, "dev", "dump", str(song), str(rs)], check=True, capture_output=True, text=True)
         seconds = r.stdout.strip().splitlines()[-1]
         buf = io.StringIO()
         with redirect_stdout(buf):
