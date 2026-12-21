@@ -357,6 +357,9 @@ engine made on `main` after the branch point is ported before the switch.
 | main commit | What changed in the engine | Ported in | Checked |
 |---|---|---|---|
 | `37263b6` (the branch point) | | | |
+| `115c833` | `gl.py`: every full-screen pass is `STRIPS` (4) bands (`_GRID` in `_VERT` and `_POINT_VERT`; `FULL` = 24 vertices, particles start at vertex `FULL`). A scene's pass and its particles go to the card in 4 draws, each followed by `glFlush` (`Engine._pass`); bloom and the composite draw their `FULL` vertices in one draw. Frames the same to the bit. The app starts the engine below normal priority (`engine.rs`): nothing for the engine. Phases 1 and 4. | | |
+| `0aedbab` | Match colors: `[look] badge_recolor` (true) and `cover_recolor` (false) in `config.toml`, `config.DEFAULTS` and `api.SETTINGS`; `cover.dress` takes both (`the_badge`, `the_cover`; None reads Settings, `_settings_recolor`); new `cover.tint` and `_toward(vivid=True)`; `pipeline._render` and `preview.pictures` pass them. Tests: acceptance 5b, `api_test` (settings). Phases 3 and 5. | | |
+| `e368709`, `bd7d6e7`, `f504227`, `2c24420` | Astrolux, a new scene: no new uniform, texture or meta key. | nothing to port | its uniforms are all in `common.glsl`, unchanged since `37263b6` |
 
 ## 7. Risks
 
