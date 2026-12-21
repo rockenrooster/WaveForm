@@ -27,7 +27,8 @@ import heard  # noqa: E402
 EXE = ROOT / "engine" / "target" / "release" / "waveform-engine.exe"
 EXTS = {".flac", ".mp3", ".wav", ".m4a", ".mp4", ".ogg", ".opus", ".aac"}
 OUT = ROOT / ".cache" / "parity" / "analysis"
-TOLERATED = {"db", "ref", "spec_env", "heard/spec"}     # the matrix product's, within 4.2's spectrum row
+TOLERATED = {"db", "ref", "spec_env", "heard/spec",       # the matrix product's, within 4.2's spectrum row
+             "f60/hits_at_kick", "f60/hits_at_zoom", "f30/hits_at_kick", "f30/hits_at_zoom"}   # numpy's own SIMD float32 exp: 4.2's curves
 
 
 def main() -> None:

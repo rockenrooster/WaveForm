@@ -19,6 +19,10 @@ pub const LIFT_GAP: usize = 7;
 #[derive(Clone, Copy, Debug)]
 pub struct Rules {
     pub arrival_onset: bool,
+    /// seconds of other music before a later bright drop that make it main (NEW_GAP; it was 8)
+    pub new_gap: f64,
+    /// a pre-drop makes the drop after it main only when darker than this (PRE_DARK; off: infinity)
+    pub pre_dark: f64,
     pub soft_returns: bool,
     pub chorus_repeat: bool,
     pub returns_inside: bool,
@@ -28,7 +32,16 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { arrival_onset: true, soft_returns: true, chorus_repeat: true, returns_inside: true, plateau_arrival: true, lifts: true }
+        Rules {
+            arrival_onset: true,
+            new_gap: NEW_GAP,
+            pre_dark: PRE_DARK,
+            soft_returns: true,
+            chorus_repeat: true,
+            returns_inside: true,
+            plateau_arrival: true,
+            lifts: true,
+        }
     }
 }
 
@@ -732,16 +745,16 @@ pub fn drops_from(
         }
         let lv = cx.lvl(a, b);
         let br8 = cx.bright(a as i64, (a + 8 * fps).min(b) as i64);
-        let led = prev == Some("pre") && pbr < PRE_DARK;
+        let led = prev == Some("pre") && pbr < rules.pre_dark;
         let gap_frames = end.map(|e| a as i64 - e as i64);
         let main = !["pre", "up"].contains(&kind)
-            && (first || (br8 >= -2.7 && (gap_frames.is_some_and(|g| g as f64 >= NEW_GAP * fps as f64) || led || kind == "UP" || lv >= plv + 2.5)));
+            && (first || (br8 >= -2.7 && (gap_frames.is_some_and(|g| g as f64 >= rules.new_gap * fps as f64) || led || kind == "UP" || lv >= plv + 2.5)));
         if let Some(ev) = evidence.as_deref_mut() {
             let mut flip = None;
             if !["pre", "up"].contains(&kind) && !first {
                 let mb = (br8 + 2.7) / 0.7;
                 let gap_s = gap_frames.map_or(f64::NAN, |g| g as f64 / fps as f64);
-                let ma = ((gap_s - NEW_GAP) / 1.5).max((lv - plv - 2.5) / 0.7).max(if led || kind == "UP" { 9.0 } else { -9.0 });
+                let ma = ((gap_s - rules.new_gap) / 1.5).max((lv - plv - 2.5) / 0.7).max(if led || kind == "UP" { 9.0 } else { -9.0 });
                 flip = Some(if main { mb.min(ma) } else { (-mb).max(0.0) + (-ma).max(0.0) });
             }
             ev.insert(a, doubt(a, kind, main, flip, gap_frames.map(|g| g as f64 / fps as f64)));

@@ -8,3 +8,4 @@ pub mod fft;
 pub mod motion;
 pub mod np;
 pub mod rng;
+pub mod voltage;

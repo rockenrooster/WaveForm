@@ -213,8 +213,12 @@ fn ring_frames(f: &Features) -> Vec<i64> {
 type Src = (usize, usize, bool, String, Option<String>);
 
 fn source_drops(h: &Heard) -> Vec<Src> {
+    source_drops_with(h, Rules::default())
+}
+
+fn source_drops_with(h: &Heard, rules: Rules) -> Vec<Src> {
     let mut ev = Evidence::new();
-    let raw = drops_from(&h.secs, &h.drums, &h.curves, RATE, None, Some(&mut ev), Some(&h.spec), None, Rules::default());
+    let raw = drops_from(&h.secs, &h.drums, &h.curves, RATE, None, Some(&mut ev), Some(&h.spec), None, rules);
     raw.into_iter()
         .filter(|d| (d.a as i64) < h.n_out as i64 - 2 * RATE as i64)
         .map(|d| {
@@ -725,6 +729,148 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
     if let Some(out) = &a.out {
         let result = json!({"labels": labels, "missing": missing, "ambiguous": ambiguous, "songs": songs, "seconds": seconds, "rates": a.fps});
         std::fs::write(out, serde_json::to_string_pretty(&result).unwrap()).map_err(|e| e.to_string())?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `waveform-engine dev drop-rules --songs A --songs B --labels labels.json [--out rules.json]`: tools\drop_rules.py:
+/// what each of the finder's optional rules does, every rule switched off in turn.
+pub fn rules_main(args: &[String]) -> Result<ExitCode, String> {
+    let (mut songs, mut labels_path, mut out) = (Vec::new(), None, None);
+    let mut it = args.iter();
+    while let Some(x) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| format!("{x} needs a value"));
+        match x.as_str() {
+            "--songs" => songs.push(PathBuf::from(val()?)),
+            "--labels" => labels_path = Some(PathBuf::from(val()?)),
+            "--out" => out = Some(PathBuf::from(val()?)),
+            other => return Err(format!("drop-rules: unknown option {other}")),
+        }
+    }
+    let labels_path = labels_path.ok_or("drop-rules needs --labels")?;
+    let labels: Value = serde_json::from_str(&std::fs::read_to_string(&labels_path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let marks: BTreeMap<String, Vec<(f64, bool)>> =
+        labels["combined"].as_object().ok_or("labels: combined")?.iter().map(|(t, v)| (t.clone(), parse_marks(v))).collect();
+    let root = crate::root()?;
+    let cfg = config::load(&root, None, false)?;
+    let trim = cfg["timing"]["trim_silence"].as_bool().unwrap_or(true);
+    let files: Vec<PathBuf> = songs
+        .iter()
+        .filter(|d| d.is_dir())
+        .flat_map(|d| {
+            let mut v: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).collect();
+            v.sort();
+            v
+        })
+        .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| AUDIO.contains(&x.to_lowercase().as_str())))
+        .collect();
+    let cache = Cache::new(&root);
+    let mut heards: BTreeMap<String, Arc<Heard>> = BTreeMap::new();
+    let mut missing = Vec::new();
+    for t in marks.keys() {
+        let hits: Vec<&PathBuf> = files.iter().filter(|p| p.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == t.to_lowercase())).collect();
+        match hits.len() {
+            0 => missing.push(t.clone()),
+            1 => {
+                heards.insert(t.clone(), cache.heard(hits[0], trim)?);
+            }
+            _ => {}
+        }
+    }
+    println!("{} songs; missing {}", heards.len(), if missing.is_empty() { "-".to_owned() } else { missing.join(", ") });
+    type Preds = BTreeMap<String, Vec<(f64, bool, String, Option<String>)>>;
+    let run = |rules: Rules| -> (Value, Preds) {
+        let mut rows = Vec::new();
+        let mut preds = Preds::new();
+        for (t, h) in &heards {
+            let src = source_drops_with(h, rules);
+            let p: Vec<(f64, bool)> = src.iter().map(|s| (s.0 as f64 / RATE as f64, s.2)).collect();
+            preds.insert(t.clone(), src.iter().map(|s| (round3(s.0 as f64 / RATE as f64), s.2, s.3.clone(), s.4.clone())).collect());
+            rows.push(score(&p, marks.get(t).map_or(&[][..], |m| &m[..])));
+        }
+        let refs: Vec<&Value> = rows.iter().collect();
+        (total(&refs), preds)
+    };
+    let confidence = |preds: &Preds| -> BTreeMap<String, (usize, usize)> {
+        let mut out: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        for (t, ps) in preds {
+            let found = Value::Array(ps.iter().map(|p| json!({"t": p.0, "main": p.1, "confidence": p.2, "reason": p.3})).collect());
+            for (c, ok, _) in flagged(&found, marks.get(t).map_or(&[][..], |m| &m[..]))
+                .into_iter()
+                .zip(found.as_array().unwrap())
+                .map(|(fl, f)| (format!("{} {}", if f["main"].as_bool().unwrap() { "main" } else { "soft" }, fl.0), fl.1, ()))
+            {
+                let e = out.entry(c).or_default();
+                e.0 += usize::from(ok);
+                e.1 += 1;
+            }
+        }
+        out
+    };
+    let (base_total, base_preds) = run(Rules::default());
+    let mut report = Map::new();
+    let conf = confidence(&base_preds);
+    report.insert(
+        "all rules".into(),
+        json!({"total": base_total, "confidence": conf.iter().map(|(k, v)| (k.clone(), json!([v.0, v.1]))).collect::<Map<_, _>>()}),
+    );
+    println!("{:<16} {}", "all rules", table(&base_total));
+    type Off = (&'static str, fn(&mut Rules));
+    let offs: [Off; 8] = [
+        ("ARRIVAL_ONSET", |r| r.arrival_onset = false),
+        ("NEW_GAP", |r| r.new_gap = 8.0),
+        ("SOFT_RETURNS", |r| r.soft_returns = false),
+        ("CHORUS_REPEAT", |r| r.chorus_repeat = false),
+        ("RETURNS_INSIDE", |r| r.returns_inside = false),
+        ("PRE_DARK", |r| r.pre_dark = f64::INFINITY),
+        ("PLATEAU_ARRIVAL", |r| r.plateau_arrival = false),
+        ("LIFTS", |r| r.lifts = false),
+    ];
+    for (name, off) in offs {
+        let mut rules = Rules::default();
+        off(&mut rules);
+        let (tot, preds) = run(rules);
+        let drops = |p: &Preds, t: &str| -> Vec<(f64, bool)> {
+            let mut v: Vec<(f64, bool)> = p.get(t).map(|x| x.iter().map(|y| (y.0, y.1)).collect()).unwrap_or_default();
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v.dedup();
+            v
+        };
+        let right = |t: &str, x: &(f64, bool)| marks.get(t).is_some_and(|m| m.iter().any(|&(mt, mm)| (x.0 - mt).abs() <= TOL + 1e-9 && x.1 == mm));
+        let mut made = Vec::new();
+        let mut took = Vec::new();
+        for t in heards.keys() {
+            let (b, r) = (drops(&base_preds, t), drops(&preds, t));
+            for x in b.iter().filter(|x| !r.contains(x)) {
+                made.push((t.clone(), x.0, if x.1 { "main" } else { "soft" }, if right(t, x) { "right" } else { "not in the list" }));
+            }
+            for x in r.iter().filter(|x| !b.contains(x)) {
+                took.push((t.clone(), x.0, if x.1 { "main" } else { "soft" }, if right(t, x) { "right" } else { "not in the list" }));
+            }
+        }
+        println!("{:<16} {}", format!("{name} off"), table(&tot));
+        for (t, x, k, v) in &made {
+            println!("      with the rule only: {t} {x:.2} {k} ({v})");
+        }
+        for (t, x, k, v) in &took {
+            println!("      without it only:    {t} {x:.2} {k} ({v})");
+        }
+        report.insert(name.into(), json!({"total": tot, "with_rule_only": made.iter().map(|m| json!([m.0, m.1, m.2, m.3])).collect::<Vec<_>>(), "without_rule_only": took.iter().map(|m| json!([m.0, m.1, m.2, m.3])).collect::<Vec<_>>()}));
+    }
+    println!("\nconfidence, all rules on (right = matched to a mark of its own kind):");
+    for (k, (ok, n)) in &conf {
+        println!("   {k:<12} {:>2} of {n:>2} wrong", n - ok);
+    }
+    let e: Vec<f64> = base_total["errors"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() * 1000.0).collect();
+    let abs: Vec<f64> = e.iter().map(|x| x.abs()).collect();
+    println!(
+        "signed timing error of matched drops: mean {:+.1} ms, median {:+.1}, 90% within {:.0} ms",
+        np::mean_f64(&e),
+        np::median(&e),
+        np::percentile(&abs, 90.0)
+    );
+    if let Some(o) = out {
+        std::fs::write(o, serde_json::to_string_pretty(&Value::Object(report)).unwrap()).map_err(|e| e.to_string())?;
     }
     Ok(ExitCode::SUCCESS)
 }

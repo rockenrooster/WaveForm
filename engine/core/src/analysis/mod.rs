@@ -8,6 +8,7 @@ pub mod drops;
 pub mod hits;
 pub mod listen;
 pub mod project;
+pub mod selftest;
 pub mod spectrum;
 
 /// The analysis' sample rate (ffmpeg resamples to this).

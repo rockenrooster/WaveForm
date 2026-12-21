@@ -218,6 +218,17 @@ numpy:
   runtime's, which Rust's own calls: identical. float32 `exp`, `log`, `sin` and `cos` are numpy's own SIMD code
   (AVX2 here): ported where a decision rests on one, else within tolerance. A matrix product (`@`) is OpenBLAS's
   (blocked, FMA): not reproduced, worked in double and rounded once, within tolerance.
+- `np.convolve` (measured in phase 2): each output is a BLAS dot, OpenBLAS's Haswell kernels on this machine (`ddot`:
+  blocks of 16 in four 4-lane FMA accumulators, added as its assembly adds them, the rest one by one without FMA;
+  `sdot`: blocks of 32, the rest's float32 products summed in double), but a kernel of up to 11 values runs numpy's own
+  loop. `core::np::convolve` does the same: numpy's to the bit. `reduceat`: each segment's first value plus the
+  pairwise sum of the rest.
+- Memory order follows the source: the product of a sliding window over interleaved stereo stays interleaved, and a
+  sum over both its axes runs in that order; `np.concatenate` keeps Fortran order.
+- NEP 50, as it bites: a numpy float64 scalar (`np.exp` of a Python float; `np.percentile` with a list or array of q)
+  times float32 is float64; a Python float times float32 is float32; a float32 compared with a Python float is
+  compared in float32 (`s >= 0.7` is `s >= f32(0.7)`); a Python int minus a float32 stays float32, an int array minus
+  a float32 scalar is float64; `10 ** x` of a float32 array is `powf`, and its cumsum float32.
 
 Pillow:
 
@@ -434,7 +445,7 @@ The defaults hold until the owner says otherwise.
 |---|---|---|
 | 0 Set-up | half | Done 2026-12-21: `engine\` with its six crates, CI (`.github\workflows\engine.yml`), the worktree's `.venv` with the versions `build.ps1` and `timing.py` pin (numpy 2.5.5, Pillow 13.0.0, moderngl 5.13.0, glcontext 3.2.0, faster-whisper 1.2.1). The line in main's `CLAUDE.md` waits for the owner's yes. |
 | 1 Spike | 1 to 2 | Done 2026-12-21: go on (below). |
-| 2 Analysis | 4 to 7 | |
+| 2 Analysis | 4 to 7 | Done 2026-12-21 but mood, which reads the cover through Pillow's resize (phase 3) (below). |
 | 3 Pictures | 3 to 4 | |
 | 4 GPU and preview | 2 to 4 | |
 | 5 Pipeline, API, runner | 3 to 4 | |
@@ -467,3 +478,27 @@ explained, and each gate's measurements go here as the phases are done.
 - CPU a frame at 64x36 (the median of 60, the card otherwise idle): the GL calls alone 1.1 to 2.0 ms (12.0 for
   Magnetar, whose 880k particles keep the card busy even there; the strips' flushes cost most of it); Python's
   `Engine.frame` 1.5 to 2.5 (12.9): its own work 0.4 to 0.9 ms a frame. Renders keep the card's pace, as section 1 says.
+
+
+### Phase 2 (2026-12-21)
+
+- The analysis (`core::analysis`: listen, the drop finder with every rule, drop_part, project, the picture's beat;
+  `core::motion`: the hit table, kick push, hits_at, the wind-up, the clocks; `core::badge`; `core::voltage`) against
+  Python's on all 49 songs (`tools\parity\analysis.py`: every intermediate of listen, the drop part, both projections,
+  the hit tables, kick push, the badge's motion and weights, the clocks, u_hits and the wind-up): identical, but for
+  the band-level matrix (`pw @ W.T`, OpenBLAS's float32 product: 1.5e-5 dB at most; the spectrum picture made of it
+  1.8e-7) and hits_at's kick and zoom (numpy's own SIMD float32 exp: 8e-8 at most). All within 4.2.
+- Voltage's table (u_discharge): identical on the synthetic song, Velvet Eclipse and Cosmic.
+- `dev selftest`: every check of `python -m stviz.analyze --selftest`, and its very line.
+- `dev drop-score` with the frozen labels (the main folder's `.cache\timing-review-91b8b76\labels.json`) and both
+  song folders: the report identical to `tools\drop_score.py`'s, line for line, and its JSON for all 37 songs. Source
+  and 60 fps 74 of 76 main drops with the ring, 3 false rings, 12 of 15 soft drops; 30 fps 73 of 76 and 4 (Above the
+  Clouds 140.73); projection 0 off at both rates; pinned 91 marks, 37 of 37 songs clean; approval 37 of 37 the same.
+  Python's own run today shows no change since 2026-12-14's `final.json`.
+- `dev drop-rules`: its report identical to `tools\drop_rules.py`'s.
+- A first analysis (the decode, listen, the finder): 1.4 to 2.4 s in Rust against Python's 2.6 to 3.6 s (Velvet
+  Eclipse, Aetheria, Cosmic).
+- The cache (`core::cache`, `.cache\analysis-rs\`): a song's listening once per file and trim, its samples kept as
+  float16 and handed out so also the first time (as `preview.heard`), a small file per drop list with its kept
+  snapshot; drop-score's approval report runs through it.
+- Not yet: mood (`mood.measure` reads the cover through Pillow's resize: with phase 3).

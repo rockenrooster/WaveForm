@@ -11,6 +11,41 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         Some("stage1") => stage1(&args[1..]),
         Some("dump") => dump(&args[1..]),
         Some("drop-score") => crate::drop_score::main(&args[1..]),
+        Some("drop-rules") => crate::drop_score::rules_main(&args[1..]),
+        Some("listen") => {
+            // a first analysis, timed: the decode, listen(), the finder's drops
+            let song = args.get(1).ok_or("dev listen <song>")?;
+            let t0 = std::time::Instant::now();
+            let pcm = waveform_media::decode(song)?;
+            let t1 = t0.elapsed().as_secs_f64();
+            let h = waveform_core::analysis::listen::listen(&pcm, true);
+            let t2 = t0.elapsed().as_secs_f64();
+            let part = waveform_core::analysis::drops::drop_part(&h, None, true, None, Default::default());
+            let t3 = t0.elapsed().as_secs_f64();
+            println!("decode {t1:.2} s, listen {:.2} s, drops {:.2} s: {:.2} s; {} drops", t2 - t1, t3 - t2, t3, part.events.len());
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("voltage") => {
+            // Voltage's u_discharge of a song at 60 fps (the finder's drops, the default hit table), raw float32 to a file
+            let [song, out] = &args[1..] else { return Err("dev voltage <song> <out.f32>".into()) };
+            let pcm = if song == "synthetic" { waveform_core::analysis::synth_song() } else { waveform_media::decode(song)? };
+            let h = std::sync::Arc::new(waveform_core::analysis::listen::listen(&pcm, true));
+            let part = waveform_core::analysis::drops::drop_part(&h, None, true, None, Default::default());
+            let f = waveform_core::analysis::project::project(&h, &part, 60);
+            let tab = waveform_core::motion::hit_table(&f, 1.0, 0.0, 0.0);
+            let (_, weights) = waveform_core::badge::motion(&f, &tab);
+            let t0 = std::time::Instant::now();
+            let tl = waveform_core::voltage::timeline(&f, &weights);
+            eprintln!("timeline: {} frames in {:.2} s", tl.len(), t0.elapsed().as_secs_f64());
+            let bytes: Vec<u8> = tl.iter().flat_map(|r| r.iter().flat_map(|c| c.iter().flat_map(|v| v.to_le_bytes()))).collect();
+            std::fs::write(out, bytes).map_err(|e| e.to_string())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("selftest") => {
+            let line = waveform_core::analysis::selftest::selftest()?;
+            println!("{line}");
+            Ok(ExitCode::SUCCESS)
+        }
         _ => Err("dev <tool>: gpu-replay [dump folders] | stage1 <song> <out folder>".into()),
     }
 }
@@ -245,6 +280,33 @@ pub fn dump(args: &[String]) -> Result<ExitCode, String> {
         d.value(&format!("f{fps}/events"), serde_json::json!(f.events.iter().map(|&(a, b, m)| serde_json::json!([a, b, m])).collect::<Vec<_>>()));
         d.f32(&format!("f{fps}/hits"), &f.hits.concat(), &[f.hits.len(), 6])?;
         d.i64(&format!("f{fps}/hit_ticks"), &f.hit_ticks, &[f.hit_ticks.len()])?;
+        use waveform_core::{badge, motion};
+        let tab = motion::hit_table(&f, 1.0, 0.0, 0.0);
+        d.f32(&format!("f{fps}/table"), &tab.concat(), &[tab.len(), 8])?;
+        let tab2 = motion::hit_table(&f, 0.7, 0.3, 0.75);
+        d.f32(&format!("f{fps}/table_soft"), &tab2.concat(), &[tab2.len(), 8])?;
+        let push = motion::kick_push(&tab2, &f, 0.7);
+        d.f32(&format!("f{fps}/kick_push"), &push, &[push.len()])?;
+        let (mo, wts) = badge::motion(&f, &tab);
+        d.f32(&format!("f{fps}/badge_motion"), &mo, &[mo.len()])?;
+        d.f32(&format!("f{fps}/badge_weights"), &wts, &[wts.len()])?;
+        if fps == 60 {
+            let tl = waveform_core::voltage::timeline(&f, &wts);
+            let flat: Vec<f32> = tl.iter().flat_map(|r| r.iter().flatten().copied()).collect();
+            d.f32("f60/discharge", &flat, &[tl.len(), waveform_core::voltage::ROWS, 4])?;
+        }
+        let c = motion::clock(&f, None);
+        d.f64(&format!("f{fps}/clock"), &c, &[c.len()])?;
+        let c2 = motion::clock(&f, Some((0.16, 0.34, 0.92)));
+        d.f64(&format!("f{fps}/clock_paced"), &c2, &[c2.len()])?;
+        let at: Vec<usize> = (0..f.n).step_by(5).collect();
+        let ka: Vec<(f64, [[f32; 4]; motion::HITS], f64)> = at.iter().map(|&i| motion::hits_at(&tab2, i, fps, 4.8)).collect();
+        d.f64(&format!("f{fps}/hits_at_kick"), &ka.iter().map(|x| x.0).collect::<Vec<_>>(), &[at.len()])?;
+        d.f64(&format!("f{fps}/hits_at_zoom"), &ka.iter().map(|x| x.2).collect::<Vec<_>>(), &[at.len()])?;
+        let rows: Vec<f32> = ka.iter().flat_map(|x| x.1.iter().flatten().copied()).collect();
+        d.f32(&format!("f{fps}/hits_at_rows"), &rows, &[at.len(), motion::HITS, 4])?;
+        let dip: Vec<f64> = at.iter().map(|&i| motion::dip_at(&tab, i, fps, Some(&wts))).collect();
+        d.f64(&format!("f{fps}/dip"), &dip, &[at.len()])?;
         let b = &f.beats;
         d.value(
             &format!("f{fps}/beats"),

@@ -175,6 +175,26 @@ def put_part_and_features(out: Out, h: A.Heard, drops_at=None) -> None:
         out.put(f"f{fps}/events", [[int(a), int(b), bool(m)] for a, b, m in f.events])
         out.put(f"f{fps}/hits", f.hits)
         out.put(f"f{fps}/hit_ticks", f.hit_ticks)
+        from stviz import badge, gl
+        tab = gl.hit_table(f)
+        out.put(f"f{fps}/table", tab)
+        tab2 = gl.hit_table(f, 0.7, 0.3, 0.75)
+        out.put(f"f{fps}/table_soft", tab2)
+        out.put(f"f{fps}/kick_push", gl.kick_push(tab2, f, 0.7))
+        mo, wts = badge.motion(f, tab)
+        out.put(f"f{fps}/badge_motion", mo)
+        out.put(f"f{fps}/badge_weights", wts)
+        if fps == 60:                                              # Voltage's u_discharge, on its own ticks
+            from stviz import voltage
+            out.put("f60/discharge", voltage.timeline(f, wts))
+        out.put(f"f{fps}/clock", gl.clock(f))
+        out.put(f"f{fps}/clock_paced", gl.clock(f, (0.16, 0.34, 0.92)))
+        at = np.arange(0, f.n, 5)
+        ka = [gl.hits_at(tab2, int(i), fps, 4.8) for i in at]
+        out.put(f"f{fps}/hits_at_kick", np.array([k for k, _, _ in ka], np.float64))
+        out.put(f"f{fps}/hits_at_zoom", np.array([z for _, _, z in ka], np.float64))
+        out.put(f"f{fps}/hits_at_rows", np.stack([r for _, r, _ in ka]))
+        out.put(f"f{fps}/dip", np.array([gl.dip_at(tab, int(i), fps, wts) for i in at], np.float64))
         b = f.beats
         out.put(f"f{fps}/beats", {"grid": None if b.grid is None else [float(v) for v in b.grid], "start": float(b.start),
                                   "pieces": None if b.pieces is None else [None if p is None else [float(v) for v in p] for p in b.pieces]})
