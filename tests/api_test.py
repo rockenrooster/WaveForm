@@ -26,8 +26,11 @@ toml = re.sub(r"^songs_dir\s*=.*$", lambda m: f"songs_dir = '{ROOT / 'songs'}'",
 (ROOT / "config.toml").write_text(toml, encoding="utf-8")
 PY = sys.executable
 env = dict(os.environ, PYTHONPATH=str(ROOT))
+# WAVEFORM_ENGINE_EXE=engine\target\release\waveform-engine.exe: the same test of the Rust engine (docs/RUST_PORT_PLAN.md)
+EXE = os.environ.get("WAVEFORM_ENGINE_EXE")
+API = [str(Path(EXE).resolve()), "api"] if EXE else [PY, "-m", "stviz.api"]
 def call(cmd, req=None):
-    r = subprocess.run([PY, "-m", "stviz.api", cmd], input=None if req is None else json.dumps(req).encode(), capture_output=True, cwd=str(ROOT), env=env)
+    r = subprocess.run([*API, cmd], input=None if req is None else json.dumps(req).encode(), capture_output=True, cwd=str(ROOT), env=env)
     lines = [json.loads(l) for l in r.stdout.decode("utf-8").splitlines() if l.strip()]
     return r.returncode, lines, r.stderr.decode("utf-8", "replace")
 code, out, err = call("info")
@@ -98,7 +101,7 @@ with tempfile.TemporaryDirectory() as d:
              "items": [{"look": "emblem", "at": "calm", "out": str(d / "pic" / "s1.jpg")}, {"look": "no_such_visual", "at": "drop", "out": str(d / "pic" / "s2.jpg")}]},
             {"song": str(d / "no such song.wav"), "items": [{"look": "emblem", "at": "drop", "out": str(d / "pic" / "s3.jpg")}]},
             {"song": str(d / "songs" / "Api Test.wav"), "width": 320, "height": 180, "items": [{"look": "default_v3", "at": "drop", "out": str(d / "pic" / "s4.jpg")}]}]
-    r = subprocess.run([PY, "-m", "stviz.api", "stills"], input=("\n".join(json.dumps(x) for x in lane) + "\nnot json\n").encode(),
+    r = subprocess.run([*API, "stills"], input=("\n".join(json.dumps(x) for x in lane) + "\nnot json\n").encode(),
                        capture_output=True, cwd=str(ROOT), env=env)
     out = [json.loads(l) for l in r.stdout.decode("utf-8").splitlines() if l.strip()]
     ends = [k for k, o in enumerate(out) if o.get("event") == "batch"]

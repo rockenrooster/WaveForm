@@ -1,7 +1,9 @@
 //! Picture files: read as Pillow reads them (the badge someone chose, the cover ffmpeg hands over as a PNG), PNGs written.
 
-use std::io::{BufWriter, Cursor, Write};
+use std::io::Cursor;
 use std::path::Path;
+
+use waveform_core::config;
 
 use crate::pil::Img;
 
@@ -40,8 +42,9 @@ fn decode_png(bytes: &[u8]) -> Result<Img, String> {
 }
 
 /// An L, RGB or RGBA picture as a PNG.
-pub fn write_png(to: impl Write, img: &Img) -> Result<(), String> {
-    let mut enc = png::Encoder::new(BufWriter::new(to), img.w as u32, img.h as u32);
+pub fn png(img: &Img) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, img.w as u32, img.h as u32);
     enc.set_color(match img.c {
         1 => png::ColorType::Grayscale,
         3 => png::ColorType::Rgb,
@@ -49,10 +52,23 @@ pub fn write_png(to: impl Write, img: &Img) -> Result<(), String> {
     });
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-    writer.write_image_data(&img.px).map_err(|e| e.to_string())
+    writer.write_image_data(&img.px).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
-pub fn save_png(path: &Path, img: &Img) -> Result<(), String> {
-    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    write_png(file, img).map_err(|e| format!("{}: {e}", path.display()))
+/// An RGB picture as a JPEG.
+pub fn jpeg(img: &Img, quality: u8) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+    enc.encode(&img.to_rgb().px, img.w as u32, img.h as u32, image::ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// A picture file, whole or not at all (the app counts a file there as a picture): .jpg and .jpeg a JPEG of quality 90, any
+/// other name a PNG.
+pub fn save(path: &Path, img: &Img) -> Result<(), String> {
+    let small = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let bytes = if small == "jpg" || small == "jpeg" { jpeg(img, 90)? } else { png(img)? };
+    config::write_atomic(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))
 }

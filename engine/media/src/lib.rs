@@ -51,3 +51,26 @@ pub fn tag_text(path: &str) -> Option<String> {
         v.as_str().filter(|v| held && !v.trim().is_empty()).map(|v| v.replace("\r\n", "\n").replace('\r', "\n"))
     })
 }
+
+/// Interleaved stereo samples as a 16-bit WAV at SR (the synthetic songs of the tests).
+pub fn write_wav(path: &std::path::Path, pcm: &[f32]) -> std::io::Result<()> {
+    let bytes = pcm.len() as u32 * 2;
+    let mut out = Vec::with_capacity(44 + bytes as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + bytes).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    for v in [1u16, 2] {
+        out.extend_from_slice(&v.to_le_bytes()); // PCM, two channels
+    }
+    for v in [SR, SR * 4] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [4u16, 16] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&bytes.to_le_bytes());
+    out.extend(pcm.iter().flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()));
+    std::fs::write(path, out)
+}

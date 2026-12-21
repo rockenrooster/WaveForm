@@ -12,7 +12,7 @@ use waveform_core::analysis::project::Features;
 use waveform_core::analysis::{frame_at, ms_of};
 use waveform_core::colors::{self, Tuning};
 use waveform_core::scenes::{self, Meta};
-use waveform_core::{cache, config, mood, motion, np};
+use waveform_core::{cache, config, difflib, mood, motion, np};
 use waveform_gpu::{Engine, React, Scene, Shot, cover_px};
 use waveform_image::cover::{self, Dress, Memo, Sprite};
 use waveform_image::file;
@@ -36,8 +36,7 @@ pub fn cover_art(root: &Path, cfg: &Value, song: &Path) -> Result<Img, String> {
         return Ok(img.to_rgb());
     }
     let img = load_cover(root, cfg, song)?;
-    let mut png = Vec::new();
-    if file::write_png(&mut png, &img).is_ok() {
+    if let Ok(png) = file::png(&img) {
         let _ = config::write_atomic(&path, &png); // a cache that cannot be written only costs the next run
     }
     Ok(img)
@@ -85,6 +84,11 @@ impl Song {
         Song { path, f, art, memo: Memo::default(), palettes: Vec::new(), size: None }
     }
 
+    /// Its analysis is another (its drops, a setting): the cover and the pictures made of it stay.
+    pub fn heard_again(&mut self, f: Features) {
+        (self.f, self.size) = (f, None);
+    }
+
     pub fn name(&self) -> String {
         self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }
@@ -113,7 +117,7 @@ impl Song {
     }
 
     /// (the picture behind u_art, the disc's sprite) of the song's cover for this look, a frame h pixels high.
-    pub fn pictures(&mut self, root: &Path, cfg: &Value, ask: &Ask, h: usize, world: &Meta, disc: [f64; 3]) -> Result<(Arc<Img>, Arc<Sprite>), String> {
+    pub fn pictures(&mut self, root: &Path, cfg: &Value, ask: &Ask, h: usize, world: &Meta, discs: &[[f64; 3]]) -> Result<(Arc<Img>, Arc<Sprite>), String> {
         let own = ask.tuning.as_ref();
         let tuned = own.is_some_and(Tuning::recolored);
         let (name, cols) = if world.is_emblem() && !tuned {
@@ -126,7 +130,7 @@ impl Song {
             root,
             meta: world,
             palette: &name,
-            px: cover_px(h, &[disc]),
+            px: cover_px(h, discs),
             colors: cols.as_deref(),
             badge: cfg["look"]["badge"].as_str().unwrap_or(""),
             tuned,
@@ -138,6 +142,30 @@ impl Song {
         };
         dress.dress(&self.art, &mut self.memo)
     }
+}
+
+/// A song's path: `arg` is one, or a title from songs_dir; without it, the song config.toml names under `key`.
+pub fn find_song(cfg: &Value, arg: Option<&str>, key: &str) -> Result<PathBuf, String> {
+    let arg = arg.filter(|a| !a.is_empty());
+    if let Some(p) = arg.map(PathBuf::from).filter(|p| p.is_file()) {
+        return Ok(p);
+    }
+    let songs = config::songs_in(Path::new(cfg["songs_dir"].as_str().unwrap_or("")));
+    let title = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let titles: Vec<String> = songs.iter().map(title).collect();
+    let want = arg.or(cfg[key].as_str().filter(|k| !k.is_empty())).or(titles.first().map(String::as_str)).ok_or("No songs.")?;
+    if let Some(i) = titles.iter().position(|t| t.to_lowercase() == want.to_lowercase()) {
+        return Ok(songs[i].clone());
+    }
+    let near = difflib::close(want, titles.iter().map(String::as_str));
+    let hint = if near.is_empty() { String::new() } else { format!(" Did you mean: {}?", near.join(", ")) };
+    Err(format!("No song called \"{want}\".{hint}"))
+}
+
+/// A song with its analysis (the settings') and its cover, both kept on disk.
+pub fn load_song(root: &Path, cfg: &Value, path: &Path, fps: usize) -> Result<Song, String> {
+    let art = Arc::new(cover_art(root, cfg, path)?);
+    Ok(Song::new(path.to_owned(), cache::features_with(root, path, fps, cfg)?, art))
 }
 
 /// Three representative frames: a calm one, a mid-energy one, and a kick inside the first drop.
@@ -196,15 +224,16 @@ impl Stage {
     }
 
     /// Load this song's cover into the engine, the song's size and the world's own softness, as the pipeline sets them. A
-    /// picture the engine holds already is not sent again.
-    pub fn dress(&mut self, cfg: &Value, song: &mut Song, ask: &Ask, world: &Scene) -> Result<(), String> {
+    /// picture the engine holds already is not sent again. drop: a second scene for the drops, beside the world.
+    pub fn dress(&mut self, cfg: &Value, song: &mut Song, ask: &Ask, world: &Scene, drop: Option<&Scene>) -> Result<(), String> {
         (self.eng.song, self.eng.soft) = song.size();
         self.eng.hit_soft = world.meta.num("hit_soft", 0.0);
         self.eng.ring_soft = world.meta.num("ring_soft", 0.0);
         self.eng.ring_hold = world.meta.num("ring_hold", 0.0);
         self.eng.react = reacting(cfg, ask.tuning.as_ref());
         (self.eng.cover_fit, self.eng.vignette, self.eng.cover_light) = colors::framing(ask.tuning.as_ref());
-        let (back, sprite) = song.pictures(&self.root, cfg, ask, self.eng.h, &world.meta, world.disc)?;
+        let discs: Vec<[f64; 3]> = std::iter::once(world).chain(drop).map(|w| w.disc).collect();
+        let (back, sprite) = song.pictures(&self.root, cfg, ask, self.eng.h, &world.meta, &discs)?;
         if !self.shown.0.as_ref().is_some_and(|b| Arc::ptr_eq(b, &back)) {
             self.eng.set_art(&back)?;
             self.shown.0 = Some(back);
@@ -244,7 +273,7 @@ impl Stage {
     /// One frame as the video would show it: world + ring + cover for this song.
     pub fn shot(&mut self, cfg: &Value, song: &mut Song, world: &Rc<RefCell<Scene>>, i: usize, ask: &Ask) -> Result<Img, String> {
         let mut world = world.borrow_mut();
-        self.dress(cfg, song, ask, &world)?;
+        self.dress(cfg, song, ask, &world, None)?;
         let pal = self.pal(song, &world.meta, ask)?;
         let ring = self.ring(&world, ask)?;
         Ok(self.render_still(&song.f, &mut world, i, &pal, ask.seed, ring.as_ref()))

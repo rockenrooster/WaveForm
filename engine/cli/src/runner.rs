@@ -16,7 +16,7 @@ use waveform_media::encode;
 
 use crate::pipeline::{prepare, render_song, title_of};
 use crate::stage::load_cover;
-use crate::{speech, win};
+use crate::{guarded, speech, win};
 
 /// MiB of video per second of music at 2560x1440 60 fps (measured 3 to 4.5).
 pub const MB_PER_S: f64 = 4.5;
@@ -277,7 +277,7 @@ pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool
         say!("\n[{k}/{}] {title}", todo.len());
         tell(json!({"event": "song", "index": k, "of": todo.len(), "title": title}));
         let base = out_dir.join(format!("{title}.mp4"));
-        let made = (|| -> Result<(), String> {
+        let made = guarded(|| {
             let _ = std::fs::remove_file(base.with_extension("part.mp4")); // what a render that was killed left behind
             let f = prepare(root, song, cfg)?;
             let picker = Picker::new(root, cfg)?;
@@ -361,7 +361,7 @@ pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool
                 );
             }
             Ok(())
-        })();
+        });
         if win::stopped() {
             say!("\n\nStopped (Ctrl+C). The song in progress was not saved.");
             tell(json!({"event": "stopped"}));

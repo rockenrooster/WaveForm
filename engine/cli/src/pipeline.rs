@@ -44,7 +44,6 @@ pub fn prepare(root: &Path, song: &Path, cfg: &Value) -> Result<Features, String
 }
 
 pub struct Stats {
-    pub frames: usize,
     pub seconds: f64,
     /// flashes a second at worst, and for how many seconds over 3
     pub flash: f64,
@@ -220,11 +219,11 @@ fn render(
     })?;
     let mut lum: Vec<[f32; CELLS]> = Vec::with_capacity(f.n); // per-frame luminance grid for the flash check
     let (fade_in, fade_out) = (num("timing", "fade_in", 0.0), num("timing", "fade_out", 0.0));
-    for i in 0..f.n {
+    for (i, &mix) in mix.iter().enumerate() {
         let t = i as f64 / f.fps as f64;
         let fade = ramp(fade_in, t) * ramp(fade_out, f.duration - t);
         let overlay = title_alpha(t, mode) * eng.lyrics.as_ref().map_or(1.0, |l| 1.0 - l.presence(t)); // it gives way to lyrics
-        let shot = Shot { mix: f64::from(mix[i]), pal: &pal, seed: look.seed, fade, overlay };
+        let shot = Shot { mix: f64::from(mix), pal: &pal, seed: look.seed, fade, overlay };
         let frame = eng.frame(f, i, &mut a, b.as_mut(), Some(&mut circle), &shot);
         lum.push(luminance_cells(&thumb(&frame, w, h)));
         if enc.write(&frame).is_err() {
@@ -251,7 +250,6 @@ fn render(
     // the scenes were tuned on two songs; this covers every other song x scene x palette x seed
     let flashes = flash_rate(&lum, f.fps, 160.0);
     let stats = Stats {
-        frames: f.n,
         seconds: t0.elapsed().as_secs_f64(),
         flash: flashes.iter().copied().fold(0.0, f64::max),
         flash_over_s: flashes.iter().filter(|v| **v > 3.0).count() as f64 / f.fps as f64,

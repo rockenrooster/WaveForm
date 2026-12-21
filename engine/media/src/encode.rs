@@ -7,18 +7,27 @@ use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+/// Everything a child writes to a pipe, read with `read`, never `read_to_end`: std reads a child's pipe to its end with a
+/// synchronous read of a handle it opened for asynchronous ones, and ends this whole process when that read is still pending
+/// (0xC0000409, the crash of WaveForm 0.1.0.11 and 0.1.0.12 on a user's PC: ui/src/engine.rs, read_tail).
+fn drain(mut pipe: impl Read) -> std::io::Result<Vec<u8>> {
+    let (mut all, mut chunk) = (Vec::new(), vec![0u8; 1 << 16]);
+    loop {
+        match pipe.read(&mut chunk) {
+            Ok(0) => return Ok(all),
+            Ok(n) => all.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// The command run to its end, its output caught; an error when it cannot start or takes longer than `most`.
 pub fn output(cmd: &mut Command, most: Duration) -> std::io::Result<Output> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let (mut out, mut err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
-    let reader = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        out.read_to_end(&mut b).map(|_| b)
-    });
-    let errors = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        err.read_to_end(&mut b).map(|_| b)
-    });
+    let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let reader = std::thread::spawn(move || drain(out));
+    let errors = std::thread::spawn(move || drain(err));
     let started = Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait()? {

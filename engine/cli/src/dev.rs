@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use waveform_gpu::replay;
+use waveform_image::file;
+use waveform_image::pil::Img;
 
 pub fn main(args: &[String]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
@@ -68,18 +70,28 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
             println!("{line}");
             Ok(ExitCode::SUCCESS)
         }
-        _ => Err("dev <tool>: gpu-replay [dump folders] | stage1 <song> <out folder>".into()),
+        Some("timing-selfcheck") => {
+            println!("{}", waveform_core::timing::selfcheck()?);
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("synth-song") => {
+            // the tests' synthetic song (kicks every 0.5 s from 1.0 s, loud from 20 to 40 s), or its first seconds
+            let out = args.get(1).ok_or("dev synth-song <out.wav> [seconds]")?;
+            let mut pcm = waveform_core::analysis::synth_song();
+            if let Some(s) = args.get(2) {
+                pcm.truncate(s.parse::<usize>().map_err(|_| "dev synth-song <out.wav> [seconds]")? * 2 * waveform_media::SR as usize);
+            }
+            waveform_media::write_wav(Path::new(out), &pcm).map_err(|e| format!("{out}: {e}"))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("drop-reel") => crate::drop_reel::main(&crate::root()?, args.get(1).map(String::as_str)).map(|()| ExitCode::SUCCESS),
+        Some("encoder-check") => crate::encoder_check::main(&crate::root()?, &args[1..]).map(|()| ExitCode::SUCCESS),
+        Some("all-visuals") => all_visuals(&args[1..]),
+        Some("app-icon") => crate::app_icon::main(&crate::root()?, args.get(1).map(Path::new)).map(|()| ExitCode::SUCCESS),
+        _ => Err("dev <tool>: checks, selftest, timing-selfcheck, drop-score, drop-rules, drop-reel, encoder-check, all-visuals, app-icon, synth-song, \
+                  mood, listen, voltage, frames, cover, pictures, dump, stage1, gpu-replay"
+            .into()),
     }
-}
-
-/// Writes an RGB frame, top row first, as a PNG.
-pub fn write_png(path: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<(), String> {
-    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
-    enc.set_color(png::ColorType::Rgb);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-    writer.write_image_data(rgb).map_err(|e| e.to_string())
 }
 
 /// Replays each look's dumped GL calls (tools/parity/dump.py gpu) on the Rust GPU stage and compares the frame with
@@ -110,7 +122,7 @@ fn gpu_replay(args: &[String]) -> Result<ExitCode, String> {
         let t = std::time::Instant::now();
         let out = replay::replay_n(&ctx, &dir, &root, runs)?;
         let (db, worst, share) = replay::psnr(&out.rust, &out.python);
-        write_png(&dir.join("rust.png"), out.w, out.h, &out.rust)?;
+        file::save(&dir.join("rust.png"), &Img { w: out.w, h: out.h, c: 3, px: out.rust.clone() })?;
         let same = if db.is_infinite() { "identical".to_owned() } else { format!("{db:.2} dB, worst {worst}, {:.4} % of channels differ", share * 100.0) };
         let src = if out.source_mismatch.is_empty() { "sources as Python's".to_owned() } else { format!("sources differ: {}", out.source_mismatch.join(", ")) };
         println!(
@@ -343,5 +355,69 @@ pub fn dump(args: &[String]) -> Result<ExitCode, String> {
     let n = d.close()?;
     println!("  drops and both projections: {t_drops:.2} s");
     println!("{out}: {n} arrays; the analysis took {seconds:.2} s");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// waveform-engine dev all-visuals <song> [look,look]: one song, rendered in full in every visual: the channel look ("default")
+/// and every world, each a complete video at the quality in config.toml, into output\\all visuals\\<song>\\<nn visual>.mp4. For
+/// comparing the visuals on one song. The song's own video and its saved look are not touched.
+///
+/// A visual keeps its number and its seed from run to run, so a video made again after a change can be compared with the one
+/// before and lands on the same file name. New visuals are numbered after the old ones. A legacy visual is made only when it is
+/// asked for by name.
+fn all_visuals(args: &[String]) -> Result<ExitCode, String> {
+    use waveform_core::looks::{Picker, default_look, resolve, visuals};
+    use waveform_core::random::Random;
+    use waveform_core::{config, mood, scenes};
+    use waveform_image::cover;
+    // The numbers the first sets were made with (2026-12-08). Never reorder: append.
+    const ORDER: [&str; 18] = [
+        "emblem",
+        "aurora",
+        "blob",
+        "bokeh",
+        "clouds",
+        "cubes",
+        "eclipse",
+        "gridrun",
+        "mandala",
+        "nebula",
+        "ocean",
+        "orbit",
+        "ridgeline",
+        "saturn",
+        "skyline",
+        "default_v2",
+        "default_v3",
+        "default_v4",
+    ];
+    let title = args.first().ok_or("dev all-visuals <song> [look,look]")?;
+    let root = crate::root()?;
+    let cfg = config::load(&root, None, true)?;
+    let song = crate::stage::find_song(&cfg, Some(title), "preview_song")?;
+    let man = scenes::manifest(&root)?;
+    let mut later: Vec<&str> = visuals(&man).into_iter().filter(|v| !ORDER.contains(v)).collect();
+    later.sort_unstable();
+    let every: Vec<&str> = ORDER.into_iter().chain(later).collect();
+    let mut ids: Vec<String> = every.iter().filter(|v| man.get(v).is_some_and(|m| !m.has_role("legacy"))).map(|v| v.to_string()).collect();
+    if let Some(only) = args.get(1) {
+        ids = only.split(',').map(|v| resolve(v, &cfg, &man).map(|id| id.unwrap_or_else(|| v.to_owned()))).collect::<Result<_, _>>()?;
+    }
+    let name = crate::pipeline::title_of(&song);
+    let dst = root.join(cfg["output_dir"].as_str().unwrap_or("output")).join("all visuals").join(&name);
+    std::fs::create_dir_all(&dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    let f = crate::pipeline::prepare(&root, &song, &cfg)?;
+    let feel = mood::place(&mood::measure(&f, cover::lightness(&crate::stage::load_cover(&root, &cfg, &song)?)));
+    let picker = Picker::new(&root, &cfg)?;
+    for (n, id) in ids.iter().enumerate() {
+        let k = every.iter().position(|v| v == id).ok_or_else(|| format!("no visual {id}"))? + 1;
+        let shown = if id == default_look(&cfg) { "default" } else { id };
+        let out = dst.join(format!("{k:02} {shown}.mp4"));
+        let look = picker.choose(&name, !f.drops.is_empty(), &mut serde_json::Map::new(), &mut Random::new(k as u64), Some(feel), Some(id))?;
+        println!("[{}/{}] {shown}: {}", n + 1, ids.len(), crate::runner::describe(&look));
+        let made = crate::pipeline::render_song(&root, &song, &out, &cfg, &f, &look, &mut |_, _| ())?;
+        println!("      done in {:.0} s -> {}  flash {:.1}/s", made.seconds, out.display(), made.flash);
+    }
+    println!("{}", dst.display());
     Ok(ExitCode::SUCCESS)
 }
