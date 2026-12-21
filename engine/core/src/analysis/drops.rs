@@ -56,7 +56,7 @@ pub struct Found {
 }
 
 /// One drop of the song's list (config.toml [drops], the app's Drops sheet): its time, main or soft.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Pin {
     Seconds(f64),
     Text(String),

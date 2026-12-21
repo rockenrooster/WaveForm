@@ -7,6 +7,14 @@ mod checks;
 mod dev;
 mod dev_pictures;
 mod drop_score;
+mod http;
+mod make;
+mod pipeline;
+mod runner;
+mod speech;
+mod stage;
+mod stats;
+mod win;
 
 /// The project folder: the working directory or the nearest folder above it, or above this program, that holds
 /// `shaders\lib\common.glsl` (as stviz finds ROOT beside itself).
@@ -26,12 +34,13 @@ pub fn root() -> Result<PathBuf, String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
+        Some("make") => root().and_then(|r| make::main(&r, &args[1..])).map(|code| ExitCode::from(code as u8)),
         Some("dev") => dev::main(&args[1..]),
         Some("--version") | None => {
             println!("waveform-engine {}", env!("CARGO_PKG_VERSION"));
             Ok(ExitCode::SUCCESS)
         }
-        Some(other) => Err(format!("unknown command {other}: dev")),
+        Some(other) => Err(format!("unknown command {other}: make or dev")),
     };
     match result {
         Ok(code) => code,

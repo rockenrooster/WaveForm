@@ -175,15 +175,102 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     result
 }
 
+/// `os.path.realpath` then `os.path.normcase`: links followed as far as the path exists, small letters, backslashes.
+fn real(path: &Path) -> String {
+    let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let full = PathBuf::from(normpath(&full.to_string_lossy()));
+    let mut rest = Vec::new();
+    let mut at = full.as_path();
+    let found = loop {
+        if let Ok(p) = std::fs::canonicalize(at) {
+            break p;
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(up), Some(name)) => {
+                rest.push(name.to_owned());
+                at = up;
+            }
+            _ => break at.to_path_buf(),
+        }
+    };
+    let whole = rest.into_iter().rev().fold(found, |p, name| p.join(name));
+    let s = whole.to_string_lossy().to_lowercase();
+    match s.strip_prefix(r"\\?\unc\") {
+        Some(share) => format!(r"\\{share}"),
+        None => s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(s),
+    }
+}
+
 /// `inside(path, folder)`: path is folder or somewhere inside it (case and `..` ignored, as Windows does).
 pub fn inside(path: &Path, folder: &Path) -> bool {
-    let norm = |p: &Path| -> String {
-        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let s = p.to_string_lossy().to_lowercase();
-        s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(s)
-    };
-    let (p, f) = (norm(path), norm(folder));
+    let (p, f) = (real(path), real(folder));
     p == f || p.starts_with(&format!("{}\\", f.trim_end_matches(['\\', '/'])))
+}
+
+/// `os.path.normcase(os.path.normpath(a)) == ...`: two folders are the same as Windows writes them.
+pub fn same_folder(a: &str, b: &str) -> bool {
+    expand(a).to_lowercase() == b.replace('/', "\\").to_lowercase()
+}
+
+/// A look's title as a file's name may hold it ("again" when nothing of it may).
+pub fn file_name_of(title: &str) -> String {
+    let name: String = title.chars().filter(|c| !r#"<>:"/\|?*"#.contains(*c)).collect();
+    let name = crate::py::strip(&name);
+    if name.is_empty() { "again".into() } else { name.to_owned() }
+}
+
+/// Every look's name as a video of it is named ("Song (Opal).mp4"), small letters: each scene's title, and its id.
+fn look_names(root: &Path) -> std::collections::HashSet<String> {
+    let mut names = std::collections::HashSet::new();
+    for id in crate::scenes::scene_files(root, true) {
+        let src = std::fs::read(crate::scenes::scenes_dir(root).join(format!("{id}.glsl"))).unwrap_or_default();
+        let head = String::from_utf8_lossy(&src[..src.len().min(3200)]).chars().take(800).collect::<String>();
+        let title = head
+            .split("\"title\"")
+            .nth(1)
+            .and_then(|r| r.trim_start().strip_prefix(':'))
+            .and_then(|r| r.trim_start().strip_prefix('"'))
+            .and_then(|r| r.split_once('"'))
+            .map(|t| t.0);
+        names.insert(file_name_of(title.filter(|t| !t.is_empty()).unwrap_or(&id)).to_lowercase());
+        names.insert(id.to_lowercase());
+    }
+    names
+}
+
+/// {song: its video} for the songs that have one in out_dir: under the song's own name, else another video of it
+/// ("Song (Opal).mp4", "Song (Opal 2).mp4"), the newest. Only a look's name counts in the brackets: "Unseen (Halloween
+/// Edition)" is a song of its own, not Unseen made again.
+pub fn made(root: &Path, out_dir: &Path, songs: &[PathBuf]) -> std::collections::HashMap<PathBuf, PathBuf> {
+    let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let files: Vec<(String, PathBuf)> =
+        std::fs::read_dir(out_dir).into_iter().flatten().flatten().map(|e| (lower(&e.path()), e.path())).filter(|f| f.0.ends_with(".mp4")).collect();
+    let mut names = None;
+    let mut out = std::collections::HashMap::new();
+    for s in songs {
+        let stem = s.file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if let Some(own) = files.iter().find(|f| f.0 == format!("{stem}.mp4")) {
+            out.insert(s.clone(), own.1.clone());
+            continue;
+        }
+        let before = format!("{stem} (");
+        let mut newest: Option<(std::time::SystemTime, &PathBuf)> = None;
+        for (low, p) in &files {
+            let Some(inner) = low.strip_prefix(&before).and_then(|r| r.strip_suffix(").mp4")) else { continue };
+            let names = names.get_or_insert_with(|| look_names(root));
+            let bare = inner.rsplit_once(' ').filter(|(_, n)| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())).map_or(inner, |t| t.0);
+            if names.contains(inner) || names.contains(bare) {
+                let at = std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                if newest.is_none_or(|n| at > n.0) {
+                    newest = Some((at, p));
+                }
+            }
+        }
+        if let Some((_, p)) = newest {
+            out.insert(s.clone(), p.clone());
+        }
+    }
+    out
 }
 
 /// The settings' value at a path of keys, or None.
@@ -216,6 +303,33 @@ mod tests {
         assert_eq!(base.as_object().unwrap().keys().collect::<Vec<_>>(), vec!["a", "b", "c", "d"]);
         assert!(merge(&mut base, &json!({"a": 1})).is_err());
         assert!(merge(&mut base, &json!({"c": {"x": 1}})).is_err());
+    }
+
+    #[test]
+    fn a_songs_video_is_its_own_or_one_of_a_look() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = std::env::temp_dir().join(format!("waveform-made-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in
+            ["Alone.mp4", "Unseen (Halloween Edition).mp4", "Twice (Nebula).mp4", "Twice (Nebula 2).mp4", "Half (Nebula).part.mp4", "ByName (default_v4).mp4"]
+        {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let old = std::fs::File::options().write(true).open(dir.join("Twice (Nebula 2).mp4")).unwrap();
+        old.set_modified(std::time::UNIX_EPOCH).unwrap();
+        let songs = ["Alone", "Unseen", "Twice", "Half", "ByName", "Unseen (Halloween Edition)"].map(|s| PathBuf::from(format!("C:/songs/{s}.flac")));
+        let got = made(&root, &dir, &songs);
+        let video = |k: usize| got.get(&songs[k]).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+        assert_eq!(video(0).as_deref(), Some("Alone.mp4"));
+        assert_eq!(video(1), None); // a song of its own, not Unseen made again
+        assert_eq!(video(2).as_deref(), Some("Twice (Nebula).mp4")); // the newest
+        assert_eq!(video(3), None);
+        assert_eq!(video(4).as_deref(), Some("ByName (default_v4).mp4"));
+        assert_eq!(video(5).as_deref(), Some("Unseen (Halloween Edition).mp4"));
+        assert!(inside(&dir.join("not/there/../yet"), &dir) && inside(&dir, &dir) && !inside(&dir.join("..").join("other"), &dir));
+        drop(old);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((file_name_of("A: B?"), file_name_of("<>")), ("A B".into(), "again".into()));
     }
 
     #[test]

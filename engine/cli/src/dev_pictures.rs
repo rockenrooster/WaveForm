@@ -145,3 +145,54 @@ pub fn cover(args: &[String]) -> Result<ExitCode, String> {
     std::fs::write(out.join("index.json"), Value::Object(index).to_string()).map_err(|e| e.to_string())?;
     Ok(ExitCode::SUCCESS)
 }
+
+/// waveform-engine dev frames <request.json> <out folder>: whole frames as a video shows them, from this engine's own
+/// analysis on, for tools\parity\frames.py to compare with Python's. The request: {"song", "res": [w, h], "samples", "fps",
+/// "shots": [{"look", "at", "ring", "palette", "seed", "tuning", "lyrics": LRC text, "style"}]}; each shot's RGB goes to
+/// <k>.raw, and the frame it is to index.json.
+pub fn frames(args: &[String]) -> Result<ExitCode, String> {
+    use crate::stage::{Ask, Song, Stage, cover_art, frame_index};
+    use waveform_core::{cache, colors, config, lyrics, scenes};
+    use waveform_gpu::lyrics::{LAYOUT, Track};
+    let [request, out] = args else { return Err("dev frames <request.json> <out folder>".into()) };
+    let (root, out) = (crate::root()?, Path::new(out));
+    let req: Value = serde_json::from_slice(&std::fs::read(request).map_err(|e| format!("{request}: {e}"))?).map_err(|e| e.to_string())?;
+    let cfg = config::load(&root, None, true)?;
+    let path = Path::new(req["song"].as_str().ok_or("song")?).to_owned();
+    let n = |v: &Value, otherwise: u64| v.as_u64().unwrap_or(otherwise) as usize;
+    let f = cache::features(&root, &path, n(&req["fps"], 60))?;
+    let art = std::sync::Arc::new(cover_art(&root, &cfg, &path)?);
+    let mut song = Song::new(path, f, art);
+    let mut stage = Stage::new(&root, n(&req["res"][0], 1280), n(&req["res"][1], 720), n(&req["samples"], 4))?;
+    let names = scenes::palette_names(&root)?;
+    let mut index = Vec::new();
+    for (k, s) in req["shots"].as_array().into_iter().flatten().enumerate() {
+        let text = |key: &str, otherwise: &str| s[key].as_str().unwrap_or(otherwise).to_owned();
+        let ask = Ask {
+            palette: text("palette", "cover"),
+            ring: text("ring", "auto"),
+            no_disc: false,
+            seed: s["seed"].as_f64().unwrap_or(0.37),
+            tuning: colors::tuning(&s["tuning"], &names)?,
+        };
+        let world = stage.scene(&text("look", "emblem"))?;
+        stage.eng.lyrics = None;
+        stage.eng.layout = (0.0, 1.0);
+        if let Some(src) = s["lyrics"].as_str() {
+            let lines = lyrics::parse_lrc(src, Some(song.f.duration));
+            let meta = world.borrow().meta.clone();
+            let pal = stage.pal(&mut song, &meta, &ask)?;
+            stage.eng.lyrics = Some(Track::new(lines, &text("style", "karaoke"), &pal, "", !meta.is_emblem())?);
+            stage.eng.layout = LAYOUT;
+        }
+        let i = match &s["at"] {
+            Value::Number(at) if at.is_u64() => n(&s["at"], 0).min(song.f.n - 1), // a frame's number
+            at => frame_index(&song.f, &waveform_core::py::show(at))?,
+        };
+        let im = stage.shot(&cfg, &mut song, &world, i, &ask)?;
+        std::fs::write(out.join(format!("{k}.raw")), &im.px).map_err(|e| e.to_string())?;
+        index.push(i);
+    }
+    std::fs::write(out.join("index.json"), json!(index).to_string()).map_err(|e| e.to_string())?;
+    Ok(ExitCode::SUCCESS)
+}

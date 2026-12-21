@@ -253,7 +253,7 @@ pub fn hits_at(tab: &[Row], i: usize, fps: usize, hold: f64) -> (f64, [[f32; 4];
         let (ta, tau) = (0.09f32 * sm, 0.18f32 + 0.20f32 * sm);
         let rise = if age >= ta { 1.0 } else { f64::from(smooth32((age + inv) / (ta + inv))) };
         let x = if age - ta > 0.0 { age - ta } else { 0.0 };
-        let env = rise * f64::from((-x / tau).exp());
+        let env = rise * f64::from(np::exp32(-x / tau));
         if f64::from(amp) * env > kick {
             kick = f64::from(amp) * env;
         }
@@ -261,7 +261,7 @@ pub fn hits_at(tab: &[Row], i: usize, fps: usize, hold: f64) -> (f64, [[f32; 4];
             let (tz, tauz) = (ta * snap, tau * snap);
             let risez = if age >= tz { 1.0 } else { f64::from(smooth32((age + inv) / (tz + inv))) };
             let xz = if age - tz > 0.0 { age - tz } else { 0.0 };
-            let v = f64::from(zw) * risez * f64::from((-xz / tauz).exp());
+            let v = f64::from(zw) * risez * f64::from(np::exp32(-xz / tauz));
             if v > zoom {
                 zoom = v;
             }

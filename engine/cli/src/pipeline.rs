@@ -1,0 +1,292 @@
+//! One song, start to finish (stviz/pipeline.py): analysis, render, encode, flash check, sidecar.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+
+use serde_json::{Map, Value, json};
+use waveform_core::analysis::project::{Features, drop_mix};
+use waveform_core::colors::{self, Tuning};
+use waveform_core::looks::Look;
+use waveform_core::{cache, config, lyrics, motion, py, scenes, timing};
+use waveform_gpu::lyrics::{LAYOUT, Track};
+use waveform_gpu::{Engine, Shot, cover_px};
+use waveform_image::cover::{self, Dress, Memo};
+use waveform_image::title::{title_alpha, title_card};
+use waveform_media::encode::{self, Encoder, Gpu, Job};
+
+use crate::stage::{load_cover, reacting};
+use crate::stats::{CELLS, flash_rate, luminance_cells, thumb};
+
+/// smoothstep(0, length, x); a length of 0 means no fade.
+fn ramp(length: f64, x: f64) -> f64 {
+    if length <= 0.0 {
+        return 1.0;
+    }
+    let t = (x / length).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+pub fn title_of(song: &Path) -> String {
+    song.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The quality preset a job is made at (config.toml [quality]).
+pub fn preset(cfg: &Value) -> &Value {
+    &cfg["quality"][cfg["video"]["quality"].as_str().unwrap_or("")]
+}
+
+/// Analyse first, so the caller can pick the look knowing whether the song has drops. The job's own settings (its drop list,
+/// drops on or off, trim), through the same analysis stills and the Drops timeline read.
+pub fn prepare(root: &Path, song: &Path, cfg: &Value) -> Result<Features, String> {
+    let fps = preset(cfg)["fps"].as_u64().ok_or("the quality has no fps")? as usize;
+    cache::features_with(root, song, fps, cfg)
+}
+
+pub struct Stats {
+    pub frames: usize,
+    pub seconds: f64,
+    /// flashes a second at worst, and for how many seconds over 3
+    pub flash: f64,
+    pub flash_over_s: f64,
+    pub encoder: String,
+    pub encoder_note: Option<String>,
+}
+
+enum Failed {
+    /// The graphics card's encoder stopped, or wrote a video that does not show what was rendered.
+    Broken(String),
+    Other(String),
+}
+
+impl From<String> for Failed {
+    fn from(e: String) -> Failed {
+        Failed::Other(e)
+    }
+}
+
+/// Render f with look into out (an .mp4) plus out's .look.json. progress(done, total) per frame. Writes to a .part file first: an
+/// interrupted render never leaves a half video behind.
+///
+/// With [video] encoder = "gpu" the graphics card encodes, when one here can, at the quality preset's gpu_qp. Its video is
+/// checked against the frames that were rendered; if the encoder stopped or its video does not show what was rendered, the
+/// song is made again on the CPU, and the note says why.
+pub fn render_song(
+    root: &Path,
+    song: &Path,
+    out: &Path,
+    cfg: &Value,
+    f: &Features,
+    look: &Look,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<Stats, String> {
+    let wants = cfg["video"]["encoder"] == "gpu";
+    let gpu = if wants { encode::gpu_encoder() } else { None };
+    if wants && gpu.is_none() {
+        eprintln!("warning: no graphics card encoder works on this computer: the CPU encodes");
+    }
+    let said = |e: Failed| match e {
+        Failed::Broken(e) | Failed::Other(e) => e,
+    };
+    match render(root, song, out, cfg, f, look, progress, gpu.as_ref()) {
+        Err(Failed::Broken(e)) => {
+            eprintln!("warning: {}: {e}; made again on the CPU", title_of(song));
+            let mut stats = render(root, song, out, cfg, f, look, progress, None).map_err(said)?;
+            stats.encoder_note = Some(format!("The graphics card's video was not right ({e}): made again on the CPU."));
+            Ok(stats)
+        }
+        r => r.map_err(said),
+    }
+}
+
+/// None when the video shows what was rendered: at 12 moments spread over it (clear of the fades), the frame decoded from the
+/// file against the 16 x 9 luminance grid the flash check measured from the frame that was sent. Else what is wrong. Encoding
+/// moves a cell by a cd/m2 or two; a green or garbled picture by tens.
+fn differs(path: &Path, lum: &[[f32; CELLS]], fps: usize, w: usize, h: usize) -> Option<String> {
+    let n = lum.len();
+    let mut moments: Vec<usize> = (0..12).map(|k| (n as f64 * (0.1 + 0.8 * f64::from(k) / 11.0)) as usize).collect();
+    moments.dedup();
+    let mut worst = 0.0f64;
+    for i in moments {
+        let px = match encode::frame_at(&path.to_string_lossy(), i as f64 / fps as f64, w * h * 3) {
+            Ok(px) => px,
+            Err(e) => return Some(format!("its frame {i} {e}")),
+        };
+        let cells = luminance_cells(&thumb(&px, w, h));
+        let off = |j: usize| lum[j].iter().zip(&cells).map(|(a, b)| f64::from((b - a).abs())).sum::<f64>() / CELLS as f64;
+        let near = (i.saturating_sub(1)..=(i + 1).min(n - 1)).map(off).fold(f64::INFINITY, f64::min);
+        worst = worst.max(near);
+    }
+    eprintln!("video check: the decoded frames are within {worst:.1} cd/m2 of the rendered ones");
+    (worst >= 12.0).then(|| format!("its picture differs from the rendered one by {worst:.0} cd/m2"))
+}
+
+/// A file that goes when this does, unless it has been moved into place.
+struct Part<'a>(&'a Path);
+
+impl Drop for Part<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0);
+    }
+}
+
+/// render_song() with one encoder: the graphics card's or, None, the CPU.
+fn render(
+    root: &Path,
+    song: &Path,
+    out: &Path,
+    cfg: &Value,
+    f: &Features,
+    look: &Look,
+    progress: &mut dyn FnMut(usize, usize),
+    gpu: Option<&Gpu>,
+) -> Result<Stats, Failed> {
+    let q = preset(cfg);
+    let int = |k: &str| q[k].as_u64().map(|v| v as usize).ok_or_else(|| format!("the quality has no {k}"));
+    let (w, h, samples) = (int("width")?, int("height")?, int("samples")?);
+    let name = title_of(song);
+    let num = |a: &str, b: &str, otherwise: f64| cfg[a][b].as_f64().unwrap_or(otherwise);
+    let mode = cfg["title"]["show"].as_str().unwrap_or("intro");
+    let font = cfg["title"]["font"].as_str().unwrap_or("");
+    let t0 = Instant::now();
+    let part_path = out.with_extension("part.mp4");
+    let part = Part(&part_path);
+
+    let mut eng = Engine::new(root, w, h, samples)?;
+    eprintln!("gpu: {} | {} | {w}x{h} x{samples}", eng.ctx.renderer, eng.ctx.version); // which GPU and driver made it: engine.log, for a crash elsewhere
+    eng.song = motion::song_gain(look.mood); // a calm song hits softer than an intense one, even in its drops
+    eng.soft = motion::song_soft(look.mood); // and its hits are drawn smoother
+    let art = Arc::new(load_cover(root, cfg, song)?);
+    let mut a = eng.load(&look.main)?;
+    let mut b = look.drop.as_deref().map(|d| eng.load(d)).transpose()?;
+    let mut circle = eng.load(look.circle.as_deref().unwrap_or("circle_none"))?; // the disc is always on
+    eng.hit_soft = a.meta.num("hit_soft", 0.0); // a world that wants its hits softer than the song's (emblem)
+    eng.ring_soft = a.meta.num("ring_soft", 0.0); // or only the drop's ring (eclipse, skyline)
+    eng.ring_hold = a.meta.num("ring_hold", 0.0); // a drop's row kept longer (cymatics' wave train)
+
+    // The look's colours: from the cover, WaveForm's own or a named palette, or the song's own (the app's Colors)
+    let own = colors::song_tuning(cfg, &name, &scenes::palette_names(root)?);
+    let own = own.as_ref();
+    eng.react = reacting(cfg, own); // the owner's multipliers on the house reactions, or the song's own
+    (eng.cover_fit, eng.vignette, eng.cover_light) = colors::framing(own); // how much of its cover a look spreads behind shows, its vignette, its light
+    let (palette, cols) = cover::look_colors(root, &art, &look.palette, own)?;
+    let tuned = own.is_some_and(Tuning::recolored);
+    let discs: Vec<[f64; 3]> = std::iter::once(a.disc).chain(b.as_ref().map(|b| b.disc)).collect();
+    let dress = Dress {
+        root,
+        meta: &a.meta,
+        palette: &palette,
+        px: cover_px(h, &discs),
+        colors: (tuned || palette == "cover" || palette == "emblem").then_some(cols.as_slice()), // a named palette's backdrop: as before
+        badge: cfg["look"]["badge"].as_str().unwrap_or(""),
+        tuned,
+        disc: own.and_then(|t| t.badge.as_deref()),
+        equalizer: own.is_some_and(|t| t.equalizer),
+        fit: eng.cover_fit,
+        badge_recolor: cfg["look"]["badge_recolor"].as_bool().unwrap_or(true),
+        cover_recolor: cfg["look"]["cover_recolor"].as_bool().unwrap_or(false),
+    };
+    let (back, sprite) = dress.dress(&art, &mut Memo::default())?;
+    eng.set_art(&back)?; // the cover's square, enlarged with firm edges (the channel look: its backdrop)
+    eng.set_cover(Some(&sprite))?; // the cover in the disc (the channel look, or a badge the song picked: the badge)
+    if mode != "off" {
+        eng.set_overlay(&title_card(w, h, &name, cfg["title"]["artist"].as_str().unwrap_or(""), font)?)?;
+    }
+    let mix = if b.is_some() { drop_mix(f, num("look", "drop_scene_share", 0.35), 12.0) } else { vec![0.0; f.n] };
+    let pal: Vec<[f32; 3]> = cols.iter().map(|h| colors::hex_to_linear(h)).collect();
+    // Lyrics, on every look, when the song has them (lyrics/<title>.lrc). On the Default looks the figure makes room under them
+    // (the engine applies the layout to those only).
+    if timing::wanted(cfg, &name) {
+        let lines = lyrics::load(root, &name, Some(f.duration));
+        if !lines.is_empty() {
+            eng.lyrics = Some(Track::new(lines, &timing::style_for(cfg, &name), &pal, font, !a.meta.is_emblem())?);
+            eng.layout = if cfg["look"]["lyrics_room"].as_bool().unwrap_or(true) { LAYOUT } else { (0.0, 1.0) }; // Settings: Make room
+        }
+    }
+
+    let (crf, qp) = (cfg["video"]["crf"].as_i64().unwrap_or(16), q["gpu_qp"].as_i64().unwrap_or(16));
+    let mut enc = Encoder::open(&Job {
+        out: &part_path.to_string_lossy(),
+        w,
+        h,
+        fps: f.fps,
+        audio: &song.to_string_lossy(),
+        duration: f.duration,
+        start: 0.0,
+        crf,
+        preset: cfg["video"]["preset"].as_str().unwrap_or("medium"),
+        gpu,
+        qp,
+    })?;
+    let mut lum: Vec<[f32; CELLS]> = Vec::with_capacity(f.n); // per-frame luminance grid for the flash check
+    let (fade_in, fade_out) = (num("timing", "fade_in", 0.0), num("timing", "fade_out", 0.0));
+    for i in 0..f.n {
+        let t = i as f64 / f.fps as f64;
+        let fade = ramp(fade_in, t) * ramp(fade_out, f.duration - t);
+        let overlay = title_alpha(t, mode) * eng.lyrics.as_ref().map_or(1.0, |l| 1.0 - l.presence(t)); // it gives way to lyrics
+        let shot = Shot { mix: f64::from(mix[i]), pal: &pal, seed: look.seed, fade, overlay };
+        let frame = eng.frame(f, i, &mut a, b.as_mut(), Some(&mut circle), &shot);
+        lum.push(luminance_cells(&thumb(&frame, w, h)));
+        if enc.write(&frame).is_err() {
+            return Err(match gpu {
+                Some(g) => Failed::Broken(format!("the {} encoder stopped at frame {i}", g.maker)),
+                None => Failed::Other("ffmpeg stopped while encoding (disk full? see its message above)".into()),
+            });
+        }
+        progress(i + 1, f.n);
+    }
+    let code = enc.finish().map_err(|e| e.to_string())?;
+    if code != 0 {
+        return Err(match gpu {
+            Some(g) => Failed::Broken(format!("the {} encoder failed (exit code {:#x})", g.maker, code as u32)),
+            None => Failed::Other(format!("ffmpeg failed with exit code {code}")),
+        });
+    }
+    if gpu.is_some()
+        && let Some(wrong) = differs(&part_path, &lum, f.fps, w, h)
+    {
+        return Err(Failed::Broken(wrong));
+    }
+
+    // the scenes were tuned on two songs; this covers every other song x scene x palette x seed
+    let flashes = flash_rate(&lum, f.fps, 160.0);
+    let stats = Stats {
+        frames: f.n,
+        seconds: t0.elapsed().as_secs_f64(),
+        flash: flashes.iter().copied().fold(0.0, f64::max),
+        flash_over_s: flashes.iter().filter(|v| **v > 3.0).count() as f64 / f.fps as f64,
+        encoder: encode::describe(gpu, crf, qp),
+        encoder_note: None,
+    };
+    if let Err(e) = std::fs::rename(&part_path, out) {
+        return Err(Failed::Other(match e.raw_os_error() {
+            Some(5 | 32 | 33) => format!("could not overwrite \"{}\": is it open in a video player?", out.file_name().unwrap_or_default().to_string_lossy()),
+            _ => e.to_string(),
+        }));
+    }
+    std::mem::forget(part); // it is the video now
+    sidecar(out, cfg, f, look, &circle.id, &cols, own, &stats);
+    Ok(stats)
+}
+
+/// The song's look beside its video: never half a file after a crash. The video is made by now: a sidecar held open is a
+/// warning, not a failure.
+fn sidecar(out: &Path, cfg: &Value, f: &Features, look: &Look, circle: &str, cols: &[String], own: Option<&Tuning>, stats: &Stats) {
+    let side = out.with_extension("look.json");
+    let mut all = Map::new();
+    let old: Option<Value> = std::fs::read_to_string(&side).ok().and_then(|s| serde_json::from_str(&s).ok());
+    if let Some(measures) = old.as_ref().and_then(|o| o.get("measures")) {
+        all.insert("measures".into(), measures.clone()); // the song's raw mood measures (dev replan-looks) survive a re-render
+    }
+    let new = json!({
+        "main": look.main, "drop": look.drop, "circle": circle, "palette": look.palette, "colors": cols, "own_colors": own.map(Tuning::json),
+        "seed": look.seed, "mood": look.mood.map(|(e, b)| [e, b]), "drops": f.drops.iter().map(|d| [d.0, d.1]).collect::<Vec<_>>(),
+        "duration": f.duration, "quality": cfg["video"]["quality"], "encoder": stats.encoder, "flash": stats.flash, "flash_over_s": stats.flash_over_s,
+    });
+    if let Value::Object(new) = new {
+        all.extend(new);
+    }
+    if let Err(e) = config::write_atomic(&side, py::dumps(&Value::Object(all), None, true).as_bytes()) {
+        eprintln!("warning: {} was not written ({e}); looks.json still keeps the look", side.file_name().unwrap_or_default().to_string_lossy());
+    }
+}

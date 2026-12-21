@@ -16,3 +16,4 @@ half = "2.7"
 rayon = "1.12"
 serde_json = { workspace = true }
 toml = { version = "1", features = ["preserve_order"] }
+regex = "1"

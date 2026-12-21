@@ -166,6 +166,30 @@ pub fn percentile_axis0<T: Float>(x: &[T], cols: usize, q: f64) -> Vec<T> {
         .collect()
 }
 
+/// np.exp of a float32: numpy's own AVX2 loop (Cody and Waite's reduction, a rational polynomial, fused multiply-adds),
+/// which the C runtime's expf is not.
+#[allow(clippy::excessive_precision)]
+pub fn exp32(x: f32) -> f32 {
+    const MAGIC: f32 = 12582912.0; // 1.5 x 2^23: adding and taking it away rounds to a whole number
+    if x.is_nan() {
+        return x;
+    }
+    if x >= 88.722_84 {
+        return f32::INFINITY;
+    }
+    if x <= -103.972_084 {
+        return 0.0;
+    }
+    let k = (x * std::f32::consts::LOG2_E + MAGIC) - MAGIC;
+    let r = k.mul_add(-1.428_606_8e-6, k.mul_add(-6.931_457_5e-1, x));
+    let top = [6.757_897e-3, 5.114_512e-2, 2.473_615_4e-1, 7.257_664_6e-1, 1.0].into_iter().fold(5.082_762_6e-4f32, |n, p| n.mul_add(r, p));
+    let under = 2.159_509_4e-2f32.mul_add(r, -2.742_335_4e-1).mul_add(r, 1.0);
+    // 2^k in two steps, so that a result under the smallest normal number is still rounded once
+    let half = (k * 0.5).trunc();
+    let two = |k: f32| f32::from_bits(((k as i32 + 127) as u32) << 23);
+    top / under * two(half) * two(k - half)
+}
+
 /// `np.hanning(m)`: 0.5 + 0.5 cos(pi k / (m - 1)) for k = 1 - m, 3 - m, ... m - 1, in double precision.
 pub fn hanning(m: usize) -> Vec<f64> {
     match m {
@@ -638,5 +662,45 @@ mod tests {
         assert_eq!((e[0], e[129]), (30.0, 16000.0));
         assert_eq!(rfftfreq(4096, 1.0 / 48000.0)[1], 11.71875);
         assert_eq!(linspace(0.0, 1.0, 5), vec![0.0, 0.25, 0.5, 0.75, 1.0]);
+    }
+
+    #[test]
+    fn exp_of_a_float32_is_numpys() {
+        for (x, y) in [
+            (3230204122, 1013087686),
+            (3239026686, 956594491),
+            (3245470894, 881939817),
+            (3243571608, 903761248),
+            (3243902182, 899821832),
+            (3242403477, 917065883),
+            (3229504971, 1016725246),
+            (3247536324, 844738218),
+            (3242750129, 913526265),
+            (3229978024, 1014777426),
+            (3231347524, 1006849273),
+            (3237835963, 968781488),
+            (3247117458, 854718532),
+            (3243039110, 909685404),
+            (3223674538, 1033540775),
+            (3202345657, 1059409944),
+            (3233507185, 993757580),
+            (3246801573, 861732948),
+            (3223027115, 1035231656),
+            (3246790851, 862032195),
+            (3254859650, 673729662),
+            (3253706248, 702351917),
+            (3250592981, 774092301),
+            (3263992216, 214051027),
+            (3261717186, 357140024),
+            (1108956595, 1528693056),
+            (3264886268, 131650152),
+            (3250184667, 783440346),
+            (0, 1065353216),
+            (3199750636, 1060281066),
+            (3212836864, 1052531377),
+            (1065353216, 1076754517),
+        ] {
+            assert_eq!(exp32(f32::from_bits(x)).to_bits(), y, "exp({})", f32::from_bits(x));
+        }
     }
 }

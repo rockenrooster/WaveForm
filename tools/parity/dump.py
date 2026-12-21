@@ -519,6 +519,75 @@ def pictures(a) -> None:
     print(f"{folder}: cover.png {(folder / 'cover.png').stat().st_size} bytes, pictures.json {(folder / 'pictures.json').stat().st_size}")
 
 
+def timing(a) -> None:
+    """core::timing's reference answers: made-up lyrics, a made-up listener."""
+    import random
+    from stviz import lyrics as L, timing as T
+    rnd = random.Random(4)
+    vocab = ("above the clouds a sea of white I'm safe as can be unstoppable never look back when night falls we are lights in "
+             "your eyes burning brighter every single day hold on to me don't let go caf\u00e9 \u00fcber alles 99 times").split()
+    texts = [
+        '"Intro"\n[Chorus]\nAbove the clouds, a sea of white (white)\n(Oh-oh, oh-oh)\n\nUp here (up here), I\u2019m safe as I can be\nUnstoppable (Unstop-\npable)\n',
+        "[Verse 1: Name]\nChorus x2\n(Verse 2)\nInstrumental break\nIntro - Instrumental\nPre-Chorus 2:\nVerse 1 (live):\n[Drop]\nBridge\nBreak the silence\nDrop it low\nEnd of the road\n(Break it down)\n"
+        "Hook, line and sinker\nDrop!\nend\nVERSE II\nverse two again\nSolo \u2013 part 2\n[a b c]\n[a b c d]\n[12:30 am]\nOutro\u00e9\n...\nbe (oh) , now\n\u5149\u306e\u4e2d\u3067\n",
+        "  spaced \t out  words \r\nnext\u2028line ( open\nstill ) shut\n",
+    ]
+    out: dict = {"written": [[x, s, T.written_lines(x, s)] for x in texts for s in (False, True)], "match": [], "carry": [], "time": []}
+
+    def line():
+        return " ".join(rnd.choice(vocab) for _ in range(rnd.randint(1, 8))) + rnd.choice(["", "", "!", ","])
+
+    def hear(words, start):
+        """The words as a model might hear them: some missed, some misheard, some made up."""
+        at, got = start, []
+        for w in words:
+            at += rnd.uniform(0.05, 0.5) + (rnd.uniform(3, 9) if rnd.random() < 0.05 else 0.0)
+            if rnd.random() < 0.18:
+                continue
+            if rnd.random() < 0.12:
+                w = rnd.choice([w[:-1] or w, w + "s", w.replace("a", "e"), rnd.choice(vocab)])
+            if rnd.random() < 0.06:
+                got.append([rnd.choice(vocab), round(at, 2), round(at + 0.1, 2)])
+            got.append([w, round(at, 2), round(at + rnd.uniform(0.1, 0.6), 2)])
+        return got
+    for n in range(12):
+        words = [w for _ in range(rnd.randint(1, 9)) for w in line().split()]
+        heard = hear(words, rnd.uniform(0, 20))
+        times, hits = T.match(words, [tuple(h) for h in heard])
+        length = rnd.uniform(20, 200)
+        out["match"].append({"words": words, "heard": heard, "times": [times, hits], "duration": length, "filled": T.fill(words, times, length)})
+    for n in range(8):
+        lines = [line() for _ in range(rnd.randint(2, 9))]
+        ws = [w for l in lines for w in l.split()]
+        lrc = T.to_lrc(lines, T.fill(ws, [None] * len(ws), 60.0), "Song", T.HAND, {1: "odd"}) + "[--:--.--]kept without a time\n[00:59.00]the last one\n"
+        fresh = []
+        for l in lines + ["kept without a time", "the last one"]:
+            r = rnd.random()
+            fresh += [l] if r < 0.5 else [l + " more"] if r < 0.7 else [line(), l.upper()] if r < 0.85 else []
+        out["carry"].append([lrc, fresh, T.carry_times(L.editor_lines(lrc), fresh)])
+    real = T._Ear
+    for n in range(10):
+        text = "\n".join(line() for _ in range(rnd.randint(2, 10)))
+        heard, seconds, asked = hear(text.split(), rnd.uniform(0, 20)), 120.0, []
+
+        class Ear:
+            audio = range(int(seconds * 16000))
+            def __init__(self, path, words): pass
+            def hear(self, say): return [tuple(h) for h in heard]
+            def place(self, words, t0, t1):
+                k = len(words.split())
+                got = None if rnd.random() < 0.3 else [[round(t0 + (t1 - t0) * q / k, 3), round(t0 + (t1 - t0) * (q + 0.8) / k, 3)] for q in range(k)]
+                asked.append([[words, t0, t1], got])
+                return got and [tuple(g) for g in got]
+        T._Ear = Ear
+        lrc, share = T.time_lyrics(Path("x"), text, 0.0, "Song")
+        out["time"].append({"text": text, "heard": heard, "seconds": seconds, "asked": asked, "lrc": lrc, "share": share})
+    T._Ear = real
+    path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "timing.json"
+    path.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8", newline="\n")
+    print(f"{path}: {path.stat().st_size} bytes")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -541,10 +610,12 @@ def main() -> None:
     p.add_argument("--out")
     p = sub.add_parser("pictures")
     p.add_argument("--out")
+    p = sub.add_parser("timing")
+    p.add_argument("--out")
     p = sub.add_parser("fft")
     p.add_argument("--out")
     a = ap.parse_args()
-    {"gpu": gpu, "rng": rng, "np": np_fixture, "fft": fft_fixture, "colors": colors, "lyrics": lyrics, "looks": looks, "pictures": pictures}[a.cmd](a)
+    {"gpu": gpu, "rng": rng, "np": np_fixture, "fft": fft_fixture, "colors": colors, "lyrics": lyrics, "looks": looks, "pictures": pictures, "timing": timing}[a.cmd](a)
 
 
 if __name__ == "__main__":

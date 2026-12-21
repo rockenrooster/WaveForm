@@ -35,7 +35,7 @@ pub fn file_id(song: &Path) -> std::io::Result<String> {
     Ok(format!("{}:{ns}", m.len()))
 }
 
-fn key(song: &Path, extras: &[String]) -> Result<String, String> {
+pub fn key(song: &Path, extras: &[String]) -> Result<String, String> {
     let resolved = std::fs::canonicalize(song).unwrap_or_else(|_| song.to_path_buf());
     let id = file_id(song).map_err(|e| format!("{}: {e}", song.display()))?;
     Ok(fnv(&format!("{}|{id}|{ANALYSIS_V}|{}", resolved.display(), extras.join("|"))))
@@ -256,6 +256,10 @@ impl Cache {
         Cache { dir: root.join(".cache").join("analysis-rs") }
     }
 
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     /// `heard(song, trim)`: listen() of the song, kept on disk, its PCM and low-passed copy as float16.
     pub fn heard(&self, song: &Path, trim: bool) -> Result<Arc<Heard>, String> {
         self.prune();
@@ -301,7 +305,9 @@ impl Cache {
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).map_or(0, |d| d.as_secs());
-                if ((name.ends_with(".bin") || name.ends_with(".json")) && age > UNUSED_DAYS * 86400) || (name.ends_with(".tmp") && age > 86400) {
+                if ((name.ends_with(".bin") || name.ends_with(".json") || name.ends_with(".png")) && age > UNUSED_DAYS * 86400)
+                    || (name.ends_with(".tmp") && age > 86400)
+                {
                     let _ = std::fs::remove_file(e.path());
                 }
             }
@@ -317,7 +323,7 @@ fn read(path: &Path) -> Option<Vec<u8>> {
 }
 
 /// A file read is marked as used (its modified time), for the pruning.
-fn touch(path: &Path) {
+pub fn touch(path: &Path) {
     if let Ok(f) = std::fs::OpenOptions::new().append(true).open(path) {
         let _ = f.set_modified(std::time::SystemTime::now());
         let _ = (&f).flush();
@@ -376,17 +382,40 @@ pub fn kept_drops(song: &Path, cfg: &Value, pins: Option<&[Pin]>) -> Option<Kept
     (!out.is_empty()).then_some(out)
 }
 
-/// `features(song, fps, pins="config")`: the analysis with the settings in force (the song's drop list in them, its
-/// kept snapshot, drop finding on or off, trim).
+/// `features(song, fps, pins="config")`: the analysis with the settings in force (config.toml, then user.json).
 pub fn features(root: &Path, song: &Path, fps: usize) -> Result<Features, String> {
-    let cfg = config::load(root, None, true)?;
-    let trim = cfg["timing"]["trim_silence"].as_bool().unwrap_or(true);
-    let stem = song.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let pins = cfg.get("drops").and_then(|d| d.get(&stem)).and_then(pins_of);
-    let kept = kept_drops(song, &cfg, pins.as_deref());
-    let find = cfg["timing"].get("drops").and_then(Value::as_bool).unwrap_or(true);
-    Cache::new(root).analysis(song, fps, pins.as_deref(), find, trim, kept.as_ref())
+    features_with(root, song, fps, &config::load(root, None, true)?)
 }
 
-#[allow(dead_code)]
-fn _unused(_: &mut dyn Write) {}
+/// The analysis with these settings: the song's drop list in them, its kept snapshot, drop finding on or off, trim.
+pub fn features_with(root: &Path, song: &Path, fps: usize, cfg: &Value) -> Result<Features, String> {
+    let a = Asked::of(song, cfg);
+    Cache::new(root).analysis(song, fps, a.pins.as_deref(), a.find, a.trim, a.kept.as_ref())
+}
+
+/// What a song's analysis depends on besides its file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    pub pins: Option<Vec<Pin>>,
+    pub kept: Option<Kept>,
+    pub find: bool,
+    pub trim: bool,
+}
+
+impl Asked {
+    pub fn of(song: &Path, cfg: &Value) -> Asked {
+        let stem = song.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let pins = cfg.get("drops").and_then(|d| d.get(&stem)).and_then(pins_of);
+        Asked {
+            kept: kept_drops(song, cfg, pins.as_deref()),
+            pins,
+            find: cfg["timing"].get("drops").and_then(Value::as_bool).unwrap_or(true),
+            trim: cfg["timing"]["trim_silence"].as_bool().unwrap_or(true),
+        }
+    }
+
+    /// While it is the same, so is the analysis (not the frame rate's: every rate is projected from one analysis).
+    pub fn key(&self, song: &Path) -> Result<String, String> {
+        key(song, &[format!("{self:?}")])
+    }
+}

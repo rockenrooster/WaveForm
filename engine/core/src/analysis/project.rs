@@ -2,6 +2,7 @@
 //! curves read at each frame's moment, every event put on its nearest frame once, the envelopes built on those frames.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::beats::{Beats, picture_beats};
 use super::curves::{acc, env_f32, impulse, sample};
@@ -16,6 +17,8 @@ pub const SCALARS: [&str; 14] = ["bass", "mid", "high", "level", "energy", "kick
 /// The analysis on a video's frames (analyze.Features).
 #[derive(Clone, Debug)]
 pub struct Features {
+    /// this projection and no other: what is worked out from it is kept by this
+    pub id: u64,
     pub fps: usize,
     pub n: usize,
     pub duration: f64,
@@ -197,7 +200,9 @@ pub fn project(h: &Arc<Heard>, part: &Part, fps: usize) -> Features {
         };
         s.push((name, v));
     }
+    static MADE: AtomicU64 = AtomicU64::new(1);
     Features {
+        id: MADE.fetch_add(1, Ordering::Relaxed),
         fps,
         n,
         duration: n as f64 / fps as f64,

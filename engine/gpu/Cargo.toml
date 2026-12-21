@@ -11,6 +11,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+waveform-core = { workspace = true }
+waveform-image = { workspace = true }
 glow = "0.18"
 serde_json = { workspace = true }
 
