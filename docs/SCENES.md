@@ -236,6 +236,20 @@ The scene's file holds the shaders beside `scene()`, whole, with their own `main
   textures too, so a grain can go behind a solid.
 - Two neighbours that share a curved edge with vertices of their own leave a hair of a gap. Let them overlap by a pixel
   while they are meant to be one. `tests/acceptance.py` (5k) looks for gaps in the whole sheet.
+- **Solids must not go through each other** (the owner, of Kintsugi's first draft: "lots of z fighting in the shards"). Random
+  places, turns and leans for hundreds of pieces always do somewhere, and stills at half size do not show it. Give the motion
+  a rule that keeps them apart whatever the numbers are: Kintsugi moves every middle straight out from one point, the farther
+  the farther out it is, and turns the whole as one, so no piece ever lies over another seen from the front, and depth is free.
+  Then measure it: `tools/kintsugi_check.py` reads the pieces' places back from the vertex stage itself.
+- **A fine bright edge that moves more than about 8 px a frame shows as separate lines**, which looks like z fighting too:
+  ask for more sub-samples (`MORE`) by how quick things really are, or slow them down.
+- **Heavy things have no jolts**: speed that starts or stops within a frame reads as an error, however well it sits on the
+  beat. Let light carry the beat, and let the pieces follow with a swell (a rise of 0.15 s or more). What comes to rest needs
+  no speed, and no change of speed, at its end (`kintsugi._glide`).
+- Judge finished video by numbers as well: the share of the picture that goes one way and straight back within a frame
+  (flicker), and the biggest step in how much of it changes (a jolt). Kintsugi's return went from 14 % and 21 to 3 % and 2.
+- Hold a shadow look-up against the surface's own slope (`shaded` in `kintsugi.glsl`), not one fixed bias: a leaning piece
+  shades itself otherwise.
 
 ## 2. Art direction (the rules that make it look expensive)
 

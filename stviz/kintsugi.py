@@ -22,6 +22,7 @@ HALF = (2.42, 1.50)               # the sheet's half size (the frame's is 16/9 x
 SLIVERS = 96                      # round the badge, the same bands left and right
 PLATE, SHARD = 0.41, 0.150        # how big a plate and a shard are, as a share of their distance from the badge
 FLOATS = 20                       # a vertex: five vec4s (_solid)
+TAPER = 0.30                      # how far in a piece's underside is, as a share of its thickness: room to lean beside the next
 FAR = 0.05                        # a crack further off than this from a point of the glaze does not matter to it
 
 
@@ -130,6 +131,12 @@ def fracture(seed: float):
     n = int(rng.integers(11, 15))                                                     # the first cracks
     v = (np.arange(n) + rng.uniform(-0.26, 0.26, n)) * 2 * np.pi / n + rng.uniform(0, 2 * np.pi)
     lean = rng.normal(0.0, 0.16, n)
+    for _ in range(200):                                                              # no two of them may meet on the way out
+        far = v + lean
+        tight = np.maximum(0.4 * 2 * np.pi / n - (np.append(far[1:], far[0] + 2 * np.pi) - far), 0.0) / 2
+        if tight.max() < 1e-6:
+            break
+        lean += np.roll(tight, 1) - tight
     plates = []
     for i in range(n):
         a, b = v[i], v[(i + 1) % n] + (2 * np.pi if i == n - 1 else 0)
@@ -213,6 +220,60 @@ def _from(o, p, which):
     return np.minimum(np.sqrt(np.where(on, far, np.inf).min(2)), FAR)
 
 
+def _inset(o, by):
+    """The outlines drawn in by `by` (a piece): every edge by the same, less only where a sharp tip has not the room, so that
+    no edge crosses the one over against it or turns round."""
+    xy, nx, pc = o.xy, o.next, o.piece
+    e = xy[nx] - xy
+    e /= np.maximum(np.hypot(e[:, 0], e[:, 1])[:, None], 1e-9)
+    out = np.stack([e[:, 1], -e[:, 0]], 1)
+    both = out + out[o.prev]
+    mit = both / (np.maximum((both * both).sum(1, keepdims=True), 0.35) * 0.5)   # so that every edge moves in by the same
+    long_ = np.maximum(np.hypot(mit[:, 0], mit[:, 1]), 1e-9)
+    # from each vertex straight in: how far to the outline's other side
+    cross = lambda a, b: a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+    n, slot = np.arange(len(xy)), np.arange(len(xy)) - o.start[pc]
+    p, d = o.padded(xy, 0.0)[:, :, None], o.padded(-mit / long_[:, None], 0.0)[:, :, None]
+    a, seg = o.padded(xy, 0.0)[:, None], o.padded(xy[nx] - xy, 0.0)[:, None]
+    det = cross(d, seg)
+    det = np.where(np.abs(det) < 1e-12, np.inf, det)
+    t, u = cross(a - p, seg) / det, cross(a - p, d) / det
+    t = np.where((u >= 0.0) & (u <= 1.0) & (t > 1e-7) & (np.abs(det) < np.inf), t, np.inf)
+    t[pc, slot, slot] = np.inf                                             # not the two edges it stands on itself
+    t[pc, slot, o.prev - o.start[pc]] = np.inf
+    way = np.minimum(by[pc], 0.42 * t.min(2)[pc, slot] / long_)
+    for _ in range(40):
+        q = xy - mit * way[:, None]
+        turned = np.flatnonzero(((q[nx] - q) * e).sum(1) <= 0.0)
+        if not len(turned):
+            break
+        way[turned] *= 0.6
+        way[nx[turned]] *= 0.6
+    return xy - mit * way[:, None]
+
+
+def _hub(o, q):
+    """Where the triangles of each piece's flat part (outline q) meet: its middle, or for a hollow one, whose middle does not
+    see all of its outline, a place that does."""
+    e = q[o.next] - q
+    e /= np.maximum(np.hypot(e[:, 0], e[:, 1])[:, None], 1e-9)
+    inward = np.stack([-e[:, 1], e[:, 0]], 1)
+
+    def sees(h):                                                           # how far inside its worst edge each is, and which that is
+        d = o.padded(((h[o.piece] - q) * inward).sum(1), np.inf)
+        k = d.argmin(1)
+        return d[np.arange(len(d)), k], o.start + k
+    h = o.mid.copy()
+    room, edge = sees(h)
+    hollow, best, most = room <= 2e-4, h.copy(), room.copy()
+    for k in range(200 if hollow.any() else 0):
+        h += inward[edge] * (0.10 * np.sqrt(np.abs(o.area)) / (1.0 + 0.15 * k))[:, None]
+        room, edge = sees(h)
+        better = room > most
+        best[better], most[better] = h[better], room[better]
+    return np.where(hollow[:, None], best, o.mid)
+
+
 def _solids(o, plate, rnd, kind, size, thick) -> np.ndarray:
     """All pieces' triangles, FLOATS a vertex:
       0  place on the sheet x, y; height z (0 the glaze, down to -thick); how far from the nearest long crack
@@ -226,11 +287,12 @@ def _solids(o, plate, rnd, kind, size, thick) -> np.ndarray:
     e /= np.maximum(np.hypot(e[:, 0], e[:, 1])[:, None], 1e-9)
     nrm = np.stack([e[:, 1], -e[:, 0]], 1)                                 # outward
     both = nrm + nrm[o.prev]
-    mit = both / (np.maximum((both * both).sum(1, keepdims=True), 0.35) * 0.5)   # so that every edge moves in by the same
     vn = both / np.maximum(np.hypot(both[:, 0], both[:, 1])[:, None], 1e-9)
     inr = np.minimum.reduceat(np.abs(((xy - o.mid[pc]) * nrm).sum(1)), o.start)
     rim = np.minimum(0.0145, 0.42 * inr)
-    b, thin, r = rim[pc][:, None], thick[pc][:, None], inr[pc][:, None]
+    b, thin = rim[pc][:, None], thick[pc][:, None]
+    inner, under = _inset(o, rim), _inset(o, np.minimum(TAPER * thick, 0.30 * inr))
+    between = lambda p, k: xy + k * (p - xy)
     corner = np.exp(-(o.gap / (0.010 + 0.05 * size[pc])) ** 2)
     head = np.concatenate([o.mid, plate, rnd, size[:, None], inr[:, None]], 1)
     long_, short = o.tags == 1, o.tags >= 2
@@ -260,22 +322,22 @@ def _solids(o, plate, rnd, kind, size, thick) -> np.ndarray:
     def strip(a, c):                                                       # quads between two rows
         out.append(np.stack([a[0], a[1], c[1], a[0], c[1], c[0]], 1).reshape(-1, FLOATS))
 
-    def fan(e0, e1, z, d1, d2, nz, face):
-        hub = fill(n, o.mid[pc], z, d1, d2, np.array([0.0, 0.0, nz]), face, pc, o.tags, 0.0)
+    def fan(e0, e1, at, z, d1, d2, nz, face):
+        hub = fill(n, at[pc], z, d1, d2, np.array([0.0, 0.0, nz]), face, pc, o.tags, 0.0)
         out.append(np.stack([e0, e1, hub], 1).reshape(-1, FLOATS))
 
     lip = -0.30 * b[:, 0]
-    top = [row(xy, lip, 0.80, 0.0), row(xy - mit * b * 0.42, -0.05 * b[:, 0], 0.32, 0.0), row(xy - mit * b, np.zeros(n), 0.0, 0.0)]
+    top = [row(xy, lip, 0.80, 0.0), row(between(inner, 0.42), -0.05 * b[:, 0], 0.32, 0.0), row(inner, np.zeros(n), 0.0, 0.0)]
     strip(top[0], top[1])
     strip(top[1], top[2])
-    fan(*top[2], 0.0, *(_from(o, o.mid[:, None], w)[pc, 0] for w in (long_, short)), 1.0, 0.0)
+    hub = _hub(o, inner)
+    fan(*top[2], hub, 0.0, *(_from(o, hub[:, None], w)[pc, 0] for w in (long_, short)), 1.0, 0.0)
     # the broken side: in two rows, the lower one drawn in a little, as a break runs
-    under = xy - mit * np.minimum(0.22 * thin, 0.30 * r)
-    side = [row(p, z, 1.0, 1.0, nz=-0.12) for p, z in ((xy, lip), (xy - mit * np.minimum(0.05 * thin, 0.10 * r), -0.52 * thin[:, 0]), (under, -thin[:, 0]))]
+    side = [row(p, z, 1.0, 1.0, nz=-0.12) for p, z in ((xy, lip), (between(under, 0.36), -0.52 * thin[:, 0]), (under, -thin[:, 0]))]
     strip(side[1], side[0])
     strip(side[2], side[1])
     low = row(under, -thin[:, 0], 0.0, 2.0, nz=-1.0)
-    fan(low[1], low[0], -thin[:, 0], thin[:, 0], 0.0, -1.0, 2.0)
+    fan(low[1], low[0], _hub(o, under), -thin[:, 0], thin[:, 0], 0.0, -1.0, 2.0)
     return np.concatenate(out)
 
 
@@ -330,12 +392,17 @@ def _threads(o, middle, rnd, kind, size, rng) -> np.ndarray:
 # --------------------------------------------------------------------------------------------- the song
 
 KICKS = 8                         # the last kicks: each runs out through the sheet as a wave
-ROWS = 4 + KICKS // 2
+ROWS = 5 + KICKS // 2
 AGES = np.zeros((ROWS, 4), bool)  # which of a frame's numbers count seconds (gl.Solid): they run on inside the frame
-AGES[1, 0] = True
-AGES[4:, 0::2] = True
+AGES[1, 0] = AGES[8, 1] = True
+AGES[4:8, 0::2] = True
 MORE = (3, 3)                     # where a frame says how many times the usual sub-samples it takes
-CLOSE = 2.3                       # seconds a burst sheet takes to come together again
+# After a drop the plates come home one after another, from the badge outward: each takes PACE seconds, and sets off the
+# later the farther out it belongs (MEND, units a second: the shader's own number too).
+PACE, MEND = 3.1, 1.7
+LEAD = 0.5                        # the first set off this long before the drop is over, too slowly to be seen yet
+NEXT = 2.6                        # a drop that strikes sooner than this after the last one finds the pieces still in the air
+CORNER = 2.05                     # how far from the badge the picture's corners are
 
 
 def _ramp(x, lo, hi):
@@ -343,28 +410,82 @@ def _ramp(x, lo, hi):
     return t * t * (3.0 - 2.0 * t)
 
 
+def _glide(x):
+    """From 0 to 1 with no speed at either end, nor any sudden change of it."""
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * x * (10.0 + x * (6.0 * x - 15.0))
+
+
+def _thrown(t):
+    """How far out a drop's blow has thrown the pieces after t seconds: most of the way at once, then ever slower, never back."""
+    return 0.82 * (1.0 - np.exp(-t / 0.13)) + 0.14 * (1.0 - np.exp(-t / 1.0)) + 0.18 * (1.0 - np.exp(-t / 9.0))
+
+
+def flights(events, at) -> list[dict]:
+    """The drops as the pieces live them: thrown out, adrift, home again. Drops that follow so close on each other that the
+    pieces are still in the air are one flight. Each a dict (seconds): a, when they are thrown; drops, its events; go, when
+    the first set off home, pace, how long each takes, gold, when the crack at the badge has closed and fills, last, when
+    the last one in the picture is home (these but the pace infinite when the song ends first: they stay out)."""
+    out, n = [], len(at)
+    for e in events:
+        if out and at[e[0]] - out[-1]["b"] < NEXT:
+            out[-1]["drops"].append(e)
+        else:
+            out.append(dict(a=at[e[0]], drops=[e]))
+        out[-1]["b"] = at[min(e[1], n - 1)]
+    over = (CORNER - COLLAR) / MEND
+    for k, x in enumerate(out):
+        free = (out[k + 1]["a"] if k + 1 < len(out) else at[-1]) - x["b"]
+        x["pace"], x["go"] = (min(PACE, LEAD + free - 0.2 - over), x["b"] - LEAD) if free >= NEXT else (PACE, np.inf)
+        x["gold"] = x["go"] + 0.93 * x["pace"] - COLLAR / MEND
+        x["last"] = x["go"] + x["pace"] + over
+    return out
+
+
 def _follow(x, up, down):
-    """x followed by something with weight: a critically damped spring, stiffer on the way up. Seconds to get there."""
+    """x followed by something with weight: a critically damped spring, stiffer on the way up. Seconds to get there.
+    (Each tick is the spring's own exact path towards that tick's x, so a stiff one does not shake.)"""
     y, v, out = float(x[0]), 0.0, np.empty(len(x), np.float32)
     dt = 1.0 / RATE
-    for i, to in enumerate(np.asarray(x, np.float64)):
-        w = 4.7 / (up if to > y else down)
-        a = w * w * (to - y) - 2.0 * w * v
-        v += a * dt
-        y += v * dt
+    stiff = [(4.7 / t, float(np.exp(-4.7 * dt / t))) for t in (up, down)]
+    for i, to in enumerate(np.asarray(x, np.float64).tolist()):
+        w, e = stiff[0 if to > y else 1]
+        off = y - to
+        c = (v + w * off) * dt
+        v = (v - w * c) * e
+        y = to + (off + c) * e
         out[i] = y
     return out
+
+
+def _wheel(at, x, level):
+    """How far round a flight has turned: slow, a little quicker when the music is big, still again before the first plate is
+    home, and by then a whole number of times round. One too short for that swings out a little way and back instead."""
+    stop = x["go"] + 0.80 * x["pace"]
+    on = at >= x["a"]
+    rate = np.where(on, (0.055 + 0.16 * level) * (1.0 + 1.6 * np.exp(-np.maximum(at - x["a"], 0.0) / 0.9)), 0.0)
+    if not np.isfinite(stop):
+        return np.cumsum(rate) / RATE
+    way = np.cumsum(rate * (1.0 - _glide((at - stop) / 2.6 + 1.0))) / RATE
+    round_ = 2.0 * np.pi * max(1.0, np.rint(way[-1] / (2.0 * np.pi)))
+    long_ = stop - x["a"]
+    if round_ / long_ > 0.42:
+        return min(0.55, 0.05 * long_) * np.sin(np.pi * np.clip((at - x["a"]) / long_, 0.0, 1.0)) ** 2
+    return way * (round_ / way[-1])
 
 
 def timeline(f: Features, weights: np.ndarray) -> np.ndarray:
     """[frames, ROWS, 4] float32: u_state for every frame. weights: the kick on each frame, 0..1 (badge.motion).
 
-    0   how far the long cracks have run, how far the short ones, how wide the plates stand open, the burst
-    1   seconds since the sheet last closed, how much gold it has, the pressure behind it, how far the burst has turned
+    0   how far the long cracks have run, how far the short ones, how wide the plates stand open, the burst as a whole
+    1   seconds since the gold began to run into the closing sheet, how much of it there is, the pressure behind the sheet,
+        how far round the burst has turned
     2   how lit the heart is, the slow swell of the music, how far the burst's plates have come apart into shards, how many
         of them the drop's kicks have broken up so far
     3   the camera: yaw, pitch, nearness; how many times the usual sub-samples the frame takes
-    4.. the last kicks, two a row: seconds ago, weight"""
+    4.. the last kicks, two a row: seconds ago, weight
+    8   how far out the drop has thrown the pieces; seconds since the first set off home (before that, below 0); how long
+        each takes"""
     frames = frames_at(np.arange(f.n), f.fps, RATE)                        # each video frame's own tick
     n = int(frames[-1]) + 1
     heard = getattr(f, "_heard", None)
@@ -381,44 +502,47 @@ def timeline(f: Features, weights: np.ndarray) -> np.ndarray:
     np.maximum.at(kicks, frames[:len(weights)], np.clip(np.asarray(weights, np.float32), 0.0, 1.0))
     struck = np.flatnonzero(kicks > 0.04)
 
-    # The burst. It is thrown open in one blow, comes to rest a little nearer, hangs there, and closes by itself.
+    # The burst. A drop throws all pieces out in one blow; they drift on, ever slower, while the whole of it turns like a
+    # wheel; and when it is over they come home, the wheel having gone round just so often that nothing has to turn back.
     burst, shards, turn, big, since, crumbs = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n), np.full(n, 99.0), np.zeros(n)
-    closed = []
-    for k, (a, b, main) in enumerate(events):
-        inside, t = at >= at[a], np.maximum(at - at[a], 0.0)               # (the blow is a tick old on the drop's own frame)
-        size = 1.0 if main else 0.62
-        still = a > 0 and burst[a - 1] > 0.004                             # the last one's pieces are still in the air
-        u = t + 1.0 / RATE
-        out = size * (0.84 * (1.0 - np.exp(-u / 0.20)) + 0.34 * (1.0 - np.exp(-u / 0.16)) * np.exp(-u / 0.95))
-        x = np.clip((at - at[min(b, n - 1)]) / CLOSE, 0.0, 1.0)
-        shut = np.where(x < 1.0, 1.0 - x ** 2.1 * (1.7 - 0.7 * x), 0.0)    # drawn in: slow to leave, quick to arrive
-        life = np.where(inside, out * shut, 0.0)
-        burst = np.maximum(burst, life)
-        apart = np.where(inside, size * (1.0 - np.exp(-t / 0.55)) * np.clip(shut * 1.25 - 0.1, 0.0, 1.0), 0.0)
-        shards = np.maximum(shards, apart)
-        spin = np.cumsum(np.where(inside & (at <= at[min(b, n - 1)] + CLOSE), 0.055 + 0.16 * level, 0.0)) / RATE
-        turn = np.where(inside, spin * (1.0 if k % 2 == 0 else -1.0) + (turn[a - 1] if still else 0.0), turn)
-        big, since = np.where(inside, size, big), np.where(inside, t, since)
+    thrown, home, pace, going = np.zeros(n), np.full(n, -99.0), np.full(n, PACE), np.zeros(n)
+    tick = 1.0 / RATE
+    fly = flights(events, at)
+    for k, x in enumerate(fly):
+        on = (at >= x["a"]) & (at <= x["last"])
+        out, apart, most = np.zeros(n), np.zeros(n), 0.0
+        for a, _b, main in x["drops"]:
+            t, size = at - at[a], 1.0 if main else 0.62
+            struck_ = t >= 0.0                                             # (the blow is a tick old on the drop's own frame)
+            out += np.where(struck_, max(size - most, 0.0) * _thrown(np.maximum(t, 0.0) + tick), 0.0)
+            apart += np.where(struck_, max(size - most, 0.0) * (1.0 - np.exp(-np.maximum(t, 0.0) / 0.55)), 0.0)
+            if most > 0.0:                                                 # still in the air: a breath drawn in, and out again with the blow
+                out *= 1.0 - 0.30 * np.where(struck_, np.exp(-(np.maximum(t, 0.0) + tick) / 0.13), _glide(1.0 + t + tick))
+            most = max(most, size)
+            big, since = np.where(struck_, size, big), np.where(struck_, t, since)
+        left = lambda R: 1.0 - _glide((at - x["go"] - (R - COLLAR) / MEND) / x["pace"])      # how much of its way a plate R out still has
+        whole = np.where(on, out * left(0.9), 0.0)
+        burst = np.maximum(burst, whole)
+        going = np.maximum(going, np.where(on, out * np.abs(np.gradient(left(0.5))) * RATE, 0.0))
+        begun = at >= x["a"]
+        thrown = np.where(on, out, thrown)
+        home, pace = np.where(begun, np.maximum(at - x["go"], -99.0), home), np.where(begun, x["pace"], pace)
+        shards = np.where(on, apart, shards)
+        turn = np.where(on, _wheel(at, x, level) * (1.0 if k % 2 == 0 else -1.0), turn)
         blows = np.zeros(n)                                                # every kick of the drop breaks a few more plates up
-        mine = struck[(struck > a) & (struck < b)]
+        mine = struck[(at[struck] > x["a"]) & (at[struck] < x["b"])]
         np.add.at(blows, mine, kicks[mine])
-        crumbs = np.where(inside, np.minimum(_follow(np.cumsum(blows) / 26.0, 0.10, 0.10) + (crumbs[a - 1] if still else 0.0), 1.0), crumbs)
-        end = at[min(b, n - 1)] + CLOSE
-        nxt = at[events[k + 1][0]] if k + 1 < len(events) else 1e9
-        if end < min(nxt, at[-1]):
-            closed.append(end)
+        crumbs = np.where(begun, np.minimum(_follow(np.cumsum(blows) / 26.0, 0.8, 0.8), 1.0), crumbs)
+    closed = [x for x in fly if x["last"] < at[-1]]
     knock = kicks.copy()
     hits = getattr(f, "hits", None)
     if hits is not None and len(hits):
         i = frames[np.clip(hits[:, 0].astype(int), 0, f.n - 1)]
         np.maximum.at(knock, i, 0.55 * _ramp(hits[:, 1], 0.40, 1.10) * np.sqrt(build[i]))
-    for c in closed:
-        i = min(int(round(c * RATE)), n - 1)
-        knock[i] = max(knock[i], 0.55)
     healed, gold = np.full(n, 99.0), np.full(n, 0.0)
-    for c in closed:
-        healed = np.where(at >= c, at - c, healed)
-        gold = np.where(at >= c, gold + 1.0, gold)
+    for x in closed:
+        healed = np.where(at >= x["gold"], at - x["gold"], healed)
+        gold += _ramp(at, x["gold"], x["gold"] + 2.5)
 
     # The cracks run as the music pushes them, and have crossed the whole sheet when the first drop strikes.
     push = 0.35 * level * _ramp(loud, 0.05, 0.6) + 0.65 * energy
@@ -428,8 +552,8 @@ def timeline(f: Features, weights: np.ndarray) -> np.ndarray:
     run = np.clip(total / max(float(total[max(first - 1, 1)]), 1e-6), 0.0, 1.0)
     long_ = _follow(0.13 + 0.92 * run ** 0.62, 0.12, 0.12)
     short = np.zeros(n)
-    for k, c in enumerate(closed):
-        short = np.maximum(short, min(1.0, 0.45 + 0.27 * k) * _ramp(at, c - 0.1, c + 2.4))
+    for k, x in enumerate(closed):
+        short = np.maximum(short, min(1.0, 0.45 + 0.27 * k) * _ramp(at, x["gold"], x["gold"] + 2.5))
     if not events:
         short = 0.8 * _ramp(run, 0.9, 1.0) * _ramp(at, 0.4 * at[-1], 0.7 * at[-1])
 
@@ -438,8 +562,8 @@ def timeline(f: Features, weights: np.ndarray) -> np.ndarray:
     for a, _b, _m in events:
         press[a:] = np.where(at[a:] - at[a] < 3.0, press[max(a - 1, 0)] * np.exp(-(at[a:] - at[a]) / 0.09), press[a:])   # let go into the blow
     gap = _follow(_ramp(energy, 0.28, 0.78) * (1.0 - 0.75 * build), 0.55, 0.9)
-    for c in closed:                                                       # home before the sheet locks; then the gold holds a while
-        gap *= 1.0 - _ramp(at, c - 1.6, c - 0.1) * (1.0 - _ramp(at, c + 1.2, c + 5.5))
+    for x in closed:                                                       # shut before the first plate is home; then the gold holds a while
+        gap *= 1.0 - _ramp(at, x["go"], x["go"] + 0.7 * x["pace"]) * (1.0 - _ramp(at, x["last"] + 0.3, x["last"] + 4.6))
     swell = _follow(np.clip(0.5 * level + 0.5 * np.minimum(loud, 1.4) / 1.4, 0.0, 1.0), 0.30, 0.6)
     heart = np.clip(0.16 + 0.44 * _follow(np.minimum(loud, 1.3), 0.10, 0.35) + 0.25 * gap + 0.35 * press, 0.0, 1.5)
     heart += 0.95 * big * np.exp(-since / 0.32)                            # a drop's blow
@@ -457,12 +581,16 @@ def timeline(f: Features, weights: np.ndarray) -> np.ndarray:
     out[:, 1] = np.stack([healed, gold, press, turn], 1)
     out[:, 2] = np.stack([heart, swell, shards, crumbs], 1)
     out[:, 3, :3] = np.stack([yaw, pitch, near], 1)
-    # How far the quickest pieces go in a frame, in copies' worth: a blow is drawn with up to six times the sub-samples.
-    speed = np.abs(np.gradient(burst)) * 32.0
+    # How far the quickest pieces go in a frame, in copies' worth (a fine line shows as so many lines when its copies lie
+    # farther apart than it is wide): a blow is drawn with up to six times the sub-samples.
+    pushed, turned = np.gradient(thrown), np.abs(np.gradient(turn))        # (both are put back to 0 at once when all are home)
+    speed = 60.0 * np.abs(pushed) * (pushed > -0.2) + 1.5 * going + 1.6 * RATE * turned * (turned < 0.1)
     for i in np.flatnonzero(knock > 0.04):
-        speed[i:i + 7] = np.maximum(speed[i:i + 7], knock[i] * (0.25 + 0.75 * max(gap[i], min(burst[i], 1.0))) * np.array([2.6, 2.4, 1.9, 1.5, 1.2, 1.1, 1.0])[:n - i])
+        wave = knock[i] * (0.25 + 0.75 * gap[i]) * (1.0 - min(burst[i], 1.0)) * np.array([2.6, 2.4, 1.9, 1.5, 1.2, 1.1, 1.0])
+        speed[i:i + 7] = np.maximum(speed[i:i + 7], wave[:n - i])
     out[:, 3, 3] = np.clip(np.ceil(speed + 0.4), 1, 6)
-    rows = out[:, 4:].reshape(n, KICKS, 2)
+    out[:, 8, :3] = np.stack([thrown, home, pace], 1)
+    rows = out[:, 4:8].reshape(n, KICKS, 2)
     rows[:, :, 0] = 99.0
     struck = np.flatnonzero(knock > 0.04)
     for j in range(KICKS):                                                 # newest first

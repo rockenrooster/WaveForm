@@ -6,6 +6,7 @@ Plain asserts, no framework, no user files: everything runs on a synthetic song.
 Sections 1-2 cover the finished core and pass today. Sections 3-7 cover the modules still to
 be written (PLAN.md section 6); a module that does not exist yet is reported as TODO.
 """
+import copy
 import importlib
 import json
 import os
@@ -1171,7 +1172,8 @@ def test_particles():
 
 def test_kintsugi():
     """Kintsugi's sheet (stviz/kintsugi.py, gl.Solid): whole, it has no gap anywhere; a drop breaks it on its own frame at
-    every frame rate and it closes again; a frame is the same whatever was drawn before it; the badge stays clean."""
+    every frame rate and it closes again; a frame is the same whatever was drawn before it; the badge stays clean; no piece
+    goes through another, and once thrown none moves with a jolt (tools/kintsugi_check.py)."""
     K = importlib.import_module("stviz.kintsugi")
     declared = (gl.SH / "lib" / "common.glsl").read_text(encoding="utf-8")
     room = int(re.search(r"u_state\[(\d+)\]", declared).group(1))
@@ -1209,15 +1211,44 @@ def test_kintsugi():
         assert T.shape == (f.n, K.ROWS, 4) and np.isfinite(T).all()
         burst = T[:, 0, 3]
         assert burst[:drop].max() < 1e-6 < 0.02 < burst[drop + 1], "the burst is not on its drop's frame"
-        end = f.events[0][1] + int((K.CLOSE + 0.1) * fps)
-        if all(e[0] > end for e in f.events[1:]) and end < f.n:
-            assert burst[end] < 1e-3 and T[end, 1, 0] < 0.2, "the sheet did not close after the drop"
+        x = K.flights(f.events, np.arange(f.n) / fps)[0]
+        end = round((x["last"] + 0.1) * fps)
+        assert end < f.n and np.isfinite(x["go"]), "the test song leaves the pieces no time to come home"
+        assert burst[end] < 1e-6 and T[end, 8, 0] == 0 and 0 < T[end, 1, 0] < 2.5, "the sheet did not close after the drop"
+        turned = T[round((x["last"] - 0.1) * fps), 1, 3] / (2 * np.pi)
+        assert abs(turned - round(turned)) < 1e-3, f"the wheel stopped after {turned:.3f} turns: the pieces came home askew"
         assert T[:, K.MORE[0], K.MORE[1]].min() >= 1 and T[:, K.MORE[0], K.MORE[1]].max() <= 6
     x, y = tables[60][::2], tables[30]
     n = min(len(x), len(y))
     smooth = [(0, 0), (0, 2), (0, 3), (1, 2), (2, 0), (2, 1), (3, 0), (3, 1)]
     worst = max(float(np.abs(x[:n, i, j] - y[:n, i, j]).max()) for i, j in smooth)
     assert worst < 0.12, f"30 and 60 fps tell the sheet two stories ({worst:.2f} apart)"
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import kintsugi_check as C
+    finally:
+        sys.path.pop(0)
+    f = A.analyze_pcm(song, 60)
+    cut = copy.copy(f)                                                         # a song that ends in its drop: the pieces stay out
+    cut.events = [(f.events[0][0], f.n, True)]
+    T = K.timeline(cut, f.s["kick"])
+    assert T[-1, 0, 3] > 0.8 and T[-1, 8, 0] > 0.8 and T[-1, 8, 1] < 0 < T[:, 8, 2].min(), "a drop at the song's end does not break the sheet"
+    x, sheet = C.flights(f)[0], C.Sheet(f, 0.82)                                # (0.82: two of its first cracks once crossed)
+    try:
+        moments = [0.5, x["a"] + 0.4, x["a"] + 4.0, x["a"] + 11.0, *np.linspace(x["go"], x["last"], 7)]
+        for seed in (0.82, 0.11, 0.37):
+            if seed != 0.82:
+                sheet.cut(seed)
+            for t, place in zip(moments, sheet.places([round(t * 60) for t in moments])):
+                c = sheet.touching(place, 0.010, seen=t > 1.0)                  # 7 px: side by side in the sheet they meet a little, down in the crack
+                assert not c, f"seed {seed}: {len(c)} pairs of pieces go through each other at {t:.2f} s, {720 * c[0][2]:.0f} px deep"
+        first, last = round((x["a"] + 0.5) * 60), round((x["last"] + 0.2) * 60)
+        speed, jolt = sheet.pace(first, last)
+        k = int(jolt.argmax())
+        assert jolt.max() < 6.0, f"a piece changes its pace by {jolt.max():.1f} px in one frame at {(first + k) / 60:.2f} s"
+        assert speed[-1] < 1.5, "the pieces are not still when they are home"
+    finally:
+        sheet.close()
 
 
 def test_voltage():

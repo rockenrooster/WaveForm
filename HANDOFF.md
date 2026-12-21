@@ -21,7 +21,7 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
 - Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.
 
 
-## Kintsugi, Opus 5.6's look (2026-12-21; role `pick`; a first draft is with the owner, not released)
+## Kintsugi, Opus 5.6's look (2026-12-21; role `pick`; a second draft is with the owner, not released)
 
 The owner: "a beautiful new music visualizer style option in waveform that shows off all your capabilities and attention to
 detail", "general, not track specific", "something we could have never imagined could have been made", and a high quality
@@ -30,9 +30,32 @@ draft of a song of my choice. Everything accepted so far is light on black; this
 - `shaders/scenes/kintsugi.glsl` (its header says what each part does) and `stviz/kintsugi.py`. The cover is a sheet of black
   lacquer with the badge set in it. Cracks run out from the badge through the first part of the song and fill with gold; in a
   groove the plates stand ajar and every kick goes out through them as a wave; a build-up bulges the sheet and hammers on it
-  with its snares; a drop blows it into 820 solid shards that hang round the badge, tied by threads of gold, and are broken
-  finer kick by kick; then they turn home and molten gold runs through every crack. Each mending leaves more gold: finer
-  cracks are gilded after each drop, and the song ends on a whole sheet covered in it. The badge never breaks.
+  with its snares; a drop blows it into 820 solid shards, toward us and away into the dark, that drift round the badge as one
+  slow wheel, tied by threads of gold, and are broken finer kick by kick; then they settle home one after another from the
+  badge outward and molten gold runs in behind them. Each mending leaves more gold: finer cracks are gilded after each drop,
+  and the song ends on a whole sheet covered in it. The badge never breaks.
+- **The owner's notes on the first draft**: "lots of z fighting in the shards", "shards going back to the same place and
+  stopping abruptly is jarring", "kick waves during full shard separations are also jarring for the shards / good idea though
+  i like it". `tools/kintsugi_check.py` was written to measure each of them, on that draft first, then on every change:
+  - *Pieces through each other*: 30 to 90 pairs at any moment of a drop, 99 px deep; none now, in the air, on the draft's song
+    (on 36 other sheets: something touching in 10 of 396 moments, at most 8 px deep, far out). A burst used to put every
+    plate and shard somewhere of its own; now seen from the front no piece ever lies over another (`poseOf` says why that
+    holds), and how high each stands is free. Also: one sheet in four had two first cracks that crossed, with whole plates
+    lying in each other; and 1,200 triangles at the sharp tips of pieces were folded over inside their own piece (`_inset`,
+    `_hub`). In the groove a plate no longer slides aside into the next one; the wave only lifts and tilts them.
+  - *Four to six copies of every gold edge side by side*, which looks like z fighting too: the pieces flew home at 19 to 26 px
+    a frame with the usual four sub-samples. They are slower now, and `MORE` follows how quick they really are (copies at
+    most about 1.5 px apart).
+  - *Two more things that look like z fighting*: the window mirrored in a whole plate was torn into dark triangles along cracks
+    that were not there (every hidden shard domed the glaze by its own size), and a blurred piece kept a hard, stepped outline
+    before the dark (`lens`).
+  - *The return*: all plates used to arrive on one frame at full speed (29 px a frame to none), turning back the way they had
+    come. Now each starts and stops without a jolt, the later the farther out, and the wheel goes on forward to a whole turn.
+  - *Kicks in a drop*: a plate's pace changed by 35 to 50 px a frame at once; now by 3 at most. **Light is quick, matter is
+    heavy**: the kick is a ring of light that runs out over the rims, and the pieces only rise and sink in its swell. The house
+    zoom on kicks is down to 0.25 here for the same reason. In the groove, where the sheet is whole, the wave is as strong as it
+    was. (Tried there and dropped: the whole sheet opening round the badge on each kick. So much picture moving at once is a
+    jolt of its own, eight times draft one's biggest step from frame to frame; what is left of it is a slow breath.)
 - The notes: 96 slivers round the badge, each pushed out by a beam of light as far as its band is loud (the Default bars'
   curve). The plates hear the same spectrum later the farther out they are, and the seams carry it outward as a glow.
 - The clock is the badge's setting, a thin ring gilded once round from the top.
@@ -50,7 +73,7 @@ draft of a song of my choice. Everything accepted so far is light on black; this
   sheet takes 1 to 2 s to break, once a render.
 - Twelve other looks were drawn with the engine before and after, four moments each: the same to the bit. Acceptance has
   "5k kintsugi": no gap in the whole sheet, the burst on its drop's frame at 60 and 30 fps, the sheet closed again after
-  it, nothing left over from the frame drawn before.
+  it, nothing left over from the frame drawn before, no piece through another on three sheets, no jolt once thrown.
 - What went wrong on the way, so that it is not met again: shard edges lit by an extrapolated distance (white flares, SCENES.md
   1d); gold with a diffuse term looked like cardboard (it has to mirror a room that is dark in most directions); threads
   drawn as evenly bright grains blew out when short; small shards everywhere in a drop read as confetti (plates that hold
