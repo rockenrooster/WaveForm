@@ -10,6 +10,7 @@ import importlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -1168,6 +1169,57 @@ def test_particles():
         eng.close()
 
 
+def test_kintsugi():
+    """Kintsugi's sheet (stviz/kintsugi.py, gl.Solid): whole, it has no gap anywhere; a drop breaks it on its own frame at
+    every frame rate and it closes again; a frame is the same whatever was drawn before it; the badge stays clean."""
+    K = importlib.import_module("stviz.kintsugi")
+    declared = (gl.SH / "lib" / "common.glsl").read_text(encoding="utf-8")
+    room = int(re.search(r"u_state\[(\d+)\]", declared).group(1))
+    assert K.ROWS <= room and K.AGES.shape == (K.ROWS, 4), f"{K.ROWS} rows of state, room for {room}"
+    a, b, c = K.geometry(0.37), K.geometry(0.37), K.geometry(0.71)
+    assert all(np.array_equal(x, y) for x, y in zip(a, b)), "one seed gave two sheets"
+    assert a[0].shape[1] == K.FLOATS and np.isfinite(a[0]).all() and np.isfinite(a[1]).all() and len(a[1]) > 4096
+    assert a[0].shape != c[0].shape or not np.array_equal(a[0], c[0]), "two seeds gave one sheet"
+    song, tables = A.synth_song(), {}
+    for fps in (60, 30):
+        f = A.analyze_pcm(song, fps)
+        eng = gl.Engine(480, 270, samples=2)
+        try:
+            scene, ring, pal = eng.load("kintsugi"), eng.load("circle_none"), gl.palettes()["static"]
+            read = lambda t: np.frombuffer(t.read(), np.float16).reshape(270, 480, 4).astype(float)
+
+            def draw(i):
+                eng.frame(f, i, scene, pal=pal, seed=0.37, circle=ring)
+                return read(scene.tex[0]), read(scene.solid.tex[0])[..., 3]
+
+            yy, xx = np.mgrid[:270, :480]
+            r = np.hypot(yy - 134.5, xx - 239.5) / 135
+            drop = f.events[0][0]
+            _, whole = draw(int(0.5 * fps))
+            assert whole[r > 0.40].min() > 0.999, "the sheet has a gap before anything broke it"
+            lit, open_ = draw(drop + round(1.5 * fps))
+            assert np.isfinite(lit).all() and lit.min() >= 0
+            assert 0.15 < 1.0 - open_[r > 0.40].mean() < 0.85, f"{1.0 - open_[r > 0.40].mean():.2f} of the frame is open in a drop"
+            assert lit[..., 3][r < 0.28].min() > 0.88, "a piece hides the badge"
+            draw(0)
+            assert np.allclose(draw(drop + round(1.5 * fps))[0], lit, atol=0.003, rtol=0.03), "a frame depends on the one drawn before it"
+            T = tables[fps] = eng._states[K]
+        finally:
+            eng.close()
+        assert T.shape == (f.n, K.ROWS, 4) and np.isfinite(T).all()
+        burst = T[:, 0, 3]
+        assert burst[:drop].max() < 1e-6 < 0.02 < burst[drop + 1], "the burst is not on its drop's frame"
+        end = f.events[0][1] + int((K.CLOSE + 0.1) * fps)
+        if all(e[0] > end for e in f.events[1:]) and end < f.n:
+            assert burst[end] < 1e-3 and T[end, 1, 0] < 0.2, "the sheet did not close after the drop"
+        assert T[:, K.MORE[0], K.MORE[1]].min() >= 1 and T[:, K.MORE[0], K.MORE[1]].max() <= 6
+    x, y = tables[60][::2], tables[30]
+    n = min(len(x), len(y))
+    smooth = [(0, 0), (0, 2), (0, 3), (1, 2), (2, 0), (2, 1), (3, 0), (3, 1)]
+    worst = max(float(np.abs(x[:n, i, j] - y[:n, i, j]).max()) for i, j in smooth)
+    assert worst < 0.12, f"30 and 60 fps tell the sheet two stories ({worst:.2f} apart)"
+
+
 def test_voltage():
     """Voltage's electricity is worked out a song ahead (stviz/voltage.py) and read by its shader: the two agree on the
     table, a strike is on its drum's frame at every frame rate, the sky answers the volume, the badge stays clean."""
@@ -1326,7 +1378,7 @@ def test_sync():
 def main():
     tests = [("1 analysis", A.selftest), ("2 scenes", test_scenes), ("2b badge motion", test_badge_motion), ("3 looks", test_looks),
              ("4 title card", test_overlay), ("4b cover", test_cover), ("5 selection", test_selection), ("5c timing", test_timing), ("5c2 drop score", test_scorer), ("5c3 approval", test_approval), ("5c4 kick weights", test_kick_weights), ("5d beat", test_beats), ("5e returns", test_returns), ("5f lifts", test_lifts),
-             ("5b channel look", test_channel_look), ("5g a look's clock", test_clock), ("5h particles", test_particles), ("5j voltage", test_voltage), ("5i cover fit", test_cover_fit),
+             ("5b channel look", test_channel_look), ("5g a look's clock", test_clock), ("5h particles", test_particles), ("5j voltage", test_voltage), ("5k kintsugi", test_kintsugi), ("5i cover fit", test_cover_fit),
              ("6 pipeline", test_pipeline), ("6b GPU encoding", test_gpu_encoding),
              ("7 a/v sync", test_sync)]
     bad = 0

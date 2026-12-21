@@ -21,6 +21,45 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
 - Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.
 
 
+## Kintsugi, Opus 5.6's look (2026-12-21; role `pick`; a first draft is with the owner, not released)
+
+The owner: "a beautiful new music visualizer style option in waveform that shows off all your capabilities and attention to
+detail", "general, not track specific", "something we could have never imagined could have been made", and a high quality
+draft of a song of my choice. Everything accepted so far is light on black; this one is a solid thing.
+
+- `shaders/scenes/kintsugi.glsl` (its header says what each part does) and `stviz/kintsugi.py`. The cover is a sheet of black
+  lacquer with the badge set in it. Cracks run out from the badge through the first part of the song and fill with gold; in a
+  groove the plates stand ajar and every kick goes out through them as a wave; a build-up bulges the sheet and hammers on it
+  with its snares; a drop blows it into 820 solid shards that hang round the badge, tied by threads of gold, and are broken
+  finer kick by kick; then they turn home and molten gold runs through every crack. Each mending leaves more gold: finer
+  cracks are gilded after each drop, and the song ends on a whole sheet covered in it. The badge never breaks.
+- The notes: 96 slivers round the badge, each pushed out by a beam of light as far as its band is loud (the Default bars'
+  curve). The plates hear the same spectrum later the farther out they are, and the seams carry it outward as a glow.
+- The clock is the badge's setting, a thin ring gilded once round from the top.
+- The gold follows the song's colors a little (champagne beside a cool cover, redder beside a warm one), the light behind the
+  sheet takes them whole. The cover's Size and Brightness apply. The badge's equalizer plays when it is on.
+- `u_seed` breaks every sheet its own way (11 to 14 first cracks).
+- Engine, new: solid geometry (`gl.Solid`, meta `"solid"`, `docs/SCENES.md` 1d): depth, anti-aliased edges, a shadow map, a
+  look's own memory of the song (`u_state`, handed over at each sub-sample's own moment), and more sub-samples in the few
+  frames that need them. A look without `"solid"` goes through the same calls as before. **The Rust engine (branch
+  `rust-engine`) has none of this yet.**
+- Measured with `preview qa` (flash, over, dark, fog, jump, drop/x), whole songs: Break The Sky 0.0, 0, 0, 0, 4.5, 1.07;
+  Sea of Glass 0.0, 0, 0, 0, 4.1, 1.28; One More Day 0.0, 0, 0, 0, 2.8, 1.16; Velvet Eclipse 0.5, 0, 0, 0, 3.6, 1.26. A pale
+  cover's drop is hardly brighter than its sheet: the dark behind the pieces takes the place of a bright picture.
+- 19 to 48 ms a frame at 1440p with 4 samples on a card shared with other work (Voltage 37 to 47 at the same moment). The
+  sheet takes 1 to 2 s to break, once a render.
+- Twelve other looks were drawn with the engine before and after, four moments each: the same to the bit. Acceptance has
+  "5k kintsugi": no gap in the whole sheet, the burst on its drop's frame at 60 and 30 fps, the sheet closed again after
+  it, nothing left over from the frame drawn before.
+- What went wrong on the way, so that it is not met again: shard edges lit by an extrapolated distance (white flares, SCENES.md
+  1d); gold with a diffuse term looked like cardboard (it has to mirror a room that is dark in most directions); threads
+  drawn as evenly bright grains blew out when short; small shards everywhere in a drop read as confetti (plates that hold
+  together, and break up over the drop, do not); a drift of glowing dust behind the shards read as static and went.
+- Not in the README, the changelog or a release until the owner has judged the draft. The texts for both are ready in
+  `previews\kintsugi_dev\README.md` (git-ignored), with the tools for another round: `serve.py` and `ask.py` (stills in a
+  second or two while tuning), `motion.py` (how much a look moves on kicks), `gap.py`, `check_video.py`, `high.py`.
+- Draft 1: Velvet Eclipse, High (1440p60, 4 samples), the channel badge with its equalizer playing, seed 0.37.
+
 ## Astrolux's blades, the owner's floor and ceiling (2026-12-21; released in 0.1.0.74)
 
 - The owner, on High drafts of One More Day after 0.1.0.73: the floor they meant was while music plays ("make it

@@ -36,6 +36,7 @@ and helper (`pal`, `palc`, `spec`, `specAt`, `wave`, `fbm`, `fbm3`, `tnoise`, `c
 | `clock` | `[a, b, c]`: the look runs a clock of its own, `u_clock` (`gl.clock`). Its pace against real time is `a + b` x the musical clock's pace while the song is not in a drop (the musical clock, `u_flow`, runs 0.4 in a calm passage and 1.6 in the hardest), and `c` inside a drop, easing from one to the other as the drop comes and goes. For things that should drift while the music is calm and race in a drop. Used by `magnetar` for the rotating field and by `default_v4` (`[0.094, 0.201, 1.0]`: its wings move a fifth as fast in a calm passage as in a drop; the owner: "the slow wing flow in calm parts like v1 does"). Not for something that travels on through the change of pace: `cymatics` had one, and when a drop ended every wave on its way slowed down where it was (the owner: "I see the rough waves literally slow down instead of dissipating normally"); its water runs on real time. Without it `u_clock` is `u_flow`. |
 | `ring_hold` | Seconds the newest main drop's row stays in `u_hits` (`gl.hits_at`), after the others, for a world whose drop sends out something that travels further than a ring lives (2.25 s). Only `cymatics` (6.5: its wave train runs on until the last of it has left the frame; the owner: "ripples should continue until they are off screen especially during drops"). Without it the row goes with its ring, as always. |
 | `soft_rise` | Seconds over which a soft drop (a drop with no ring) comes in: the world's drop light (`u_drop`, `u_impact`, `u_big`) and the engine's flash, bloom, colour fringe and drop zoom swell in over that long, and a build-up lets go over it, where a drop lands in one frame (`gl.Engine.frame`). Main drops are untouched. Only `nebula` (0.175): the owner, of its soft drop's flash, "should be more soft/gradual", "only for nebula"; from drafts, 0.35 "too soft" (no flash left at all) "and a tiny bit more brightness", 0.1 "too quick". The fade is a main drop's, timed from the drop's start, so a longer rise also means a lower, shorter peak. |
+| `solid` | The look has solid things: the name of the module in `stviz/` that makes them (section 1d). Only `kintsugi`. |
 | `post` | Overrides for `gl.POST`: `bloom`, `threshold`, `exposure`, `vignette`, `ca`, `grain`, `sat`, `contrast`, `punch` (the house zoom-in on each kick, times this; `0` in a world whose camera flies, such as `cubes`, where it reads as the camera jolting forward on the beat; a drop's zoom stays unless `punch_impact` is `0` too, as in `singularity`, where any whole-scene zoom reads as camera shake), `flash` (the white flash on a drop, times this; `voltage` 0.30: its own strikes are the flash, and the full one turned the dark behind them grey). |
 
 What a scene does **not** do: tone mapping, gamma, bloom, vignette, grain, chromatic aberration,
@@ -197,6 +198,44 @@ with it: 733,184 points in five pools. The fragment and vertex stages share one 
 worked out a song ahead in `stviz/voltage.py` and handed over as `u_discharge`, one block of vec4s a frame; `gl.py` builds it
 once a song for a scene that reads it. It works on the analysis' 60 Hz ticks, so every frame rate shows the same events and a
 seek needs no run-up. `voltage.ROWS` and the array's size in `common.glsl` must agree (`tests\acceptance.py` 5j).
+
+## 1d. Optional solid things
+
+A full-screen pass and points of light cannot draw an object that hides another one. With `"solid": "<module>"` a look
+has triangles with a depth of their own (`gl.Solid`), drawn before the scene's pass in every sub-sample. **Kintsugi**
+(`kintsugi.glsl`, `stviz/kintsugi.py`) uses it for 820 shards of lacquer.
+
+The module, `stviz/<module>.py`, has:
+
+- `geometry(seed)`: `(vertices, table)`. `[n, 20]` float32, three vertices a triangle, any order; the shader reads them as
+  `in vec4 a_0 .. a_4`. The table (`[h, w, 4]` float32) is `u_table`, for whatever else the shaders must look up. Made once
+  a render.
+- `timeline(f, kick_weights)`: `[frames, rows, 4]` float32, at most 16 rows: what the look remembers of the song,
+  `u_state[16]` in every stage. A shader sees one frame; a thing that breaks and mends needs this. Work it out on the
+  analysis' 60 Hz ticks, so every frame rate shows the same and a seek needs no run-up.
+- `AGES`, `[rows, 4]` bool: which of those numbers count seconds. Inside a frame each sub-sample gets the state of its own
+  moment: an age runs on, everything else moves on as it was moving (never toward something that only happens on the next
+  frame). That is the motion blur.
+- `MORE`, `(row, column)`: where a frame says how many times the usual sub-samples it takes (1 to 6). Four copies of an
+  edge side by side are a blur only while they lie close: ask for more in the few frames where things are quickest.
+
+The scene's file holds the shaders beside `scene()`, whole, with their own `main()`:
+
+| defined | stage | gives |
+|---|---|---|
+| `WF_SOLID_VERTEX` | vertex | `gl_Position`; shift it by `-2 * u_jitter / u_res` as the scene's pixels are |
+| `WF_SOLID_FRAGMENT` | fragment | output 0: linear light, alpha 1; output 1: yours, alpha 1 (Kintsugi: the distance from the eye) |
+| `WF_SOLID_VERTEX` and `WF_SHADE` | vertex | `gl_Position` from the look's lamp, for its shadows (`u_shade`, once a frame) |
+
+- Edges are anti-aliased (4 or 8 looks a pixel) and resolved into `u_solid` and `u_solid_z`, mipmapped. What a pixel's looks
+  did not hit counts as 0, so both are weighted by the coverage in `u_solid.a`: divide `u_solid_z` by it.
+- **At an edge a pixel is shaded at its middle, which can lie outside the triangle.** A distance that is never negative comes
+  out negative there, and an `exp(-d / 0.005)` of it is a white pixel that bloom turns into a flare. Clamp what you
+  interpolate.
+- `scene()` puts them in the picture: `texelFetch(u_solid, ivec2(gl_FragCoord.xy), 0)` over what is behind. Particles have both
+  textures too, so a grain can go behind a solid.
+- Two neighbours that share a curved edge with vertices of their own leave a hair of a gap. Let them overlap by a pixel
+  while they are meant to be one. `tests/acceptance.py` (5k) looks for gaps in the whole sheet.
 
 ## 2. Art direction (the rules that make it look expensive)
 
