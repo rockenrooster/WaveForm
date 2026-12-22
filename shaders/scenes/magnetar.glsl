@@ -27,11 +27,12 @@ void poles(out vec3 A, out vec3 B, out vec3 shade){
     vec3 base = dye(C_MID), second = dye(C_HI);
     float warm = smoothstep(-0.05, 0.48, base.r - base.b);
     float apart = smoothstep(0.18, 0.68, length(base - second));
-    A = dye(mix(base, base*base, 0.55));
-    // When the two hues are close, open up the pair a little, towards
-    // vermilion on warm covers, towards violet on cool ones.
-    B = dye(mix(turn(base, mix(0.89, -0.65, warm)), turn(second*second, -0.25), apart));
-    shade = dye(turn(A, mix(0.39, -0.30, warm)) + 0.10 * C_LOW);
+    // On a cool cover whose two hues are close, open up the pair a little,
+    // towards violet. A warm cover keeps its own two colours, deepened less
+    // (an orange squared is a red): turned any further, gold became magenta.
+    A = dye(mix(base, base*base, mix(0.55, 0.20, warm)));
+    B = dye(mix(mix(turn(base, mix(0.89, 0.0, warm)), turn(second*second, -0.25), apart), second, warm));
+    shade = dye(mix(turn(A, mix(0.39, 0.0, warm)), coppered(A, 0.15), warm) + 0.10 * C_LOW);
 }
 
 // Direction of a frequency channel at height h. The same twist is

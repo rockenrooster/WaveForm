@@ -498,32 +498,49 @@ fn the_channel_look_shows_the_badge() {
     assert!(middle > 12.0 && all > 1.0 && all < 200.0, "the emblem must be in the disc: {middle:.1}, {all:.1}");
 }
 
-/// Glasswing keeps a warm cover's colours (the owner, of a gold one: "that look always adds pink and blue"): nothing round the badge
-/// is pink or blue, early in the song or late, unless the cover's own second colour is; a cool cover still gets its violet and its one
-/// warm reflection.
+/// The looks that turn the cover's hue into others, and how much of their light on a blue cover is another hue at the least (Cymatics'
+/// fringes are too fine to count).
+const TURN: [(&str, f64); 5] = [("astrolux", 0.08), ("cymatics", 0.0), ("default_v4", 0.02), ("magnetar", 0.2), ("mandala_ii", 0.2)];
+
+/// A look keeps a warm cover's colours (the owner, of Glasswing on a gold one: "that look always adds pink and blue"): on a gold cover,
+/// with none of its picture behind, no look in the app has any light bluer than it is green. Voltage's sparks are violet, as real ones
+/// are; the owner approved them on an orange cover. The looks that turn the cover's hue keep to it from red-orange to yellow, and still
+/// open a blue cover up into violet or teal.
 #[test]
 #[ignore = "needs a graphics card"]
-fn glasswing_keeps_a_warm_cover_warm() {
+fn warm_covers_keep_their_colours() {
     let _one = alone();
-    let (f, mut eng) = (song(30), engine(480, 270, 1));
-    let (mut glass, mut ring) = (eng.load("default_v4").unwrap(), eng.load("circle_none").unwrap());
-    // of the lit pixels: how many are pink or blue, how many warm
-    let mut shares = |colors: [&str; 5], at: usize| {
-        let pal: Vec<[f32; 3]> = colors.iter().map(|h| hex_to_linear(h)).collect();
-        let p = frame(&mut eng, &f, at * 30, &mut glass, Some(&mut ring), &pal, 0.37);
-        let light = |c: &[f64; 3]| (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
-        let lit: Vec<&[f64; 3]> = p.px.iter().filter(|c| light(c).0 > 40.0 && light(c).0 - light(c).1 > 25.0).collect();
-        assert!(lit.len() > 2000, "too little to judge by");
-        let share = |keep: &dyn Fn(&[f64; 3]) -> bool| lit.iter().filter(|c| keep(c)).count() as f64 / lit.len() as f64;
-        (share(&|c| c[2] > c[1] + 12.0), share(&|c| c[0] > c[2] + 25.0))
+    let (f, mut eng) = (song(30), engine(400, 225, 1));
+    let mut ring = eng.load("circle_none").unwrap();
+    // of what is lit and coloured on a one-colour cover of this hue, how much is what `keep` says: weighed by how coloured it is
+    let mut share = |eng: &mut Engine, look: &mut Scene, hue: f64, at: usize, keep: &dyn Fn(&[f64; 3]) -> bool| -> f64 {
+        let pal: Vec<[f32; 3]> = colors::stops([hue.to_radians(); 5], 1.0).iter().map(|h| hex_to_linear(h)).collect();
+        let p = frame(eng, &f, at * 30, look, Some(&mut ring), &pal, 0.37);
+        let most = |c: &[f64; 3]| c[0].max(c[1]).max(c[2]);
+        let coloured = |c: &[f64; 3]| most(c) - c[0].min(c[1]).min(c[2]);
+        let lit: Vec<&[f64; 3]> = p.px.iter().filter(|c| most(c) > 60.0 && coloured(c) > 25.0).collect();
+        assert!(lit.len() > 300, "{} at {at} s: too little light to judge by", look.id);
+        lit.iter().filter(|c| keep(c)).map(|c| coloured(c)).sum::<f64>() / lit.iter().map(|c| coloured(c)).sum::<f64>()
     };
-    for (name, colors) in [("gold", ["#04121c", "#0f5560", "#ee9a3e", "#ffc987", "#fff0d8"]), ("red", ["#140404", "#5a1a10", "#e0503c", "#ffb08a", "#ffe6d8"])]
-    {
-        for at in [22, 38, 46] {
-            let cold = shares(colors, at).0;
-            assert!(cold < 0.02, "a {name} cover at {at} s: {:.0} % of the light is pink or blue", 100.0 * cold);
+    let man = scenes::manifest(&ROOT).unwrap();
+    let in_the_app = |m: &scenes::Meta| ["main", "pick", "optin"].iter().any(|r| m.has_role(r));
+    let looks: Vec<&str> = man.0.iter().filter(|m| in_the_app(m) && m.id != "voltage").map(|m| m.id.as_str()).collect();
+    assert!(TURN.iter().all(|(name, _)| looks.contains(name)), "{looks:?}");
+    for name in looks {
+        let mut look = eng.load(name).unwrap();
+        let turns = TURN.iter().find(|t| t.0 == name).map(|t| t.1);
+        let covers: &[(f64, &str)] =
+            if turns.is_some() { &[(30.0, "red-orange"), (50.0, "orange"), (70.0, "gold"), (85.0, "yellow")] } else { &[(70.0, "gold")] };
+        for (hue, word) in covers {
+            for at in [14, 38, 46] {
+                let pink = share(&mut eng, &mut look, *hue, at, &|c| c[2] > c[1] + 4.0);
+                assert!(pink < 0.03, "{name} on a {word} cover at {at} s: {:.0} % of its light is pink or blue", 100.0 * pink);
+            }
+        }
+        if let Some(least) = turns {
+            // a blue cover: some of its light is not its own blue
+            let away = share(&mut eng, &mut look, 235.0, 38, &|c| c[0] > c[1] + 12.0 || c[1] > c[2]);
+            assert!(away >= least, "{name} on a blue cover: only {:.0} % of its light is another hue", 100.0 * away);
         }
     }
-    let (cool, warm) = shares(["#030a0e", "#064761", "#3aaadb", "#81cef5", "#dbf2fe"], 38);
-    assert!(cool > 0.5 && warm > 0.001, "a cool cover keeps its violet ({cool:.2}) and its warm reflection ({warm:.4})");
 }

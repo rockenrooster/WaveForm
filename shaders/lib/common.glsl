@@ -80,6 +80,16 @@ uniform float u_weight;                // 1 / sub-samples (engine)
 
 mat2  rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// A warm colour turned up to `a` radians towards copper, and never on into rose: it stops 10 degrees short of red, and a
+// colour already that red, or pink itself, stays as it is. A look must not give a gold cover pink or blue light that is not
+// in it (the owner, 2026-12-21): on a warm cover use this for the deep light and C_HI, the cover's own second colour,
+// beside it, never a hue turned further.
+vec3 coppered(vec3 c, float a){
+    vec2 h = vec2(2.0 * c.r - c.g - c.b, 1.7320508 * (c.g - c.b));     // red points along x, yellow 60 degrees up
+    a = dot(h, h) > 1e-9 ? -min(a, max(atan(h.y, h.x) - 0.17, 0.0)) : 0.0;
+    vec3 k = vec3(0.57735027);
+    return max(c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a)), vec3(0.0));
+}
 
 // ------------------------------------------------------------------------------------ hashing
 // Integer based, no sin(): identical on every GPU and no banding at large coordinates.

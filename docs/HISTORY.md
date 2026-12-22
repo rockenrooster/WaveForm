@@ -44,7 +44,7 @@ Found on the way:
 The owner: "time to review this project. What is your opinion on this audio/visual visualizer engine? Any improvements or
 bugfixes that you would make?" Of what was proposed: "fix bugs except the language ones", "do an 'in between' on the
 Sharper bass bars", "and Previews that match the video", "and fix handoff", "i'll tell the rust port agent later". Then, of
-Glasswing: "that look always adds pink and blue to a gold cover".
+Glasswing: "that look always adds pink and blue to a gold cover", and, shown the other looks that did it: "Fix pinks first".
 
 - **The bass bars** (`analyze._bass_apart`, `LOWS`). One 85 ms window tells apart notes 12 Hz and more from each other, so
   the bands from 30 to 235 Hz, a third of all of them, read 18 numbers between them and moved as one lump. How loud the
@@ -61,10 +61,19 @@ Glasswing: "that look always adds pink and blue to a gold cover".
   (`looks.ring_for`; `pick_circle` draws lots and remembers the songs before). In the app every song starts with a variation
   of its own (`views/looks.rs` `first_seed`), Shuffle goes to one at least 0.1 away, Back returns, and a song goes into the
   queue with the one shown (`Queued.seed`). With Fits each song a kept look's pictures have its seed, ring and colours.
-- **Glasswing on a warm cover** (`default_v4.glsl`, `deep` and `fire`). It turned a warm cover's light 46 to 56 degrees to
-  rose and its one reflection to blue. Now the light turns 13 to 15 degrees, to copper, and the reflection has the cover's
-  own second colour. 17 degrees is still a little rosy, 23 is pink. A cool cover's picture is the same to the bit. All 25
-  looks on one gold cover: Magnetar and Mandala II still do what Glasswing did, Astrolux is all rose, Cymatics a little plum.
+- **Warm covers keep their colours** in the five looks that turn a cover's hue into others: Glasswing (`default_v4`),
+  Magnetar, Mandala II, Astrolux, Cymatics. Each opened a gold cover up into rose, magenta or purple, most with blue in the
+  metal or the reflection. Pink or blue, as a share of the light of the look alone, at its worst of three moments, on a gold
+  and on an orange cover: Magnetar 45 and 70 %, Mandala II 69 and 76 %, Astrolux 39 and 65 %, Cymatics 10 and 71 %. Now 0 in
+  all five, from red to yellow. How:
+  - The colour beside the cover's own is the cover's second one (`C_HI`), as it is. Tried in its place: copper (everything
+    one orange, a little salmon where it is bright) and the palest colours (silver rather than gold).
+  - The deep light is `coppered` (`common.glsl`): a warm colour turned towards copper, stopping 10 degrees short of red. A
+    fixed 13 to 15 degrees, Glasswing's first fix the same day, kept gold gold but took an orange cover to raspberry.
+  - The cover's colour is deepened less on a warm cover: an orange squared is a red.
+  - On cool covers nothing changed: 25 looks on six of them, at two moments, are the same to the bit. A pink cover stays pink.
+  - Voltage keeps its violet sparks: real ones are, and the owner approved them on an orange cover. The looks in testing
+    (role `test`) still turn a warm cover to rose.
 - **What ships.** Every installed copy had this channel's drop lists, pinned looks, artist name and songs folder: a drop
   list is found by a song's title alone, so another artist's "Cosmic" got this channel's drops. `build.ps1`
   (`Get-InstalledConfig`) leaves them out. Without an artist name a title card has the title alone. A `[look.pin]` written

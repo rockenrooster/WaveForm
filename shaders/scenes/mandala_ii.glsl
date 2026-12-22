@@ -31,13 +31,14 @@ struct Dyes { vec3 root; vec3 wing; vec3 edge; vec3 gilt; };
 Dyes dyes(){
     vec3 m = ink(C_MID), h = ink(C_HI);
     float split = smoothstep(0.19, 0.65, length(h-m));
-    vec3 core = ink(mix(m,m*m,0.76));
-    // Cool enamel opens toward teal, warm enamel toward rose.
-    float cool = smoothstep(-0.18,0.20,m.b-m.r);
+    float cool = smoothstep(-0.18,0.20,m.b-m.r), warm = 1.0-cool;
     float hand = 2.0*cool-1.0;
-    vec3 wing = ink(mix(hue(core,mix(-1.04,0.81,cool)),h*h,split));
+    vec3 core = ink(mix(m,m*m,mix(0.76,0.30,warm)));
+    // Cool enamel opens toward teal. Warm enamel keeps the cover's own
+    // colours, gilt with its palest: it had purple silk and blue metal.
+    vec3 wing = ink(mix(mix(hue(core,mix(-1.04,0.81,cool)),h*h,split),mix(m,h,split),warm));
     vec3 edge = ink(hue(core,mix(0.12,-0.94,cool)));
-    vec3 metal = ink(mix(hue(core,2.76*hand),C_HOT,0.095));
+    vec3 metal = ink(mix(mix(hue(core,2.76*hand),C_HI+0.60*C_HOT,warm),C_HOT,0.095));
     return Dyes(core, wing, edge, metal);
 }
 
