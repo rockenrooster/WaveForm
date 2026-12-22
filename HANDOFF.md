@@ -40,9 +40,6 @@ repository, and other people use it.
   timing". Soft drops on songs it was not tuned on are not validated.
 - A title card shows empty boxes for letters its font lacks (Japanese, Korean, Chinese, emoji). The lyrics have
   fallback fonts (`stviz/text.py`). The owner, 2026-12-21: not now.
-- Magnetar and Mandala II turn a gold cover's light pink as Glasswing did, Astrolux turns all of it rose, Cymatics a little
-  of it plum; the other looks keep it gold (all 25 seen on one gold cover, 2026-12-21). Only Glasswing was asked for and
-  changed; acceptance "5n" is the check to copy.
 - Encoding on NVIDIA and Intel cards is unmeasured: `python tools\encoder_check.py <song>` measures any card.
 - A change to `stviz/voltage.py` alone does not redraw the app's stills (their key has the shader's date): touch the shader.
 - For the owner, once, when it fits: does lettering painted on a cover, which shows in the Default looks, bother them?
@@ -53,7 +50,8 @@ repository, and other people use it.
 - **A look** is one file, `shaders/scenes/<id>.glsl`, its settings as JSON in a leading `/* meta {...} */`
   (`docs/SCENES.md`). Roles: `main` (picked for songs by mood), `drop`, `circle` (the ring styles, `circle_*.glsl`),
   `optin` (Default's versions), `pick` (by hand only), `test`, `legacy`. A name starting with `_` is hidden. Ids never
-  change: videos' sidecars name them.
+  change: videos' sidecars name them. A look keeps a warm cover's colours, no pink or blue on a gold one: `coppered` in
+  `shaders/lib/common.glsl`, and acceptance "5n" draws every look on one.
 - **Analysis** (`stviz/analyze.py`), once a song at 60 ticks a second for every quality: `listen` (levels, the spectrum,
   the drum hits; kept in `.cache\analysis\v<version>`), `drop_part` (the drops: the finder's, or the list by ear), `project`
   (both on a video's frames). The spectrum's bass bands are shared out by a longer window for the picture

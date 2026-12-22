@@ -44,7 +44,7 @@ vec2 waveLod(float x){
 
 // --------------------------------------------------------------------------- palette alchemy
 // Derives an iridescent optical family purely from the cover's palette stops.
-// Even near-monochrome covers unfold into luminous adjacent hues (warm covers stay warm-to-rose).
+// Even a near-monochrome cool cover unfolds into luminous adjacent hues; a warm one keeps its own (it turned all rose).
 vec3 dye(vec3 c){
     return c / max(0.035, 0.78 * max(c.r, max(c.g, c.b)) + 0.50 * luma(c));
 }
@@ -59,12 +59,12 @@ void opticalPalette(out vec3 pA, out vec3 pB, out vec3 pC, out vec3 pDeep){
     vec3 hot  = dye(C_HOT);
     float warm  = smoothstep(-0.04, 0.45, base.r - base.b);
     float apart = smoothstep(0.16, 0.65, length(base - hi));
-    pA = dye(mix(base, base * base, 0.35));
-    // Open monochrome palettes gently: aqua/violet on cool covers, rose/amber on warm ones
-    vec3 shifted = hueTurn(base, mix(0.95, -0.62, warm));
-    pB = dye(mix(shifted, hueTurn(hi, -0.26), apart));
+    pA = dye(mix(base, base * base, mix(0.35, 0.10, warm)));
+    // Open monochrome palettes gently: aqua/violet on cool covers; a warm cover's partner is its own second colour
+    vec3 shifted = hueTurn(base, mix(0.95, 0.0, warm));
+    pB = dye(mix(mix(shifted, hueTurn(hi, -0.26), apart), hi, warm));
     pC = dye(mix(mix(pB, hot, 0.65), vec3(1.0), 0.08));
-    pDeep = dye(hueTurn(pA, mix(0.46, -0.34, warm)) + 0.16 * C_LOW);
+    pDeep = dye(hueTurn(pA, mix(0.46, 0.0, warm)) + 0.16 * C_LOW);
 }
 vec3 prismIridesce(float t, vec3 pA, vec3 pB, vec3 pC){
     float s = fract(t);

@@ -279,8 +279,8 @@ vec4 scene(vec2 p, vec2 uv){
     float warm = smoothstep(0.0, 0.52, C_MID.r - C_MID.b);
     vec3 ink = tint(C_MID, -0.04);
     vec3 rim = tint(C_MID + 0.14 * C_HI, mix(-0.42, 0.10, warm));
-    vec3 deep = tint(C_MID + 0.48 * C_LOW, mix(0.77, -0.81, warm));
-    vec3 fire = tint(C_MID, mix(3.04, 3.69, warm));
+    vec3 deep = mix(tint(C_MID + 0.48 * C_LOW, mix(0.77, 0.0, warm)), tint(coppered(C_MID, 0.22), 0.0), warm);   // a warm cover's fringes
+    vec3 fire = mix(tint(C_MID, mix(3.04, 0.0, warm)), tint(C_HI + 0.60 * C_HOT, 0.0), warm);                     // are copper and its own second colour
 
     // The surface's slope here and how it bends (a pixel either way).
     Sea A = sea(x, lift, u_drop, R);
