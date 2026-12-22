@@ -8,6 +8,34 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## 0.2.0.0 made ready (2026-12-22; it waits for the owner's go)
+
+The owner: "ok port agent is 100% done now. Lets get ready for release." In it: everything since 0.1.0.74, which is the Rust
+engine and the review's fixes, and on this local `main` Kintsugi too. Not in it: the branch `flat-looks`.
+
+- **One changelog entry.** 0.1.0.75 never went out, and a release shows only its own version's notes, so its notes are part of
+  0.2.0.0's. The Rust entry said that videos come out the same: true of the port alone, not beside new bass bars and warm covers.
+- **Licences.** `rng.rs` and `ziggurat.rs` are carried over from `numpy.random`, which has notices of its own beside NumPy's
+  (Kevin Sheppard's, PCG's, Julia's). They were missing from `licenses\NumPy.txt`.
+- **Checked on `main`, as it would go out**: every test `release.ps1` runs, clippy and fmt as CI runs them, and the engine's tests
+  in a debug build (CI has not seen Kintsugi: it is not pushed). `dev drop-score` says what `CLAUDE.md` asks for, and nothing changed
+  since the last approved run. The installer (56.9 MB) put over a copy of an installed 0.1.0.74: the 35 files that are its
+  user's unchanged, the Python parts and their caches gone, 41 of 41 songs with every fact and every setting the same. There, a
+  made-up song became a whole video with nothing on the PATH but Windows and the ffmpeg that ships.
+- **To try an installer on a copy, never run the real one with `/DIR`**: it would take over the installed copy's uninstall entry and
+  shortcuts. Make a variant of `installer\WaveForm.iss` with another AppId, `DefaultDirName` set to the copy, `Uninstallable=no`,
+  `CloseApplications=no` and without `[Tasks]`, `[Icons]` and `[Run]`. Start its engine in its own folder: it works on the folder it
+  is started in.
+- **Two of the app's tests timed out once**, on a PC short of memory (a picture asked for was not there in 240 s). Alone and
+  together they pass, in 20 to 80 s.
+- **GitHub's build machine.** CI never runs `build.ps1`, so its new steps run there for the first time with this release. What they
+  need is there: the image (windows-2025-vs2026, 2026-12-13) has the C++ runtime 14.52 and Inno Setup 6.7.1.
+- **Left to do, on their go.** `release.ps1` stops here at files of other agents that git does not know, and everything it does
+  before pushing is done, so by hand. With Kintsugi, here: `git push origin main`, `git tag v0.2.0.0`, `git push origin v0.2.0.0`.
+  Without it, in `..\WaveForm-rust`: `git push origin HEAD:main HEAD:rust-engine`, and the tag from there. Then: the Release run on
+  GitHub; `cargo test --release -- --ignored live_release` in `ui\` (the published installer and its signature, as installed copies
+  check them); and the notes that say "waits" or "on hold", here and in `HANDOFF.md`.
+
 ## The engine is Rust (2026-12-21)
 
 The owner, 2026-12-19: "Ok ffmpeg and glsl is fine, but lets try to rustify everything else". `docs/RUST_PORT_PLAN.md` is how,
