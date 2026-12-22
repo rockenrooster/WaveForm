@@ -35,6 +35,9 @@ notification when a batch is done, new README pictures.
   (`waveform_gpu::Handover`); the encoder has a thread of its own. The colours are ffmpeg's own (at most 1 of 255 off, 0.03 on average).
 - **Draft encodes with x264's `veryfast`**: a third of the processor time (10 s for 24), VMAF 96.2 for 97.1, files 9 % bigger. `superfast`
   made them much bigger.
+- Against 0.2.0.0, 15 s of a song, the better of two each: High with the card's encoder Emblem 16.8 to 12.2 s, Orbit 19.1 to 13.5, Nebula 44.6 to
+  27.6 (27 to 38 % less); Draft on the CPU 4.5 to 2.8. High on the CPU: no gain that can be told from the PC's other work (29.6 and 31.8 s
+  before, 33.4 and 23.7 after).
 
 **The drop finder, on songs it had not seen.** Three newer songs with a list by ear: 7 of 10 main drops, the other three found a sixteenth early
 (0.15 to 0.17 s). `f()` looks a third of a second ahead, so the note of the fill before the drop had the drop's own sub-bass counted as its
