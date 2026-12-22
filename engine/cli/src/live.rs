@@ -90,7 +90,8 @@ pub fn live(root: &Path) -> Result<i32, String> {
             continue;
         }
         let done = guarded(|| {
-            let req: Value = serde_json::from_slice(line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&line)).map_err(|e| format!("the request is not JSON: {e}"))?;
+            let req: Value =
+                serde_json::from_slice(line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&line)).map_err(|e| format!("the request is not JSON: {e}"))?;
             let Some(t) = req.get("t") else {
                 shown = None;
                 shown = Some(show(root, &mut kept, &req)?);

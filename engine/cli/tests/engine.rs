@@ -225,8 +225,12 @@ fn info_and_settings() {
 fn a_render() {
     let e = Engine::new("render");
     write_song(&e.dir.join("songs").join("Test & Song (x).wav"), 26); // awkward characters on purpose
-    let named = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(e.dir.join("songs").join("Test & Song (x).wav"))
-        .args(["-metadata", "title=A \"Name\" = its own", "-metadata", "artist=Nobody", "-metadata", "comment=private"]).arg(e.path("songs/Test & Song (x).flac")).status();
+    let named = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(e.dir.join("songs").join("Test & Song (x).wav"))
+        .args(["-metadata", "title=A \"Name\" = its own", "-metadata", "artist=Nobody", "-metadata", "comment=private"])
+        .arg(e.path("songs/Test & Song (x).flac"))
+        .status();
     assert!(named.unwrap().success());
     std::fs::remove_file(e.path("songs/Test & Song (x).wav")).unwrap();
     let settings =
@@ -286,11 +290,14 @@ fn a_render() {
 fn a_render_can_be_paused() {
     let e = Engine::new("paused");
     let job = json!({"songs": "all", "look": "ocean", "quality": "draft", "settings": {"output_dir": e.path("held"), "timing": {"drops": false}}});
-    let mut child = Command::new(EXE).args(["api", "render"]).current_dir(&e.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child =
+        Command::new(EXE).args(["api", "render"]).current_dir(&e.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut to = child.stdin.take().unwrap();
     let (tx, rx) = std::sync::mpsc::channel::<Value>();
     let out = child.stdout.take().unwrap();
-    std::thread::spawn(move || std::io::BufRead::lines(std::io::BufReader::new(out)).map_while(Result::ok).all(|l| tx.send(serde_json::from_str(&l).unwrap()).is_ok()));
+    std::thread::spawn(move || {
+        std::io::BufRead::lines(std::io::BufReader::new(out)).map_while(Result::ok).all(|l| tx.send(serde_json::from_str(&l).unwrap()).is_ok())
+    });
     let next = || rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the render says nothing");
     let until = |event: &str| std::iter::repeat_with(next).find(|v| v["event"] == event).unwrap();
     writeln!(to, "{job}").unwrap();
@@ -303,7 +310,14 @@ fn a_render_can_be_paused() {
     until("resumed");
     let started = std::time::Instant::now();
     let mut frames = Value::Null;
-    let done = std::iter::repeat_with(next).inspect(|v| if v["event"] == "progress" { frames = v["frames"].clone() }).find(|v| v["event"] == "done").unwrap();
+    let done = std::iter::repeat_with(next)
+        .inspect(|v| {
+            if v["event"] == "progress" {
+                frames = v["frames"].clone()
+            }
+        })
+        .find(|v| v["event"] == "done")
+        .unwrap();
     drop(to);
     assert!(child.wait().unwrap().success());
     assert_eq!(probe(done["path"].as_str().unwrap(), "v:0", "nb_frames")["nb_frames"], json!(frames.to_string()));
@@ -322,7 +336,8 @@ fn the_live_picture_is_the_still() {
     let e = Engine::new("live");
     let item = |look: &str, at: f64, name: &str| json!({"look": look, "at": at, "seed": 0.42, "out": e.path(name)});
     e.stills(json!([item("emblem", 21.5, "a.png"), item("emblem", 30.0, "b.png"), item("skyline", 30.0, "c.png")]));
-    let mut child = Command::new(EXE).args(["api", "live"]).current_dir(&e.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child =
+        Command::new(EXE).args(["api", "live"]).current_dir(&e.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let (mut to, mut from) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
     let mut answer = || {
         let mut line = String::new();
@@ -339,7 +354,10 @@ fn the_live_picture_is_the_still() {
     writeln!(to, "{}", show("emblem")).unwrap();
     let ready = answer().0;
     assert_eq!((&ready["event"], &ready["look"]), (&json!("ready"), &json!("emblem")));
-    assert!((ready["seconds"].as_f64().unwrap() - 54.0).abs() < 3.0 && ready["drops"][0][1] == true && (ready["drops"][0][0].as_f64().unwrap() - 20.0).abs() < 0.3, "{ready}");
+    assert!(
+        (ready["seconds"].as_f64().unwrap() - 54.0).abs() < 3.0 && ready["drops"][0][1] == true && (ready["drops"][0][0].as_f64().unwrap() - 20.0).abs() < 0.3,
+        "{ready}"
+    );
     assert!((20.0..30.0).contains(&ready["moments"]["drop"].as_f64().unwrap()), "{ready}");
     writeln!(to, "{}", json!({"t": 21.5})).unwrap();
     let (head, px) = answer();
@@ -570,9 +588,14 @@ fn drops_by_ear_and_as_found() {
     let (byhand, seconds) = (e.ok("timeline", json!({"song": song})), [30.5, 45.0]);
     assert_eq!((&byhand["pinned"], &byhand["source"]), (&json!(["0:30.5", "0:45 soft"]), &json!("config")));
     e.ok("still", still("drop"));
-    let drops: Vec<Value> = std::fs::read_dir(e.root.join(".cache/analysis-rs")).unwrap().flatten().filter(|d| d.path().is_dir())
-        .flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten()).filter(|f| f.file_name().to_string_lossy().starts_with("drops-"))
-        .map(|f| serde_json::from_slice::<Value>(&std::fs::read(f.path()).unwrap()).unwrap()["events"].clone()).collect();
+    let drops: Vec<Value> = std::fs::read_dir(e.root.join(".cache/analysis-rs"))
+        .unwrap()
+        .flatten()
+        .filter(|d| d.path().is_dir())
+        .flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten())
+        .filter(|f| f.file_name().to_string_lossy().starts_with("drops-"))
+        .map(|f| serde_json::from_slice::<Value>(&std::fs::read(f.path()).unwrap()).unwrap()["events"].clone())
+        .collect();
     assert!(drops.iter().any(|d| d[0][0] == seconds[0] && d[0][2] == true && d[1][0] == seconds[1] && d[1][2] == false), "{drops:?}");
     write("[\"soon\"]");
     for said in [e.refused("still", still("drop")), e.refused("timeline", json!({"song": song}))] {

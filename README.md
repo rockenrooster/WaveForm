@@ -23,8 +23,8 @@
 
 - **A world for every song.** Each song gets a scene that fits its mood (an ocean, an aurora, an eclipse, a city of
   cubes and more), built around the song's own cover art, in the cover's colors.
-- **It moves with the music.** Kicks, bass and the song's drops drive the picture: a ring and a flash where a drop
-  lands, a build-up before it. Every video is measured for flashing, and one that flashes more than 3 times a second
+- **It moves with the music.** Kicks, bass, the voice, the notes and the song's drops drive the picture: a ring and a
+  flash where a drop lands, a build-up before it. Every video is measured for flashing, and one that flashes more than 3 times a second
   over a quarter of the picture is marked for you to check.
 - **Made for batches.** Set songs up one by one and add them to the queue: each keeps its own look and settings.
   Render them all, overnight if you like, and keep setting up the next ones while it works.
@@ -37,9 +37,11 @@
   <img src="docs/images/looks.jpg" width="900" alt="Twelve of the looks, each on a demo song">
 </p>
 
-**Fits each song** lets WaveForm choose the world that suits each song. **Default** is the round classic: a badge in
+**Fits each song** lets WaveForm choose the look that suits each song: calm songs get calm looks, intense ones intense
+looks, measured against the rest of your own library. **Default** is the round classic: a badge in
 the middle (WaveForm's, or your own logo), the spectrum round it, the cover behind. **Pick** puts one look of your
-choice on every song you add. Each look shows on your own song before you render it.
+choice on every song you add. Each look shows on your own song before you render it, and **Play** on the large picture
+plays it with the song. Point at a look to star it (it is shown first) or to put it away (it is not chosen for a song).
 
 **Glasswing**, under **Pick**, lights the badge with the music. Curved glass fins bend on the beat, with bass at the top
 and treble at the bottom. On drops, wings unfold on both sides. Each note travels out to the tips, trailing
@@ -107,7 +109,7 @@ picture beside them follows as you change them. The same sheet chooses what is i
 Settings (your logo in the looks made round a logo, the cover in the others), or in every look the song's cover,
 WaveForm's badge or a picture of your own. It also chooses how its picture reacts: camera movement, kick brightness
 and drop flash of its own, in place of Settings' (each slider is as in Settings until you move it; **Use Settings'**
-or a double-click gives it back). Under **The cover behind**, the looks that spread the cover behind them (the Default
+or a double-click gives it back), and how much it follows the voice and the notes. Under **The cover behind**, the looks that spread the cover behind them (the Default
 looks, Glasswing, Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua, Eclipse II, Astrolux and Kintsugi) can show
 more of it: **Size** goes from **Fill** (the cover fills the picture and its top and bottom are cut, as the looks were made) to
 **Whole** (all of a square cover, its sides dark, its edges fading into them). **Brightness** makes that cover darker or
@@ -128,9 +130,9 @@ each look's own colors, size, brightness and vignette, and to Settings' reaction
    (your files stay where they are).
 3. **Choose a look** in the middle: Fits each song, Default, or Pick. Calm, groove and drop show how it looks at each
    part of the song. With Default or Pick, **Shuffle** shows another variation of the look (another ring, other shapes),
-   and the video is made with the one shown. The title card shows the song's title; your artist name goes under it once
-   you set it in **Settings**.
-4. **Check the drops** (optional): **Drops**, top right, shows where the song's drops are.
+   and the video is made with the one shown. **Play** on the picture (or Space) plays the look with the song. The title
+   card shows the title and artist in the song file's tags; an artist name set in **Settings** goes on every video.
+4. **Check the drops** (optional): **Edit…** beside **Drops** in the Look column shows where the song's drops are.
 5. **Add to the queue** and press **Render**. Videos go to `Videos\WaveForm`, each named after its song; change the
    folder in the Render column. **Open folder** takes you there.
 
@@ -140,7 +142,8 @@ Pick a song, set its look and quality, and press **Add to the queue**: the song 
 of Settings as they are then), and leaves the selection so the next click picks only the next song. Change what the
 next song needs, add it, and so on. **Render** makes them one after another; songs you add while it runs are made
 after it. The Songs list shows which songs are queued and with what, **×** takes one out, and **Stop** puts the song
-in progress back at the front. The queue is still there after WaveForm closes.
+in progress back at the front. **Pause** lets go of the graphics card in the middle of a song, and **Go on** makes the
+rest of it. Drag a waiting song by its grip to make it sooner or later. The queue is still there after WaveForm closes.
 
 A song can wait in the queue more than once, a video in another style each time. Select a song that is queued,
 choose another look and press **Add another**: it is made again after the first, beside it, the look in its name
@@ -165,7 +168,9 @@ Space with a drop selected listens round it; Up and Down select the drop before 
 place or type is used exactly as it is, in every quality. An amber **!** on **Edit…** means the song's drops are the
 finder's, not checked by ear yet: listen, then move them or press **They're right**. On the timeline an amber **!**
 beside one of them means the finder is not sure of that drop, and selecting it says why (two possible starts, main
-and soft are close, ...). A song that should have no drop effects at all: switch **Drops in this song** off. Your
+and soft are close, ...). A dashed amber line is a soft drop the finder only suggests, because about half of those
+are none: it is in no video until you keep it. Click it to listen round it, double-click it (or press **Enter**) to keep
+it. A song that should have no drop effects at all: switch **Drops in this song** off. Your
 list is saved as you go.
 
 ## Lyrics

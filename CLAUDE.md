@@ -53,11 +53,12 @@ delete.
 - In scripts that patch files, write Windows paths in raw strings. `\r`, `\f`, `\v`, `\a`, `\b`, `\n` in a plain
   string have corrupted documents here twice.
 - While a render runs, edit no existing shader and add no scene whose file name does not start with `_`.
-- After changing the analysis (`engine\core\src\analysis`): bump `ANALYSIS_V` in `engine\core\src\cache.rs`, run
+- After changing the analysis (`engine\core\src\analysis`): bump `ANALYSIS_V` in `engine\core\src\cache.rs` (`DROPS_V` when only the drop
+  rules changed, `LEAD_V` for `lead.rs`: the songs are then not all listened to again), run
   `waveform-engine dev selftest` and `waveform-engine dev drop-score` with the song folders (`--songs` twice; the songs folder
   is empty here) and frozen marks (`--labels`), with `--compare` against the last run. It scores the finder's own times
   once ("source") and each video's frames ("60 fps"/"30 fps", the output). Source and 60 fps must still say 74 of 76
-  main drops with the ring, 3 false rings or fewer, 12 of 15 soft drops; 30 fps 73 of 76 and 4 (Above the Clouds 140.73
+  main drops with the ring, 3 false rings or fewer; source 12 of 15 soft drops, all but one of them only suggested (not drawn); 30 fps 73 of 76 and 4 (Above the Clouds 140.73
   lands 103 ms late on Draft's frame grid: its only output-only miss); projection 0 off the oracle at both rates;
   pinned 91 marks, 37 of 37 songs clean; approval 37 of 37 the same (2026-12-14, `docs/AUDIO_TIMING_REVIEW.md`), or
   better. `waveform-engine dev drop-rules` shows what each optional finder rule adds or takes away.

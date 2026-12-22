@@ -38,7 +38,11 @@ pub fn main(root: &Path, args: &[String]) -> Result<(), String> {
     }
     let own = Scale::of(&measures);
     let force = book.renew(&songs);
-    println!("{} songs; the scale in force: {}", songs.len(), if force.songs == 0 { "the 38 songs'".to_owned() } else { format!("the library's own, of {} songs", force.songs) });
+    println!(
+        "{} songs; the scale in force: {}",
+        songs.len(),
+        if force.songs == 0 { "the 38 songs'".to_owned() } else { format!("the library's own, of {} songs", force.songs) }
+    );
     println!("  the 38 songs' scale   the library's   kick  hit   drops  energy  tone  cover");
     let mut order: Vec<usize> = (0..songs.len()).collect();
     order.sort_by(|a, b| measures[*a].energy.total_cmp(&measures[*b].energy));
@@ -46,7 +50,17 @@ pub fn main(root: &Path, args: &[String]) -> Result<(), String> {
         let (m, a, b) = (&measures[i], place(&measures[i], &Scale::default()), place(&measures[i], &own));
         println!(
             "  {:.2} {:.2}             {:.2} {:.2}       {:4.2}  {:4.2}  {:4.2}   {:4.2}    {:4.0}  {:4.2}  {}",
-            a.0, a.1, b.0, b.1, m.kick, m.hit, m.drops, m.energy, m.tone, m.cover, config::title_of(&songs[i])
+            a.0,
+            a.1,
+            b.0,
+            b.1,
+            m.kick,
+            m.hit,
+            m.drops,
+            m.energy,
+            m.tone,
+            m.cover,
+            config::title_of(&songs[i])
         );
     }
     let moods: Vec<(f64, f64)> = measures.iter().map(|m| place(m, &force)).collect();
@@ -67,13 +81,18 @@ pub fn main(root: &Path, args: &[String]) -> Result<(), String> {
         }
     }
     let all = BATCHES * songs.len() as u64;
-    println!("\nPicked for ({BATCHES} batches of all {} songs; one of the last three looks again: {:.1} %):", songs.len(), 100.0 * together as f64 / all as f64);
+    println!(
+        "\nPicked for ({BATCHES} batches of all {} songs; one of the last three looks again: {:.1} %):",
+        songs.len(),
+        100.0 * together as f64 / all as f64
+    );
     let mut rows: Vec<(u64, String)> = got.iter().map(|(id, by)| (by.values().sum(), id.clone())).collect();
     rows.sort_by(|a, b| b.cmp(a));
     for (n, id) in rows {
         let mut by: Vec<(u64, usize)> = got[&id].iter().map(|(i, n)| (*n, *i)).collect();
         by.sort_by(|a, b| b.cmp(a));
-        let most: Vec<String> = by.iter().take(4).map(|(n, i)| format!("{} {:.0} %", config::title_of(&songs[*i]), 100.0 * *n as f64 / BATCHES as f64)).collect();
+        let most: Vec<String> =
+            by.iter().take(4).map(|(n, i)| format!("{} {:.0} %", config::title_of(&songs[*i]), 100.0 * *n as f64 / BATCHES as f64)).collect();
         let (e, b) = picker.man.get(&id).map_or((0.5, 0.5), |m| m.mood());
         println!("  {:5.1} %  {id:<12} [{e:.2}, {b:.2}]  {}", 100.0 * n as f64 / all as f64, most.join(", "));
     }

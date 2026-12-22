@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0.0
+
+- **Play a look before you render it.** Press Play on the large picture (or Space) and the look moves with the song, from the moment chosen under it. Click along the bar to go somewhere else in the song; its drops are marked. Change the look, the ring or the colors while it plays and it goes on in the same place.
+- **Every look follows the voice and the notes**, as only Voltage did: the notes that sound stand out in the rings and bars, and the glow swells with the voice and rests between its phrases. **Settings**, How the picture reacts, **Voice and notes** says how much; a song can have its own in Appearance.
+- **Stereo**, a switch in Settings, off until you turn it on: the left half of the picture follows the left channel and the right half the right, and the light leans to the side a sound is on.
+- **Fits each song** now also chooses from the ten newest looks (Glasswing, Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua, Eclipse II, Astrolux, Kintsugi). And it measures calm and intense by your own songs: it went by the songs WaveForm was made with, so a library of another kind got the same few looks over and over.
+- Drops: a soft drop the finder is not sure of is now only suggested, because half of them were none. It is a dashed line in the Drops sheet and in no video until you keep it. Songs with a list of your own are as they were; for the others, look at **Drops to check** in the Songs list.
+- Drops: the finder no longer takes the last note before a drop for the drop itself, which put the ring a moment early in some songs.
+- Drops you place with **D** while the song plays land where you heard them. They landed late.
+- **Pause** in the Render column holds a render in the middle of a song and lets go of the graphics card; **Go on** makes the rest.
+- The queue can be put in order: drag a song by its grip, or use its menu.
+- The Songs list can show only the songs not made, made, queued, or with drops to check.
+- A song made more than once has every video of it in its menu, not just one.
+- Looks can be starred, which puts them first, and put away: those are not chosen by Fits each song and wait at the end of Pick.
+- The title card and the video file carry the title and artist in the song file's tags. An artist name set in Settings still goes on every video, and Settings can go back to file names.
+- Renders are quicker with the graphics card encoder, because the next frame is drawn while the last one is encoded, and Draft takes a third of the processor time it took. The looks that show no ring, and Nebula, draw quicker too.
+- The time left is right for a queue of different qualities, and learns from the videos you make.
+- Videos are checked for red flashes too, not only bright ones.
+- Two songs with the same file name, in different folders, can both be in the list.
+- A drop time in config.toml may be written with a decimal (`"0:20.5"`); it was read as 0:00.
+
 ## 0.2.0.0
 
 - WaveForm's engine, the part that listens to your songs and makes the pictures and videos, is now written in Rust, as the window always was. It was written in Python until now, and a whole Python came with it. The installer is 57 MB (it was 74), WaveForm takes about 75 MB less on your disk, and it is ready sooner after a start. Rust by itself changes nothing about your songs: their looks, drops, lyrics, colors and settings, and the queue, are as they were. What does look different in a video is listed below. The gallery's pictures are made once more after this update.

@@ -531,7 +531,17 @@ impl Engine {
         let old = self.heard.take().filter(|s| s.id == f.id);
         self.heard = Some(match old {
             Some(s) => Song { made, table, push, ..s },
-            None => Song { id: f.id, made, badge: badge::motion(f, &table), table, push, discharge: None, rows: None, states: HashMap::new(), clocks: HashMap::new() },
+            None => Song {
+                id: f.id,
+                made,
+                badge: badge::motion(f, &table),
+                table,
+                push,
+                discharge: None,
+                rows: None,
+                states: HashMap::new(),
+                clocks: HashMap::new(),
+            },
         });
     }
 
@@ -908,7 +918,10 @@ impl Engine {
         p.set("u_cover_k", &[self.cover_k]);
         p.set("u_vis_use", &vis_use);
         p.set("u_cover_haze", &[self.cover_haze]);
-        p.set("u_bloom_k", &[post.bloom * (1.0 + house::BLOOM_KICK * kl * kick * (0.2 + 0.8 * big) + house::BLOOM_IMPACT * fl * imp + house::BLOOM_VOICE * u.breath)]);
+        p.set(
+            "u_bloom_k",
+            &[post.bloom * (1.0 + house::BLOOM_KICK * kl * kick * (0.2 + 0.8 * big) + house::BLOOM_IMPACT * fl * imp + house::BLOOM_VOICE * u.breath)],
+        );
         p.set("u_exposure", &[post.exposure * (1.0 - house::BUILD_DIM * build) * (1.0 + house::LIGHT_VOICE * u.breath)]);
         p.set("u_lean", &[house::LEAN * u.lean]);
         p.set("u_vignette", &[post.vignette + house::BUILD_VIGNETTE * build]);

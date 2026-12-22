@@ -240,7 +240,8 @@ fn render(
     let (crf, qp) = (x264("crf").as_i64().unwrap_or(16), q["gpu_qp"].as_i64().unwrap_or(16));
     // The card hands the frames over as the encoder takes them, a little behind the drawing; a size it cannot do so, or a card that
     // refuses, gives them as RGB, each read back as it is drawn.
-    let mut hand = if Handover::fits(w, h) { Handover::new(&eng, (W, H)).map_err(|e| eprintln!("warning: frames are read back one by one: {e}")).ok() } else { None };
+    let mut hand =
+        if Handover::fits(w, h) { Handover::new(&eng, (W, H)).map_err(|e| eprintln!("warning: frames are read back one by one: {e}")).ok() } else { None };
     let mut enc = Writer::new(Encoder::open(&Job {
         out: &part_path.to_string_lossy(),
         w,
@@ -417,7 +418,8 @@ mod tests {
         for (id, palette) in [("emblem", "nebula"), ("aurora", "aurora"), ("default_v4", "ember")] {
             let mut eng = Engine::new(&root, w, h, 2).unwrap();
             let (mut a, mut ring) = (eng.load(id).unwrap(), eng.load("circle_none").unwrap());
-            let pal: Vec<[f32; 3]> = scenes::palette_hex(&root).unwrap().iter().find(|p| p.0 == palette).unwrap().1.iter().map(|h| colors::hex_to_linear(h)).collect();
+            let pal: Vec<[f32; 3]> =
+                scenes::palette_hex(&root).unwrap().iter().find(|p| p.0 == palette).unwrap().1.iter().map(|h| colors::hex_to_linear(h)).collect();
             let shot = Shot { mix: 0.0, pal: &pal, seed: 0.5, fade: 1.0, overlay: 0.0 };
             let (mut rgb, mut got) = (Vec::new(), Vec::new());
             for i in 100..108 {
@@ -435,9 +437,12 @@ mod tests {
             let raw = dir.join("frames.rgb");
             std::fs::write(&raw, rgb.concat()).unwrap();
             let as_ffmpeg = Command::new("ffmpeg")
-                .args(["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "640x360", "-i"]).arg(&raw)
+                .args(["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "640x360", "-i"])
+                .arg(&raw)
                 .args(["-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=nv12", "-f", "rawvideo", "-"])
-                .output().unwrap().stdout;
+                .output()
+                .unwrap()
+                .stdout;
             for (k, (frame, want)) in got.iter().zip(as_ffmpeg.chunks_exact(w * h * 3 / 2)).enumerate() {
                 assert_eq!(frame.thumb, thumb(&rgb[k], w, h), "{id}: frame {k}'s small copy");
                 let off: Vec<u8> = frame.nv12.iter().zip(want).map(|(a, b)| a.abs_diff(*b)).collect();

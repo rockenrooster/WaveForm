@@ -917,6 +917,20 @@ sidecars with it, and a keep-look render picked new worlds for four songs before
 | clouds | 0.40, 0.90 | gridrun | 0.83, 0.60 |
 | saturn | 0.45, 0.30 | blob | 0.93, 0.18 |
 
+The ten looks made since joined them on 2026-12-22 (the owner: "Fits each song" should pick them too), each put near its character and clear
+of the others, so that every look gets about as many songs (`waveform-engine dev moods`):
+
+| scene | mood | scene | mood |
+|---|---|---|---|
+| cymatics | 0.09, 0.80 | astrolux | 0.52, 0.95 |
+| periapsis (Gargantua) | 0.12, 0.10 | magnetar | 0.65, 0.34 |
+| aurora_ii | 0.21, 0.62 | mandala_ii | 0.76, 0.67 |
+| eclipse_ii | 0.42, 0.24 | kintsugi | 0.82, 0.50 |
+| default_v4 (Glasswing) | 0.48, 0.42 | voltage | 0.90, 0.66 |
+
+A song's own place is measured against the user's library (`engine\core\src\mood.rs`, `Scale`), so 0 and 1 are the calmest and the most
+intense of their songs, not of anyone's.
+
 With fourteen scenes the very loud and the very calm, dark corners of the map are thin (stage and
 abyss stood there). The six songs the retired scenes had were placed by hand in round 3, on the
 map and on the count (no scene more than three songs, none twice in a row): Aetheria gridrun,

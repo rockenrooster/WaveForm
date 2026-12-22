@@ -43,21 +43,23 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 
 | Command | stdin | stdout |
 |---|---|---|
-| `info` | none | one object: `api`, `root`, `songs_dir`, `output_dir`, `songs[]`, `visuals[]`, `default`, `quality`, `qualities{}`, `estimate{}`, `settings{}`, `problems[]`, `free_bytes` (on the videos folder's drive) |
-| `render` | a job | events, one per line (below) |
-| `still` | `{"song", "look", "at", "width", "height", "out"}`, or `"items": [{"look", "at", "out", "seed", "ring", "palette"}]` for several pictures of one song in one process. `seed` (0..1): the variation of the look; the picture is the video a `render` with that look and seed makes, its ring too. `ring` and `palette`: those of a look the song keeps | `{"path", "look", "at", "ring", "seed"}` per picture (`"path": null` and a `message` when one fails) |
+| `info` | none | one object: `api`, `root`, `songs_dir`, `output_dir`, `songs[]`, `visuals[]`, `default`, `quality`, `qualities{}`, `estimate{}`, `settings{}`, `problems[]`, `free_bytes` (on the videos folder's drive), `mood_scale` (what "calm" and "intense" are measured by in this library: hand it back with every picture and video asked for) |
+| `render` | a job; then, while it runs, `{"pause": true}` and `{"pause": false}` | events, one per line (below) |
+| `still` | `{"song", "look", "at", "width", "height", "out"}`, or `"items": [{"look", "at", "out", "seed", "ring", "palette"}]` for several pictures of one song in one process. `seed` (0..1): the variation of the look; the picture is the video a `render` with that look and seed makes, its ring too. `ring`, `palette` and `mood`: those of a look the song keeps. `mood_scale`: `info`'s | `{"path", "look", "at", "ring", "seed"}` per picture (`"path": null` and a `message` when one fails) |
 | `stills` | `still` requests, one JSON object a line, as they come, for any song (the app's picture lane) | each answered as `still` answers it, then `{"event":"batch"}`; a request that fails says `{"event":"error","message"}` first. The graphics and every scene compiled stay from one request to the next, and the song's analysis, cover and the pictures made of the cover while the song is the same; each is made again when the song's file, its drops (or a setting that changes its analysis), a shader or the size changes. While nothing is asked it gets ready (the graphics, then the scenes compiled one at a time); it reads stdin only when a line has come. The end of stdin ends it |
+| `live` | first `{"song", "look", "seed", "ring", "palette", "colors", "mood", "mood_scale", "width", "height", "samples"}`, again for another look, song or setting; then `{"t": seconds}` for each picture | `{"event":"ready","look","ring","seconds","drops":[[t, main]],"moments":{"calm","groove","drop"}}`, or `{"event":"error","message"}`; for each moment `{"event":"frame","t","bytes"}` and then that many bytes: red, green, blue, the top row first. Of moments that wait, the last is drawn. The picture is the still's of that moment (`engine\cli\src\live.rs`) |
 | `covers` | `{"out_dir", "size"}` | `{"title", "path"}` per song, then `{"event":"end","count"}` |
 | `settings` | settings object | `{"saved", "settings"}`: user.json keeps what differs from config.toml (so a later default still arrives) and what was chosen before until it is changed back to the default, and the drops placed in the app; a quality or default look that no longer exists is let go; a videos folder in the songs folder is refused |
-| `timeline` | `{"song", "points"}` | `{"title", "seconds", "level": [0..1], "hits": [[s, strength]], "found": [{"t", "main"}], "pinned", "source"}` |
-| `colors` | `{"song"}`, or `{"song", "set": {...} \| null}` | what the song's colours start from (`cover`, `emblem`, `palettes`: five `#rrggbb` each), its own (`colors`, user.json `colors`) and the tested `lightness` per stop; with `set`, saves its own (`from`, `hue` -180..180, `vivid` 0..2, `stops`: five colours or null, `badge`, `react`: the song's own camera, kick_light, flash 0..2; `waveform_core::colors`) -> `{"saved", "colors"}`. A `still` item's `colors` draws it with colours not saved yet |
+| `timeline` | `{"song", "points"}` | `{"title", "seconds", "level": [0..1], "hits": [[s, strength]], "found": [{"t", "main", "confidence", "reason", "suggested", "tick", "end", "next"}], "pinned", "kept", "file", "last", "source"}`. `suggested`: a soft drop the finder is not sure of, in no picture until it is on the song's list |
+| `colors` | `{"song"}`, or `{"song", "set": {...} \| null}` | what the song's colours start from (`cover`, `emblem`, `palettes`: five `#rrggbb` each), its own (`colors`, user.json `colors`) and the tested `lightness` per stop; with `set`, saves its own (`from`, `hue` -180..180, `vivid` 0..2, `stops`: five colours or null, `badge`, `react`: the song's own camera, kick_light, flash, voice 0..2; `waveform_core::colors`) -> `{"saved", "colors"}`. A `still` item's `colors` draws it with colours not saved yet |
 | `encoders` | `{}` | `{"gpu": {"maker", "codec"} \| null}`: the graphics card encoder a render would use with `video.encoder` "gpu" (NVIDIA, AMD, Intel: the first whose test encode decodes right; a second or two) |
 | `drops` | `{"song", "drops": [73.4, "113.0 soft"] \| null}` | `{"saved", "pinned", "source"}`: the song's list goes to user.json `drops` and wins over config.toml's; `[]` means no drops; null removes it |
 | `audio` | `{"song", "start", "seconds", "out"}` | `{"path", "start", "seconds"}`: that stretch as a WAV (at most 900 s: the timing editor takes the whole song), to listen round a drop |
 | `lyrics` | `{"song"}` and a change: `text`, `on`, `style`, `skip_parens`, `time`, `timing: {"lines"}` (a timing by hand), `forget_timing` | the song's lyrics as they stand: `lines`, `timed` (auto, hand, own or null), `timed_lines` (every line with `t0` or null, `words`, `end`, `check`), `written_lines`, `marked`, `before`, ... (the words above `lyrics` in `engine\cli\src\api_lyrics.rs`) |
 
-`info.songs[]`: `title`, `file`, `done` (has a video), `video` (its path or null), `look` (the saved look or
-null: `main`, `circle`, `palette`, `seed`), `drops` (the owner's list for the song or null). One row a title: of a song
+`info.songs[]`: `title`, `name` and `artist` (as its title card has them, from its tags), `file`, `done` (has a video), `video` (its
+path or null), `videos` (every one of it: `path`, `look`), `look` (the saved look or null: `main`, `circle`, `palette`, `seed`,
+`mood`), `drops` (the owner's list for the song or null). Two files of one name are two songs (`Song`, `Song - Folder`); of a song
 there in two formats, the better file.
 `info.songs[].seconds`: the song's length (ffprobe, cached in `.cache/durations.json`). `info.estimate{quality}`:
 `mb_per_s` and `render_x` (render seconds per second of music), for the summary before a render.
@@ -72,6 +74,7 @@ A job:
      "redo": "skip" | "new" | "keep",
      "quality": "draft" | "standard" | "high",
      "seed": 0.4821,                      optional, with a "look": the variation its picture showed (`still`); else drawn
+     "mood_scale": {...},                 optional, with it: the scale that picture was made on (`info`)
      "settings": { ...this run only, same shape as the settings object... }}
 
 `redo` is about songs that already have a video: leave them, make them again with a new look, or make them again
@@ -85,7 +88,8 @@ Events of `render`, in order:
     {"event":"look","index":1,"title":"...","text":"ocean + ring spikes | colors from the cover | seed 0.5598 ...",
      "seconds":182.0,"drops":[[52.6,74.2],...],"rings":[52.6,...],"look":{"main","drop","circle","palette","seed","mood"}}
     {"event":"progress","index":1,"frame":812,"frames":10920,"fps":41.3,"eta_s":244.7}      at most 4 a second
-    {"event":"done","index":1,"title":"...","path":"...mp4","seconds":265.1,"mb":512.3,"flash":1.4,"flash_over_s":0.0}
+    {"event":"done","index":1,"title":"...","path":"...mp4","seconds":265.1,"mb":512.3,"flash":1.4,"flash_over_s":0.0,"flash_red":false}
+    {"event":"paused","index":1}, {"event":"resumed","index":1}                              told to on stdin, between two frames
     {"event":"failed","index":1,"title":"...","message":"..."}
     {"event":"end","rendered":2,"skipped":0,"failed":1,"checks":0,"seconds":611.0}          always last
 
@@ -103,14 +107,16 @@ The settings object (all optional; anything else is refused with a sentence that
     {"songs_dir": "...", "output_dir": "...",
      "video":  {"quality": "high"},
      "timing": {"drops": true, "fade_in": 1.5, "fade_out": 3.0, "trim_silence": true},
-     "react":  {"camera": 1.0, "kick_light": 1.0, "flash": 1.0},
-     "look":   {"default": "emblem", "emblem_colors": "cover", "circle": true, "rings": {"clouds": "spikes"}, "title_pairing": false},
-     "title":  {"show": "intro", "artist": "StaticTrapeze"}}
+     "react":  {"camera": 1.0, "kick_light": 1.0, "flash": 1.0, "voice": 1.0, "stereo": false},
+     "look":   {"default": "emblem", "emblem_colors": "cover", "circle": true, "rings": {"clouds": "spikes"}, "title_pairing": false,
+                "favourites": ["ocean"], "hidden": ["blob"]},
+     "title":  {"show": "intro", "artist": "StaticTrapeze", "tags": true}}
 
 `settings` replaces `user.json` with exactly what it is given, so always send the whole object the app holds. An
 empty object puts everything back to `config.toml`. `timing.drops: false` turns off drop
 detection for every song (the app no longer offers it: drops are per song in the Drops sheet; it only offers to
-turn it back on). `react` values are multipliers from 0 to 2.
+turn it back on). `react` values are multipliers from 0 to 2, `stereo` a switch. `look.hidden`: looks "Fits each song" does not
+choose.
 
 If the app needs something the engine does not say, add it to `engine\cli\src\api.rs`, this section and
 `engine\cli\tests\engine.rs` together. Do not read the engine's files (`looks.json`, sidecars, `config.toml`) from Rust.
@@ -213,13 +219,18 @@ they are); `info` lists them beside the songs folder's with `"added": true` (the
 a file in the videos folder is left out), and a songs folder that does not exist is then no problem. Right-click
 takes one off the list; Settings takes them all off.
 
+The large picture plays (added 2026-12-22): Play on it, or Space, opens the live preview (`ui\src\views\live.rs`): the song from the moment
+chosen under the picture (5 s before the first drop), a bar with Pause, the time and the song to move in, its drops marked. Another look, ring,
+colour or setting goes on in the same place. A sheet over it, another song or the cross close it; paused for 3 minutes, it lets go of the
+engine's process and of the song.
+
 Drops are on or off per song, in the Drops sheet ("Drops in this song"): off saves an empty list for the song.
 
 **Settings** (a sheet that slides over the right two columns; changes are saved at once, no OK button):
 
 | Group | Control | Setting |
 |---|---|---|
-| Reactions | Camera movement, Kick brightness, Drop flash: three sliders 0 to 200 %, a mark at 100 %, double click resets | `react.camera`, `react.kick_light`, `react.flash` |
+| Reactions | Camera movement, Kick brightness, Drop flash, Voice and notes: sliders 0 to 200 %, a mark at 100 %, double click resets; Stereo: a switch, off | `react.camera`, `react.kick_light`, `react.flash`, `react.voice`, `react.stereo` |
 | The default look | which version "Default" means (three tiles); its colours: From each cover / The channel's own | `look.default`, `look.emblem_colors` |
 | The picture | Ring round the cover (toggle); Title card: at the start / always / never; artist name | `look.circle`, `title.show`, `title.artist` |
 | Start and end | Fade in, Fade out (seconds). The silent tail is cut by the engine, no switch (`timing.trim_silence` in config.toml) | `timing.fade_in`, `timing.fade_out` |

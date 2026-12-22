@@ -45,7 +45,13 @@ pub fn cover_art(root: &Path, cfg: &Value, song: &Path) -> Result<Img, String> {
 /// config.toml [react] with the song's own reactions in its place.
 pub fn reacting(cfg: &Value, own: Option<&Tuning>) -> React {
     let of = |key: &str| own.and_then(|t| t.react.iter().find(|r| r.0 == key)).map(|r| r.1).or(cfg["react"][key].as_f64()).unwrap_or(1.0);
-    React { camera: of("camera"), kick_light: of("kick_light"), flash: of("flash"), voice: of("voice"), stereo: cfg["react"]["stereo"].as_bool().unwrap_or(false) }
+    React {
+        camera: of("camera"),
+        kick_light: of("kick_light"),
+        flash: of("flash"),
+        voice: of("voice"),
+        stereo: cfg["react"]["stereo"].as_bool().unwrap_or(false),
+    }
 }
 
 pub struct Song {

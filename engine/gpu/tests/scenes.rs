@@ -237,7 +237,8 @@ fn the_badges_equalizer_plays_and_only_its_leds_light() {
     assert!(cover::has_equalizer(&ROOT, &light.to_string_lossy()) && !cover::has_equalizer(&ROOT, ""));
 
     let mut eng = engine(w, h, 1);
-    eng.react = React { camera: 0.0, ..React::default() }; // no zoom on the kick: the grid stands where the disc is
+    // no zoom on the kick: the grid stands where the disc is; and no notes standing out: the levels are the ones given here
+    eng.react = React { camera: 0.0, voice: 0.0, ..React::default() };
     eng.cover_haze = 0.0; // the picture's bloom over the badge is not the meter's
     let mut ring = eng.load("circle_none").unwrap();
     let ocean = eng.load("ocean").unwrap();
@@ -269,6 +270,7 @@ fn the_badges_equalizer_plays_and_only_its_leds_light() {
             let row: Vec<f32> = (0..N_BANDS).map(band).collect();
             let heard = Arc::make_mut(&mut f.heard);
             heard.spec = row.repeat(heard.n_out);
+            f.id += 1 << 40; // another song to the engine: it keeps what it made of one
             frame(eng, &f, 21 * 30, &mut look, Some(&mut ring), &pal, 0.5).px.iter().map(|p| p[0].max(p[1]).max(p[2])).collect()
         };
         let zero = shot(&mut eng, &vec![0.0; columns]);

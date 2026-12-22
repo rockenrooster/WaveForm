@@ -1018,8 +1018,20 @@ pub fn trace(h: &Heard, from: f64, to: f64) -> Vec<String> {
         let off = cx.beats.offset(t).map_or("  -".into(), |o| format!("{:+4.0}", o * 1000.0));
         out.push(format!(
             "{t:8.3}  {s:4.2}  {lo:4.2}  {off:>6}   {}  {:6.1}  {:6.1}  {:5.1}  {:5.1}  {:5.1}  {:6.1}  {:9.1}  {:8.3}  {}",
-            if f.ok && cx.onbeat(j) { " yes" } else if f.ok { "(ok)" } else { "  - " },
-            f.br, f.b1, f.a05, f.a1, f.f4, f.sub_b, f.sub_a,
+            if f.ok && cx.onbeat(j) {
+                " yes"
+            } else if f.ok {
+                "(ok)"
+            } else {
+                "  - "
+            },
+            f.br,
+            f.b1,
+            f.a05,
+            f.a1,
+            f.f4,
+            f.sub_b,
+            f.sub_a,
             cx.first_onset(j) as f64 / RATE as f64,
             cx.strong.iter().map(|s| s.0).find(|&k| k > j + 3 && k <= j + 14).map_or(String::new(), |k| {
                 let to = format!("{:6.1} in {:.3} s, then {:.1}", cx.sub_until(j, k), (k - j) as f64 / RATE as f64, cx.f(k).sub_a);

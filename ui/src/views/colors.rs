@@ -24,7 +24,7 @@ const SETTLE: Duration = Duration::from_millis(350);
 
 /// The height under the picture in the left column: its title and moments, the badge choice and the reactions (the
 /// picture is made smaller when the sheet is short; the screen tests check all of it shows at the smallest window).
-const BELOW_PICTURE: f32 = 320.0;
+const BELOW_PICTURE: f32 = 336.0;
 
 #[derive(Default)]
 pub struct Sheet {
@@ -483,6 +483,7 @@ impl App {
     /// this song's own; "Use Settings'" (or a double-click on the slider) gives it back to Settings.
     fn reaction_controls(&mut self, ui: &mut egui::Ui) {
         heading(ui, "How this song's picture reacts");
+        ui.spacing_mut().item_spacing.y = 2.0; // (the last thing in its column: four rows where three were)
         for (i, (key, label, help)) in REACTIONS.iter().enumerate() {
             let settings = self.get_f64(&["react", key], 1.0);
             let own = self.colors.own.react[i];

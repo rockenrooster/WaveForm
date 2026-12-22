@@ -24,9 +24,9 @@ repository, and other people use it.
 
 ## Now (2026-12-22)
 
-- **0.2.0.0 is the release of 2026-12-22** (the owner: "Release with Kintsugi"): the Rust engine, the review's fixes and Kintsugi.
-  What was checked, and how it was released by hand: `docs/HISTORY.md`, "0.2.0.0". The Rust engine has not run on an NVIDIA or
-  Intel card yet.
+- **0.3.0.0** (2026-12-22): 23 things the owner chose from a review of the whole project; the list, with what was measured, is the first
+  section of `docs/HISTORY.md`. 0.2.0.0, the first with the Rust engine, went out the same morning. Neither has run on an NVIDIA
+  or Intel card here.
 - Work goes on in `main` again: the branches `rust-engine`, `rust-kintsugi` and `review-fixes` are merged into it.
 - **Not merged: the branch `flat-looks`** (Faultline, Pressure). The owner, 2026-12-22: "those are a little too responsive. but
   I like Faultline and pressure so far"; Laser Wall is rejected. Before they are merged: brought onto the Rust engine, calmed
@@ -34,10 +34,10 @@ repository, and other people use it.
   `waveform-engine dev`, as anything made for the Python engine must be.
 - `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. A release shows only its
   own version's entry: 0.1.0.75 never went out, and its notes are in 0.2.0.0's.
-- **Looks.** Default: Emblem, v2, v3. Worlds ("Fits each song" picks from them): Aurora, Blob, Bokeh, Clouds, Cubes,
-  Eclipse, Gridrun, Mandala, Nebula, Ocean, Orbit, Saturn, Skyline. Under Pick only, until the owner moves them:
-  Glasswing (`default_v4`), Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II,
-  Astrolux, Kintsugi. In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
+- **Looks.** Default: Emblem, v2, v3. "Fits each song" picks from all 23 others (since 2026-12-22 the ten newest too): Aurora, Blob,
+  Bokeh, Clouds, Cubes, Eclipse, Gridrun, Mandala, Nebula, Ocean, Orbit, Saturn, Skyline, Glasswing (`default_v4`), Cymatics,
+  Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II, Astrolux, Kintsugi. In testing, not in the app: the
+  eight circle looks (role `test`). Legacy: Ridgeline.
 - **The engine is Rust.** It does what the Python one did, measured against it song by song (`docs/RUST_PORT_PLAN.md`,
   which also says which commit still holds both). Older notes name Python files: `docs/HISTORY.md`, "The engine is
   Rust", has a table of what each became.
@@ -48,7 +48,9 @@ repository, and other people use it.
 ## Open
 
 - The drop finder still misses or adds a few drops on the owner's songs: the list is in `docs/HISTORY.md`, "Audio
-  timing". Soft drops on songs it was not tuned on are not validated.
+  timing". Soft drops it is not sure of are only suggested (about half of them are right).
+- For the owner's eye and ear, none of it judged yet: how much the voice and the notes move the pictures (`[react] voice`), the ten newest
+  looks' places on the mood map, the live preview's step with the sound on their machine.
 - A title card shows empty boxes for letters its font lacks (Japanese, Korean, Chinese, emoji). The lyrics have
   fallback fonts (`engine\image\src\text.rs`). The owner, 2026-12-21: not now.
 - Encoding on NVIDIA and Intel cards is unmeasured: `waveform-engine dev encoder-check <song>` measures any card.
@@ -73,7 +75,9 @@ repository, and other people use it.
   says how big a moment is, and every kick reaction is times it.
 - **Drops**: a main drop gets the one ring, a soft one only the flash. A list by ear (`user.json`, the app's Drops sheet)
   wins over the finder.
-- **Which look a song gets** (`engine\core\src\looks.rs`): by its mood, or the one asked for. A look has a seed (which variation of it)
+- **What carries the tune** (`engine\core\src\analysis\lead.rs`): the voice, the notes and the side a sound is on, for every look
+  (`docs/SCENES.md` 1b). `[react] voice` multiplies it; `[react] stereo` is a switch, off (the owner).
+- **Which look a song gets** (`engine\core\src\looks.rs`): by its mood on the scale of the user's own library (`mood.rs`), or the one asked for. A look has a seed (which variation of it)
   and a ring. The app gives each song a variation of its own, shows it, and renders that very one; Shuffle picks
   another (`views/looks.rs` `variation`, `looks::Picker::ring_for`). Kept beside each video (`.look.json`) and in `looks.json`.
 - **Settings**: `config.toml` (by hand) <- `user.json` (the app, through `waveform-engine api`) <- a job's own.
@@ -91,6 +95,7 @@ cd ui; cargo test; cd ..                                            # the app; -
 $engine = ".\engine\target\release\waveform-engine.exe"
 & $engine dev selftest
 & $engine dev drop-score --songs <folder> --songs <folder> --labels <frozen.json> --compare <last.json>
+& $engine dev moods <folder>                                          # each song's mood, and how often each look is chosen
 & $engine preview still ocean --song <song file> --at drop --out x.png
 & $engine preview strip mandala --song <song file> --at 52.6 --step 0.12 --n 8 --out x.png
 & $engine preview qa --scenes cubes,eclipse --song <song file> --where 3

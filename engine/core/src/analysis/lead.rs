@@ -42,7 +42,6 @@ pub fn ramp32(x: f32, lo: f64, hi: f64) -> f32 {
     t * t * (3.0f32 - 2.0f32 * t)
 }
 
-
 /// A power curve on this mix's own scale, 1 at its loud moments, 0 `span` dB under them.
 fn level(power: &[f32], span: i32) -> Vec<f32> {
     let db: Vec<f32> = power.iter().map(|&p| 10.0f32 * (p + 1e-12f32).log10()).collect();

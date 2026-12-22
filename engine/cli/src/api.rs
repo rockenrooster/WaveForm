@@ -51,8 +51,8 @@ use waveform_image::pil::Filter;
 use waveform_image::{cover, file};
 use waveform_media::encode;
 
-use crate::pipeline::{card_names, title_of};
 use crate::lines::{Hold, Lines};
+use crate::pipeline::{card_names, title_of};
 use crate::runner::{Front, Job, MB_PER_S, Redo, World, is_song, preflight, run, saved_look, side_look};
 use crate::stage::{cover_art, load_cover};
 use crate::{guarded, live, speech, stills, win};
@@ -94,7 +94,7 @@ const SETTINGS: [(&[&str], Kind); 30] = [
     (&["look", "circle"], Kind::Switch),
     (&["look", "rings"], Kind::Rings), // {visual id: ring style}: the ring that look is made with; a look not in it gets the one that suits each song
     (&["look", "favourites"], Kind::Looks), // visual ids the app shows first
-    (&["look", "hidden"], Kind::Looks),     // visual ids the app puts away: "Fits each song" does not choose them
+    (&["look", "hidden"], Kind::Looks), // visual ids the app puts away: "Fits each song" does not choose them
     (&["look", "lyrics"], Kind::Switch), // lyrics in the video, when a song has them
     (&["look", "lyrics_style"], Kind::OneOf(&lyr::STYLES)),
     (&["look", "lyrics_room"], Kind::Switch), // the figure moves up a little in a song with lyrics
@@ -632,7 +632,9 @@ fn drop_entry(x: &Value, seconds: f64, last: Option<f64>) -> Result<(f64, Value)
     let said = py::show(x);
     let small = said.to_lowercase();
     let soft = x.is_string() && py::strip(&small).ends_with("soft");
-    let t = py::to_float(py::strip(&small.replace("soft", ""))).or_else(|| pin_time(&said).map(|p| p.0)).ok_or_else(|| format!("\"{said}\" is not a drop: a time in seconds, or \"<seconds> soft\""))?;
+    let t = py::to_float(py::strip(&small.replace("soft", "")))
+        .or_else(|| pin_time(&said).map(|p| p.0))
+        .ok_or_else(|| format!("\"{said}\" is not a drop: a time in seconds, or \"<seconds> soft\""))?;
     let ms = if t.is_finite() { (t * 1000.0).round_ties_even() } else { 0.0 }; // kept to the millisecond, and judged so
     if ms <= 0.0 || t >= seconds {
         return Err(format!("a drop at {t:.3} s is outside the song (0 to {seconds:.1} s)"));

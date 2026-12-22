@@ -890,12 +890,11 @@ impl App {
             let chosen = self.drops.offered == Some(i);
             let hot = chosen || hovered_offer == Some(i);
             let bright = f.suggested && self.drops.finder;
-            let color = if bright { theme::CAUTION } else { QUIET };
-            let color = if hot { color } else { color.gamma_multiply(if bright { 0.75 } else { 0.7 }) };
+            let color = if bright { theme::CAUTION } else if hot { QUIET } else { QUIET.gamma_multiply(0.7) };
             let top = if bright { lane.top() + 34.0 } else { lane.top() + 4.0 };
             painter.add(Shape::dashed_line(
                 &[Pos2::new(x, top), Pos2::new(x, lane.bottom() - 4.0)],
-                Stroke::new(if hot { 2.0 } else { 1.0 }, color),
+                Stroke::new(if hot { 2.5 } else if bright { 1.5 } else { 1.0 }, color),
                 4.0,
                 4.0,
             ));
@@ -917,7 +916,13 @@ impl App {
                 (false, true) => (Align2::RIGHT_TOP, -4.0),
                 (false, false) => (Align2::LEFT_TOP, 4.0),
             };
-            painter.text(Pos2::new(x + dx, if bright { top } else { lane.bottom() - 18.0 }), align, text, theme::small(), if hot { TEXT } else { color });
+            let (at, ink) = (Pos2::new(x + dx, if bright { top } else { lane.bottom() - 18.0 }), if hot { TEXT } else { color });
+            let words = painter.layout_no_wrap(text, theme::small(), ink);
+            let place = align.anchor_size(at, words.size());
+            if bright {
+                painter.rect_filled(place.expand2(Vec2::new(5.0, 2.0)), theme::R_CONTROL, theme::BG.gamma_multiply(0.85)); // amber on the loudness reads badly
+            }
+            painter.galley(place.min, words, ink);
             if hovered_offer == Some(i) {
                 tip = Some(format!("{} Click it to listen round it; double-click it to keep it.", offer_text(f)));
             }

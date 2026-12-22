@@ -8,6 +8,78 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## What a review of the whole project turned up (2026-12-22; 0.3.0.0)
+
+The owner: "do a read only investigation of this project and look for any performance optimizations, bug fixes, features that you would
+add that are missing, UI/UX improvements", then of 23 things in the answer: "ok fix these please", "and then release if confidence is
+high enough". Left out by them: vertical clips, a thumbnail button, a flash check before rendering, lossless sound, more song formats, a
+notification when a batch is done, new README pictures.
+
+**Bugs**
+
+- **Drops placed while listening landed late.** The Drops sheet's clock started when it asked Windows to play. It plays through the lyric
+  editor's player now (`ui\src\sound.rs`, `player.rs`), whose clock is the samples the sound card has played, and a drop placed with D
+  goes 60 ms before the press was seen (`TAP_LEAD_S`), as in the lyric editor. From a point it plays on until it is stopped; the view
+  turns the page with it.
+- **Renders count red flashes** (`stats::red_cells`, shared with `preview qa`): `flash` is the larger of the two, `flash_red` says it was red.
+- **Time left of a mixed queue**: each song at its own quality's and look's speed (`model::Speeds`), learnt from finished renders.
+- **`"0:20.5"` in config.toml was a drop at 0:00**: one reader for every place a time is written (`drops::pin_time`); one that cannot be read
+  is an error that names the song.
+- **Two songs of one file name** are two songs: the second is listed with its folder's name (`user.json` `song_titles`).
+
+**Speed** (this PC, AMD card)
+
+- The ring layer is not drawn for the looks that never show it (`Scene.ringless`), and Nebula steps over its empty corridor (at most 1 of 255
+  off).
+- **Drawing and encoding at the same time**: the card turns each frame into what the encoder takes (NV12) and hands it over two frames later
+  (`waveform_gpu::Handover`); the encoder has a thread of its own. The colours are ffmpeg's own (at most 1 of 255 off, 0.03 on average).
+- **Draft encodes with x264's `veryfast`**: a third of the processor time (10 s for 24), VMAF 96.2 for 97.1, files 9 % bigger. `superfast`
+  made them much bigger.
+
+**The drop finder, on songs it had not seen.** Three newer songs with a list by ear: 7 of 10 main drops, the other three found a sixteenth early
+(0.15 to 0.17 s). `f()` looks a third of a second ahead, so the note of the fill before the drop had the drop's own sub-bass counted as its
+own. `Rules::pickups`: an opening whose sub-bass only comes with the next one, within 0.2 s, is a pick-up to it. All 10 now, with any
+threshold from 0 to 3 dB, and the 37 songs before are as they were (74 of 76, 3 false rings). `dev drop-trace <song> <from> <to>` shows what
+the finder reads at every hard hit.
+
+- **Unsure soft drops are suggestions.** 12 of the 24 it marked were wrong, and all but one of the 24 it was unsure of itself. Those are in
+  `found` with `suggested`, dashed in the Drops sheet, and in no picture until they are kept (a click listens round one, a double-click, Enter
+  or Keep it puts it in the list). A main drop with one inside goes on to its own end. False drops drawn on the 37 songs: 4, from 15.
+- **Bars** (`Rules::bars`): of two close starts, the one a whole number of half bars from the song's sure drops, in a song of one steady tempo.
+  It changes nothing on the 40 songs with a list: 48 of the 53 later drops of the steady ones are whole half bars from their first, but none
+  of their ties was decided wrongly, and the one that is wrong (Beyond Gravity 1:53) is in a song whose tempo moves, where nothing can be
+  counted. It is there for songs to come.
+- The drops have a version of their own (`cache::DROPS_V`), so that a change to the rules does not have every song listened to again.
+
+**Mood by one's own library.** The scale was the 38 songs of December 2026, fixed. The owner's own newer songs already lay at its end: kicks 3.5 to
+5.2 a second where the 38 have 2.3, a brighter mix; ten of them within 0.02 of the most intense there is. `mood::Scale`: once the songs measured
+so far are clearly not like the 38 (four standard errors), the library is its own yardstick, the 38 counting for four songs more, so that the
+first songs of a new library are not off the end either. The app gets the scale from `info` and hands it back with every picture and video
+it asks for: a picture and its video are made on one scale. `waveform-engine dev moods` shows every song's place and which looks it gets.
+
+**"Fits each song" chooses from all 23.** The ten newest looks were `pick`, and their moods lay in the middle of the map, on top of each other:
+simply let in, they would have got 0.7 to 3.5 % of the songs (an even share is 4.3 %). They are `main` now, at places found by a search that kept
+each near its character (`dev moods` simulates it on a library; `every_look_gets_songs` on evenly spread moods): 2.6 to 7.0 %.
+
+**The voice and the notes in every look** (`analysis\lead.rs`). What Voltage hears, shared: its arcs come out the same to the bit. House reactions, for all
+but Voltage: the notes that sound stand out in the spectrum every look reads (`lead::rows`: each lifts its own bar, the rest gives way 5 %),
+and the glow and the light breathe with the voice against its own last seconds (`Lead::breath`: 0 on average, so a look stays as bright
+as it was; the pause before a drop dims it). `[react] voice`, a slider in Settings and in a song's Appearance.
+
+- **Stereo is a switch, off** (the owner, shown it on: "can stereo eb an option off by default?"). On, the left half of the picture follows the left
+  channel and the right half the right (`u_spec`'s green channel says which side is louder; `ear()` in `common.glsl`), and the light leans to the
+  side a sound is on, over half a second.
+- Measured on eight looks over a whole song with the stereo on: flash 1.0 at most, as before; jump, brightness and `drop/x` within a few
+  hundredths of what they were. First tries were too faint to see (a lift of 0.42 with the rest giving way 14 % made the pictures smaller).
+
+**Live preview** (`api live`, `engine\cli\src\live.rs`; `ui\src\views\live.rs`): Play on the large picture. The app plays the song and asks for the picture of
+where the sound is, one at a time, a little ahead (it learns how much). The engine test holds it to the still of the same moment, byte for byte.
+
+**The app**: Pause (the render waits between two frames: `{"pause": true}` on its stdin); title and artist from the songs' tags, on the title card and
+in the video file (`[title] tags`); the queue in any order (drag, Alt and the arrows, a menu); Songs filtered by not made, made, queued, drops to
+check; every video of a song in its menu; looks starred or put away (`look.favourites`, `look.hidden`; those put away are not chosen by Fits
+each song).
+
 ## 0.2.0.0 (2026-12-22)
 
 The owner: "ok port agent is 100% done now. Lets get ready for release", and, asked whether Kintsugi is in it: "Release with

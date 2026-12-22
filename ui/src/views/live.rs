@@ -444,6 +444,14 @@ impl App {
                 p.add(Shape::convex_polygon(vec![c + Vec2::new(-3.5, -5.5), c + Vec2::new(6.0, 0.0), c + Vec2::new(-3.5, 5.5)], color, Stroke::NONE));
             }
         });
+        // A development aid for screenshots: WAVEFORM_LIVE=61.5 shows the preview as playing at that second, without a sound.
+        static AID: std::sync::Once = std::sync::Once::new();
+        if let Some(t) = std::env::var("WAVEFORM_LIVE").ok().and_then(|t| t.parse::<f64>().ok()) {
+            AID.call_once(|| {
+                self.live_open(&ctx, song, look, key.clone(), wide);
+                (self.live.start, self.live.sound.fake_at) = (None, Some(t));
+            });
+        }
         if button.on_hover_text(tip).clicked() || space {
             if open {
                 self.live.play_or_pause();

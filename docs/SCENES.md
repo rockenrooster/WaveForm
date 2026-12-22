@@ -77,6 +77,14 @@ Uniforms and helpers (in `common.glsl`, for the world and the ring layer alike):
   (`engine\gpu\tests\scenes.rs`) draws every look in the app on a gold cover (not Voltage: its violet sparks are approved);
   add one that turns hues to its `TURN`.
 - `u_fx`, `u_fx2`: the lerped `ring_fx`, read by the ring layer only.
+- `u_voice`, `u_syllable`, `u_lean`, `u_notes[5]`: the voice or lead, where a syllable of it begins, the side the sound is on, the notes that
+  sound (`analysis\lead.rs`). Every look has the engine's own answer to them without asking: the notes stand out in `spec()`, the glow
+  breathes with the voice. Use these for more than that. A look that follows them by itself (Voltage) gets none of the engine's.
+- `wf_ear`, `ear(x)`: in stereo (`[react] stereo`, off unless chosen) `spec()`, `specAt()` and `specSoft()` give what plays on the pixel's
+  own side of the disc. Nothing to do in most looks. Say `wf_ear = ear(x)` with one `x` for a thing that is one piece across many
+  pixels (a petal: `mandala_ii`), and in the point and solid stages, which hear both sides until they are told where they are
+  (`magnetar`'s spray, `kintsugi`'s slivers), or the two stages draw one thing in two sizes. Read the spectrum's texture with
+  `specTex(at, lod)`, never `texture(u_spec, ..)`: its second channel is the side.
 
 The world's alpha is **disc visibility**: `return vec4(rgb, vis)`. 1 = cover and ring show,
 0 = this pixel of the world is in front of them (a ridge, a tower, a cloud, Saturn's ring), in
@@ -383,7 +391,8 @@ the shader file's time, so editing a scene redraws its picture.
    disappears too. Videos already made keep their look: a song's `*.look.json` names its scene, so
    never rename or delete a scene that a sidecar uses. Retire it as `legacy` instead.
 5. When the owner approves it for automatic choice, change its role to `"main"` and give it a `mood`
-   (`docs/ART_DIRECTION.md` section 6).
+   (`docs/ART_DIRECTION.md` section 6), clear of the others': `waveform-engine dev moods <songs folder>` says how often each look is
+   chosen, and `every_look_gets_songs` (`engine\core\tests\looks.rs`) fails when one hardly ever is.
 
 ## 5. Catalog (18)
 

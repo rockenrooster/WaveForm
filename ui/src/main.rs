@@ -1170,16 +1170,24 @@ fn main() -> eframe::Result {
     }
     // The 48 px drawing (waveform-engine dev app-icon): Windows scales it for the title bar and taskbar far better than the 256.
     let icon = egui::IconData { rgba: include_bytes!("../assets/icon_48.rgba").to_vec(), width: 48, height: 48 };
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(PRODUCT_NAME)
+        .with_app_id(PRODUCT_ID)
+        .with_inner_size([1280.0, 800.0])
+        .with_min_inner_size([1180.0, 760.0])
+        .with_icon(Arc::new(icon));
+    if screenshot_run {
+        viewport = viewport.with_position([20000.0, 100.0]).with_active(false); // off every screen: it is in nobody's way
+        // WAVEFORM_SCREENSHOT_SIZE=1280x1600: a tall window shows a whole sheet
+        if let Some((w, h)) = std::env::var("WAVEFORM_SCREENSHOT_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))) {
+            viewport = viewport.with_inner_size([w, h]);
+        }
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(PRODUCT_NAME)
-            .with_app_id(PRODUCT_ID)
-            .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([1180.0, 760.0])
-            .with_icon(Arc::new(icon)),
+        viewport,
         persist_window: std::env::var_os("WAVEFORM_ZOOM").is_none(),
         persistence_path: screenshot_run.then(|| std::env::temp_dir().join("WaveForm-screenshot").join("app.ron")),
-        centered: true,
+        centered: !screenshot_run,
         ..Default::default()
     };
     let result = eframe::run_native(PRODUCT_ID, options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
@@ -1448,6 +1456,21 @@ mod screen {
             assert_eq!(s.app.mode, m, "clicking {name}");
             assert_eq!(s.app.get_str(&["video", "quality"], ""), "draft", "clicking the look mode {name} changed the quality");
         }
+    }
+
+    /// Stereo is a switch in Settings, off until it is turned on (the owner, 2026-12-22).
+    #[test]
+    fn stereo_is_off_until_it_is_switched_on() {
+        let mut app = app();
+        app.settings_open = true;
+        let mut s = Screen::sized(app, Vec2::new(1280.0, 2000.0));
+        s.settle();
+        assert_ne!(s.app.settings.pointer("/react/stereo"), Some(&Value::Bool(true)));
+        s.click("Stereo");
+        assert_eq!(s.app.settings.pointer("/react/stereo"), Some(&Value::Bool(true)));
+        s.settle();
+        s.click("Stereo");
+        assert_eq!(s.app.settings.pointer("/react/stereo"), Some(&Value::Bool(false)));
     }
 
     /// The live preview by its own controls: Play on the large picture, Pause and Space, the strip to move in the song, the moments under

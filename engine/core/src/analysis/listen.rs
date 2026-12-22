@@ -311,5 +311,23 @@ pub fn listen_traced(pcm: &[f32], trim: bool, mut trace: Option<&mut Trace>) -> 
     let peak = f64::from(np::percentile(&abs, 99.9) * 1.1f32 + 1e-9f32);
     let spec: Vec<f32> = spec[..n_out * N_BANDS].iter().map(|&v| v as f32).collect();
     let lows = lows[..n_out * (k + 1)].to_vec();
-    Heard { n, n_out, spec, lows, s, hits: heard_hits, onsets, secs, drums, curves: DropCurves { pl, bs, sub, air }, pcm: padded, lp: lp_padded, peak, heard_lead: Default::default(), heard_sides: Default::default(), lead_file: None, sides_file: None }
+    Heard {
+        n,
+        n_out,
+        spec,
+        lows,
+        s,
+        hits: heard_hits,
+        onsets,
+        secs,
+        drums,
+        curves: DropCurves { pl, bs, sub, air },
+        pcm: padded,
+        lp: lp_padded,
+        peak,
+        heard_lead: Default::default(),
+        heard_sides: Default::default(),
+        lead_file: None,
+        sides_file: None,
+    }
 }

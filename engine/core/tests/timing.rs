@@ -138,9 +138,8 @@ fn suggested_until_it_is_on_the_list(h: &Heard, p: &Part) {
     let [main, soft] = &p.found.as_ref().unwrap()[..] else { panic!() };
     assert!(main.end == soft.end && main.next.is_none() && soft.next.is_none(), "{p:?}");
     assert_eq!(p.exact, [(main.tick as i64 * 50, soft.end as i64 * 50)]);
-    let kept = |all: &[&waveform_core::analysis::drops::Sure]| -> Kept {
-        all.iter().map(|s| (ms_of(s.t), (s.tick, s.end, s.next.map(NextStart::Tick)))).collect()
-    };
+    let kept =
+        |all: &[&waveform_core::analysis::drops::Sure]| -> Kept { all.iter().map(|s| (ms_of(s.t), (s.tick, s.end, s.next.map(NextStart::Tick)))).collect() };
     // They're right: the drops of the picture and no suggestion. The same picture.
     let one = [Pin::Seconds(main.t)];
     assert_eq!(drop_part(h, Some(&one), true, Some(&kept(&[main])), Rules::default()).exact, p.exact);
@@ -209,7 +208,8 @@ fn a_pick_up_is_not_the_drop() {
     let sixteenth = 60.0 / 96.0 / 4.0;
     let drop = sixteenth * 128.0; // 20.0 s
     let song = |fill: bool| {
-        let hit = move |t: f64, at: f64, hz: f64, long: f64| if t >= at && t < at + 0.5 { (2.0 * PI * hz * (t - at)).sin() * (-(t - at) / long).exp() } else { 0.0 };
+        let hit =
+            move |t: f64, at: f64, hz: f64, long: f64| if t >= at && t < at + 0.5 { (2.0 * PI * hz * (t - at)).sin() * (-(t - at) / long).exp() } else { 0.0 };
         listen(
             &stereo(60.0, |t| {
                 let k = (t / sixteenth).floor();
@@ -219,7 +219,15 @@ fn a_pick_up_is_not_the_drop() {
                 let quiet = (drop - 1.6..drop).contains(&t);
                 let drums = if quiet || t > 52.0 { 0.0 } else { 0.5 * hit(t, beat, 110.0, 0.03) + 0.35 * hit(t, k * sixteenth, 140.0, 0.02) };
                 let last = if fill { 0.9 * hit(t, drop - sixteenth, 120.0, 0.04) } else { 0.0 };
-                let body = 0.3 * (2.0 * PI * 440.0 * t).sin() * if loud { 1.0 } else if quiet { 0.02 } else { 0.10 };
+                let body = 0.3
+                    * (2.0 * PI * 440.0 * t).sin()
+                    * if loud {
+                        1.0
+                    } else if quiet {
+                        0.02
+                    } else {
+                        0.10
+                    };
                 let bass = if loud { 0.55 * (2.0 * PI * 50.0 * t).sin() + 0.8 * hit(t, beat, 60.0, 0.06) } else { 0.0 };
                 if t > 56.0 { 0.0 } else { drums + last + body + bass }
             }),
