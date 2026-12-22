@@ -17,7 +17,7 @@ use waveform_image::pil::{Filter, Img};
 use waveform_image::text::Face;
 use waveform_media::encode::{Encoder, Job};
 
-use crate::stage::{Ask, PREROLL, Song, Stage, find_song, frame_index, load_song, moments, ring_exists};
+use crate::stage::{Ask, PREROLL, Song, Stage, find_song, frame_index, load_song, moments};
 use crate::stats::{self, H, W, cells, flash_rate, light, luma, thumb};
 
 const HELP: &str = "\
@@ -554,7 +554,7 @@ pub fn main(root: &Path, args: &[String]) -> Result<i32, String> {
         return Err(format!("preview {name} needs a scene"));
     }
     let ring = given.get("ring").cloned().unwrap_or_else(|| "auto".into());
-    if ring != "auto" && !ring_exists(root, &ring) {
+    if ring != "auto" && !scenes::ring_exists(root, &ring) {
         return Err(format!("--ring {ring}: no shaders/scenes/circle_{ring}.glsl"));
     }
     let mut p = Preview { root: root.to_owned(), cfg: config::load(root, None, true)?, scene: scene.unwrap_or_default(), given, fps: 60, ask: Ask::default() };

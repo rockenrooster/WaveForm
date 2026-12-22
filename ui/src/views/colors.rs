@@ -1,5 +1,5 @@
 //! Appearance ("Colors" until 2026-12-15, when it gained the cover's fit): one song's own colours, in every look it is
-//! made with (user.json `colors`, `stviz.api colors`). They start from the cover's colours, the channel's or one of the
+//! made with (user.json `colors`, `api colors`). They start from the cover's colours, the channel's or one of the
 //! 16 palettes, and can be turned round the colour wheel, made more or less vivid, and picked by hand, each of the five.
 //! Saved as they change; the picture follows once they settle. Also what the song has in its middle, how its picture
 //! reacts (Settings' three reactions, its own in their place), how much of its cover the looks that spread it behind
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::Value;
 
-use crate::colors::{self, HOUSE_L, Own, REACTIONS, STOP_NAMES};
+use crate::colors::{self, Own, REACTIONS, STOP_NAMES};
 use crate::model::{Info, Palettes, Song};
 use crate::theme::{self, CAUTION, CYAN, ERROR, HAIRLINE, QUIET, TEXT};
 use crate::views;
@@ -402,7 +402,7 @@ impl App {
             }
         });
         // The looks were made and flash-tested with these lightnesses: picked by hand, a colour can go past them.
-        let house = if start.lightness.len() == 5 { start.lightness.clone() } else { HOUSE_L.to_vec() };
+        let house = if start.lightness.len() == 5 { start.lightness.clone() } else { colors::house_lightness() };
         let bright = (0..5).any(|i| self.colors.own.stops[i].as_deref().is_some_and(|h| colors::lightness(h) > house[i] + 0.12));
         let light_back = tuned.first().is_some_and(|h| colors::lightness(h) > 0.30);
         if bright || light_back {
@@ -675,7 +675,7 @@ mod tests {
             cover: five("#334455"),
             emblem: five("#7744aa"),
             palettes: [("ember".to_string(), five("#aa4411"))].into(),
-            lightness: HOUSE_L.to_vec(),
+            lightness: colors::house_lightness(),
             ..Default::default()
         });
         app.colors.own = Own {

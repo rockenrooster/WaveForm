@@ -4,11 +4,13 @@
 
 Each engine works in a copy of its own in a temp folder (its settings, its caches, its lyrics); the songs are only read. Python's
 is called in this process, Rust's as the app calls it. --quick: three songs instead of all for the timelines and the colours.
+Neither finds the speech model: "time" would otherwise listen to the song, for minutes, on every core.
 """
-import argparse, io, json, re, shutil, subprocess, sys, tempfile
+import argparse, functools, io, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2]
+print = functools.partial(print, flush=True)
 
 
 def make_root(at: Path, songs: Path) -> Path:
@@ -75,6 +77,7 @@ def main():
     for folder in a.songs:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             d = Path(d)
+            os.environ["LOCALAPPDATA"] = str(d)                      # where the speech model would be
             py, rs = Python(make_root(d / "p", Path(folder))), Rust(make_root(d / "r", Path(folder)), a.exe)
 
             def plain(answer, root: Path):
@@ -98,7 +101,7 @@ def main():
 
             songs = [s["title"] for s in ask("info")[0]["songs"]]
             some = songs[:3] if a.quick else songs
-            print(f"{folder}: {len(songs)} songs", flush=True)
+            print(f"{folder}: {len(songs)} songs")
             for t in some:
                 ask("timeline", {"song": t})
                 ask("colors", {"song": t})

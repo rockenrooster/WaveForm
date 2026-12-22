@@ -1,5 +1,5 @@
 //! Settings: a sheet that slides over the two right columns. Every change is saved at once through
-//! the engine (`stviz.api settings`, user.json); there is no OK button. Also the app's version and
+//! the engine (`api settings`, user.json); there is no OK button. Also the app's version and
 //! its updates.
 
 use std::sync::Arc;

@@ -19,6 +19,7 @@ raw-window-handle = "0.6"   # the window's handle, for the taskbar button's prog
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+waveform-core = { path = "../engine/core" }   # the engine's own colour arithmetic
 
 [dependencies.windows-sys]
 version = "0.101"

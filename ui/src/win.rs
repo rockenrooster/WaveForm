@@ -81,7 +81,7 @@ pub fn show_in_folder(path: &str) {
 }
 
 /// A Job Object that kills every process in it when it is closed or killed: the engine starts
-/// ffmpeg as its own child, so killing python.exe alone would leave the encoder running.
+/// ffmpeg as its own child, so killing waveform-engine.exe alone would leave the encoder running.
 pub struct Job(HANDLE, std::sync::atomic::AtomicBool);
 
 // A job handle may be used from any thread.

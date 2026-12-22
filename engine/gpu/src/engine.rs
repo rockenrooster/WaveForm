@@ -92,7 +92,6 @@ mod house {
     pub const BUILD_VIGNETTE: f64 = 0.25;
     pub const BUILD_DESAT: f64 = 0.15;
     pub const GRAIN: f64 = 0.018;
-    /// share of the frame's bloom screened over the album cover
     pub const COVER_HAZE: f64 = 0.3;
 }
 
@@ -110,7 +109,8 @@ pub struct Scene {
     /// the ring styles it accepts, without the circle_ prefix
     pub rings: Vec<String>,
     fx: Fx,
-    particles: i32,
+    /// points drawn over it (meta "particles")
+    pub particles: i32,
     prog: Program,
     targets: Vec<Target>,
     cur: usize,
@@ -120,6 +120,12 @@ impl Scene {
     /// It draws on its own frame before (a scene that keeps a history).
     pub fn feedback(&self) -> bool {
         self.feedback
+    }
+
+    /// What it drew last, before any post: linear light, and how much of the disc shows (alpha). The top row first.
+    pub fn light(&self) -> Vec<[f32; 4]> {
+        let held = self.targets.len();
+        self.targets[(self.cur + held - 1) % held].read_light()
     }
 
     /// Clear feedback history (when a feedback scene comes back on screen).
@@ -251,6 +257,10 @@ pub struct Engine {
     pub cover_fit: f64,
     pub vignette: f64,
     pub cover_light: f64,
+    /// share of the frame's bloom screened over the album cover
+    pub cover_haze: f64,
+    /// where the last frame had its disc: x, y, radius
+    pub disc: [f64; 3],
     heard: Option<Song>,
 }
 
@@ -330,6 +340,8 @@ impl Engine {
             cover_fit: 0.0,
             vignette: 1.0,
             cover_light: 1.0,
+            cover_haze: house::COVER_HAZE,
+            disc: [0.0; 3],
             heard: None,
             ctx,
         })
@@ -527,6 +539,7 @@ impl Engine {
             disc.at = [x * s, y * s + lift, r * s];
             disc.rest *= s;
         }
+        self.disc = disc.at;
         let post = Post::between(&a.post, &b.as_deref().unwrap_or(a).post, mix);
         // first the ring layer: a world may mirror it (u_ring)
         let ring: Option<&Scene> = match circle {
@@ -732,7 +745,7 @@ impl Engine {
         p.set("u_disc", &disc.at);
         p.set("u_cover_k", &[self.cover_k]);
         p.set("u_vis_use", &vis_use);
-        p.set("u_cover_haze", &[house::COVER_HAZE]);
+        p.set("u_cover_haze", &[self.cover_haze]);
         p.set("u_bloom_k", &[post.bloom * (1.0 + house::BLOOM_KICK * kl * kick * (0.2 + 0.8 * big) + house::BLOOM_IMPACT * fl * imp)]);
         p.set("u_exposure", &[post.exposure * (1.0 - house::BUILD_DIM * build)]);
         p.set("u_vignette", &[post.vignette + house::BUILD_VIGNETTE * build]);

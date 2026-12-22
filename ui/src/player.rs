@@ -20,7 +20,7 @@ pub struct Sound {
 }
 
 impl Sound {
-    /// A WAV file's 16-bit PCM (what `stviz.api audio` writes).
+    /// A WAV file's 16-bit PCM (what `api audio` writes).
     pub fn read_wav(path: &Path) -> Result<Sound, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Self::parse_wav(&bytes)

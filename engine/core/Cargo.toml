@@ -17,3 +17,6 @@ rayon = "1.12"
 serde_json = { workspace = true }
 toml = { version = "1", features = ["preserve_order"] }
 regex = "1"
+
+[dev-dependencies]
+waveform-media = { workspace = true } # writes the tests' synthetic songs

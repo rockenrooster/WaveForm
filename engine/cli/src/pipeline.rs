@@ -84,10 +84,24 @@ pub fn render_song(
     if wants && gpu.is_none() {
         eprintln!("warning: no graphics card encoder works on this computer: the CPU encodes");
     }
+    render_with(root, song, out, cfg, f, look, progress, gpu.as_ref())
+}
+
+/// render_song() with the encoder it found: a graphics card's, falling back to the CPU, or None, the CPU.
+fn render_with(
+    root: &Path,
+    song: &Path,
+    out: &Path,
+    cfg: &Value,
+    f: &Features,
+    look: &Look,
+    progress: &mut dyn FnMut(usize, usize),
+    gpu: Option<&Gpu>,
+) -> Result<Stats, String> {
     let said = |e: Failed| match e {
         Failed::Broken(e) | Failed::Other(e) => e,
     };
-    match render(root, song, out, cfg, f, look, progress, gpu.as_ref()) {
+    match render(root, song, out, cfg, f, look, progress, gpu) {
         Err(Failed::Broken(e)) => {
             eprintln!("warning: {}: {e}; made again on the CPU", title_of(song));
             let mut stats = render(root, song, out, cfg, f, look, progress, None).map_err(said)?;
@@ -286,5 +300,82 @@ fn sidecar(out: &Path, cfg: &Value, f: &Features, look: &Look, circle: &str, col
     }
     if let Err(e) = config::write_atomic(&side, py::dumps(&Value::Object(all), None, true).as_bytes()) {
         eprintln!("warning: {} was not written ({e}); looks.json still keeps the look", side.file_name().unwrap_or_default().to_string_lossy());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use waveform_core::analysis::{SR, synth_song};
+
+    /// 16 s of the synthetic song (a kick every 0.5 s from 1.0 s) in a folder of its own, and a small, quick quality.
+    fn setup(name: &str, w: usize, h: usize) -> (PathBuf, PathBuf, PathBuf, Value) {
+        let dir = std::env::temp_dir().join(format!("waveform-pipeline-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("Song.wav");
+        waveform_media::write_wav(&song, &synth_song()[..16 * 2 * SR]).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut cfg = config::load(&root, None, false).unwrap();
+        cfg["quality"]["test"] = json!({"width": w, "height": h, "fps": 30, "samples": 1, "gpu_qp": 18});
+        cfg["video"]["quality"] = json!("test");
+        cfg["title"]["show"] = json!("off");
+        cfg["timing"]["drops"] = json!(false);
+        (root, dir, song, cfg)
+    }
+
+    /// The song's analysis, not kept in this folder's cache.
+    fn heard(dir: &Path, song: &Path, cfg: &Value) -> Features {
+        cache::features_with(dir, song, 30, cfg).unwrap()
+    }
+
+    fn look(main: &str, palette: &str) -> Look {
+        Look { main: main.into(), drop: None, palette: palette.into(), seed: 0.5, circle: None, mood: None }
+    }
+
+    /// The _sync scene is white in proportion to u_kick: in the encoded file, every kick's frame is the brightest near it.
+    #[test]
+    #[ignore = "needs a graphics card and ffmpeg"]
+    fn a_kick_is_on_its_own_frame_in_the_video() {
+        let (root, dir, song, cfg) = setup("sync", 320, 180);
+        let out = dir.join("sync.mp4");
+        let f = heard(&dir, &song, &cfg);
+        let stats = render_song(&root, &song, &out, &cfg, &f, &look("_sync", "mono"), &mut |_, _| ()).unwrap();
+        assert!(stats.encoder.starts_with("CPU") && stats.encoder_note.is_none());
+        let args = ["-vf", "scale=16:9", "-pix_fmt", "gray", "-f", "rawvideo", "-"];
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&out).args(args).output().unwrap().stdout;
+        let light: Vec<u32> = raw.chunks_exact(16 * 9).map(|f| f.iter().map(|v| u32::from(*v)).sum()).collect();
+        for k in 10..28 {
+            let j = k * 15; // the kick at k / 2 seconds
+            let peak = (j - 5..j + 6).rev().max_by_key(|i| light[*i]).unwrap();
+            assert!(peak.abs_diff(j) <= 1, "the flash for the kick at {} s is on frame {peak}, expected {j}", k as f64 / 2.0);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The check that a card's video shows what was rendered passes the video it was made from and refuses its negative; a card's
+    /// encoder that will not start leaves a video made on the CPU, and a note saying why.
+    #[test]
+    #[ignore = "needs a graphics card and ffmpeg"]
+    fn a_card_that_fails_leaves_the_song_to_the_cpu() {
+        let (root, dir, song, cfg) = setup("card", 640, 360);
+        let (out, f) = (dir.join("again.mp4"), heard(&dir, &song, &cfg));
+        let broken = Gpu { maker: "Test", codec: "h264_amf", args: &["-rc", "no_such_mode"] };
+        let stats = render_with(&root, &song, &out, &cfg, &f, &look("aurora", "static"), &mut |_, _| (), Some(&broken)).unwrap();
+        assert_eq!(stats.encoder, encode::describe(None, 16, 18));
+        assert!(stats.encoder_note.is_some_and(|n| n.contains("CPU")) && out.is_file() && !out.with_extension("part.mp4").exists());
+
+        let decoded = |video: &Path| -> Vec<[f32; CELLS]> {
+            let args = ["-vf", "scale=in_color_matrix=bt709:in_range=tv:flags=accurate_rnd+full_chroma_int,format=rgb24", "-f", "rawvideo", "-"];
+            let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(video).args(args).output().unwrap().stdout;
+            raw.chunks_exact(640 * 360 * 3).map(|f| luminance_cells(&thumb(f, 640, 360))).collect()
+        };
+        let lum = decoded(&out);
+        assert!(lum.len().abs_diff(f.n) <= 1 && differs(&out, &lum, 30, 640, 360).is_none());
+        let negative = dir.join("negative.mp4");
+        assert!(Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&out).args(["-vf", "negate", "-an"]).arg(&negative).status().unwrap().success());
+        assert!(differs(&negative, &lum, 30, 640, 360).is_some(), "a negative passed the check");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

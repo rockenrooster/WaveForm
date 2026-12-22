@@ -779,6 +779,7 @@ dependencies = [
  "regex",
  "serde_json",
  "toml",
+ "waveform-media",
 ]
 
 [[package]]

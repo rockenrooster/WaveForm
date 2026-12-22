@@ -1,9 +1,8 @@
 //! Pictures for the app's gallery (api still, api stills): one song's looks, each as its video would show it.
 
 use std::io::BufRead;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::ptr::null_mut;
-use std::time::SystemTime;
 
 use serde_json::{Value, json};
 use waveform_core::cache::{self, Asked};
@@ -25,23 +24,9 @@ type Size = (usize, usize, usize);
 /// The app's own pictures: what a `stills` process gets ready for before it is asked.
 const APP: Size = (640, 360, 2);
 
-type Stamp = Vec<(PathBuf, u64, Option<SystemTime>)>;
-
 /// Every shader file's path, size and modified time: one edited, added or removed changes it.
-fn shaders_stamp(root: &Path) -> Stamp {
-    fn walk(dir: &Path, out: &mut Stamp) {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            match e.metadata() {
-                Ok(m) if m.is_dir() => walk(&e.path(), out),
-                Ok(m) => out.push((e.path(), m.len(), m.modified().ok())),
-                Err(_) => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(&root.join("shaders"), &mut out);
-    out.sort();
-    out
+fn shaders_stamp(root: &Path) -> scenes::Stamp {
+    scenes::stamp(&["scenes", "lib", "post"].map(|d| root.join("shaders").join(d)))
 }
 
 /// What the pictures of one request share.
@@ -93,7 +78,7 @@ impl Request {
 #[derive(Default)]
 struct Kept {
     song: Option<(String, Asked, Song)>,
-    stage: Option<(Size, Stamp, Stage)>,
+    stage: Option<(Size, scenes::Stamp, Stage)>,
 }
 
 impl Kept {

@@ -1,4 +1,4 @@
-//! WaveForm: one window that drives the StaticTrapeze visualizer engine (`python -m stviz.api`).
+//! WaveForm: one window that drives the StaticTrapeze visualizer engine (`waveform-engine.exe api`).
 //! Pick songs, pick a look, press Render, watch it happen. docs/UI_PLAN.md is the plan.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -1384,7 +1384,7 @@ mod screen {
             cover: five("#334455"),
             emblem: five("#7744aa"),
             palettes: [("ember".to_string(), five("#aa4411")), ("ocean".to_string(), five("#114488"))].into(),
-            lightness: colors::HOUSE_L.to_vec(),
+            lightness: colors::house_lightness(),
             ..Default::default()
         });
         s.app.colors.own.stops[1] = Some("#ff0000".into());

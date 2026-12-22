@@ -36,6 +36,9 @@ lto = "thin"
 codegen-units = 1
 
 # The tests check numbers against Python's at release speed (cargo test --release); debug builds of the numeric code
-# stay fast enough for cargo test without it.
+# stay fast enough for cargo test without it (CI).
+[profile.dev]
+opt-level = 1
+
 [profile.dev.package."*"]
 opt-level = 2

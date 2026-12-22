@@ -11,7 +11,7 @@ use serde_json::Value;
 use waveform_core::analysis::project::Features;
 use waveform_core::analysis::{frame_at, ms_of};
 use waveform_core::colors::{self, Tuning};
-use waveform_core::scenes::{self, Meta};
+use waveform_core::scenes::Meta;
 use waveform_core::{cache, config, difflib, mood, motion, np};
 use waveform_gpu::{Engine, React, Scene, Shot, cover_px};
 use waveform_image::cover::{self, Dress, Memo, Sprite};
@@ -278,9 +278,4 @@ impl Stage {
         let ring = self.ring(&world, ask)?;
         Ok(self.render_still(&song.f, &mut world, i, &pal, ask.seed, ring.as_ref()))
     }
-}
-
-/// Whether a named ring style exists.
-pub fn ring_exists(root: &Path, style: &str) -> bool {
-    scenes::scenes_dir(root).join(format!("circle_{style}.glsl")).is_file()
 }

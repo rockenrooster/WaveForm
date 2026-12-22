@@ -1,5 +1,5 @@
 //! Drops: one song on a timeline, its main drops (the ring and the flash) and soft drops (the flash
-//! only) placed by hand. The list is saved at once through the engine (`stviz.api drops`, user.json),
+//! only) placed by hand. The list is saved at once through the engine (`api drops`, user.json),
 //! and wins over config.toml's list and the drop finder for that song. Listen round a drop to place
 //! it by ear.
 

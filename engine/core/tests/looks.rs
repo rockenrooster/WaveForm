@@ -1,0 +1,193 @@
+//! How a song gets its look, on WaveForm's own scenes and config.toml: the shuffle bag, the mood, rings, pins, title pairing, and
+//! the looks that are asked for by name. (That the same draws give the same picks as before is in the crate's own tests.)
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use serde_json::{Map, Value, json};
+use waveform_core::looks::{Look, Picker, recall, remember, resolve, visuals};
+use waveform_core::random::Random;
+use waveform_core::scenes::{Manifest, disc_spec, manifest, palette_names};
+use waveform_core::{config, mood};
+
+static ROOT: LazyLock<PathBuf> = LazyLock::new(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+static MAN: LazyLock<Manifest> = LazyLock::new(|| manifest(&ROOT).unwrap());
+
+type Mood = Option<(f64, f64)>;
+
+/// config.toml's settings with some of [look] changed.
+fn cfg(change: Value) -> Value {
+    let mut all = config::load(&ROOT, None, false).unwrap();
+    for (k, v) in change.as_object().unwrap() {
+        all["look"][k] = v.clone();
+    }
+    all
+}
+
+fn worlds() -> Vec<String> {
+    MAN.0.iter().filter(|m| m.has_role("main")).map(|m| m.id.clone()).collect()
+}
+
+fn pick(cfg: &Value, title: &str, seed: u64, mood: Mood, want: Option<&str>) -> Look {
+    Picker::new(&ROOT, cfg).unwrap().choose(title, true, &mut Map::new(), &mut Random::new(seed), mood, want).unwrap()
+}
+
+fn rings_of(id: &str) -> Vec<String> {
+    disc_spec(&ROOT, MAN.get(id).unwrap()).unwrap().1.into_iter().map(|r| format!("circle_{r}")).collect()
+}
+
+fn ring(look: &Look) -> &str {
+    look.circle.as_deref().unwrap()
+}
+
+/// Every world once before any comes again, no palette twice in a cycle, each with a ring from its own list; a drop scene is
+/// another family's and at least as wild.
+#[test]
+fn a_shuffle_bag_deals_every_world_and_palette_once() {
+    let c = cfg(json!({"palette_source": "random", "drop_scene_chance": 0.7}));
+    let picker = Picker::new(&ROOT, &c).unwrap();
+    let (mut state, mut rng, mains, palettes) = (Map::new(), Random::new(1), worlds(), palette_names(&ROOT).unwrap());
+    let looks: Vec<Look> = mains.iter().map(|_| picker.choose("Some Song", true, &mut state, &mut rng, None, None).unwrap()).collect();
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    assert_eq!(sorted(looks.iter().map(|l| l.main.clone()).collect()), sorted(mains.clone()));
+    let n = mains.len().min(palettes.len());
+    assert_eq!(looks[..n].iter().map(|l| &l.palette).collect::<HashSet<_>>().len(), n);
+    assert!(looks.iter().any(|l| l.drop.is_some()), "no look got a drop scene");
+    for l in &looks {
+        assert!(rings_of(&l.main).iter().any(|r| r == ring(l)), "{}: {} is not in its rings", l.main, ring(l));
+        assert!((0.0..=1.0).contains(&l.seed) && palettes.contains(&l.palette));
+        if let Some(d) = &l.drop {
+            let (a, b) = (MAN.get(&l.main).unwrap(), MAN.get(d).unwrap());
+            assert!(b.has_role("drop") && b.id != a.id && b.num("energy", 0.0) >= a.num("energy", 0.0) && b.str("family") != a.str("family"));
+        }
+    }
+    let calm = |seed| picker.choose("x", false, &mut Map::new(), &mut Random::new(seed), None, None).unwrap().drop;
+    assert!((0..20).all(|seed| calm(seed).is_none()), "no drops, no drop scene");
+    let house = cfg(json!({}));
+    assert_eq!(pick(&house, "x", 0, None, None).palette, "cover");
+    assert!((0..20).all(|seed| pick(&house, "x", seed, None, None).drop.is_none()), "config.toml pairs no scenes");
+    let two = cfg(json!({"scenes": ["halo", "nebula"]}));
+    assert!((0..20).all(|seed| ["halo", "nebula"].contains(&pick(&two, "x", seed, None, None).main.as_str())), "[look] scenes ignored");
+}
+
+/// A title word picks its scene only with title_pairing on, at a word's start, and not a scene used a moment ago.
+#[test]
+fn title_words_pair_only_when_asked() {
+    let (off, on) = (cfg(json!({})), cfg(json!({"title_pairing": true})));
+    assert_eq!(off["look"]["title_pairing"], false, "it must be off in config.toml");
+    let words = |id: &str| MAN.get(id).unwrap().get("affinity").as_array().cloned().unwrap_or_default();
+    let all: Vec<(String, String)> =
+        worlds().iter().flat_map(|id| words(id).into_iter().map(|w| (w.as_str().unwrap().to_owned(), id.clone())).collect::<Vec<_>>()).collect();
+    let (word, scene) = all.iter().find(|(w, id)| all.iter().all(|(other, of)| of == id || !w.contains(other.as_str()))).unwrap();
+    let title = format!("{}{} Song", word[..1].to_uppercase(), &word[1..]);
+    for mood in [None, Some((0.5, 0.5)), Some((0.0, 1.0))] {
+        for seed in 0..20 {
+            assert_eq!(pick(&off, &title, seed, mood, None).main, pick(&off, "Zzz", seed, mood, None).main, "pairing is off, yet {word} changed the pick");
+            assert_eq!(&pick(&on, &title, seed, mood, None).main, scene, "{word}");
+        }
+    }
+    let inside = format!("x{word}");
+    assert_eq!(pick(&on, &inside, 0, Some((0.5, 0.5)), None).main, pick(&off, &inside, 0, Some((0.5, 0.5)), None).main, "word starts only");
+    let mut state = json!({"recent": [scene]}).as_object().unwrap().clone();
+    let picker = Picker::new(&ROOT, &on).unwrap();
+    assert_ne!(&picker.choose(&title, true, &mut state, &mut Random::new(0), Some((0.5, 0.5)), None).unwrap().main, scene, "recency must win");
+}
+
+#[test]
+fn pins_and_chosen_rings_hold() {
+    let plain = cfg(json!({}));
+    assert_eq!((&plain["look"]["pin"]["Aurora Pulse"], &plain["look"]["rings"]), (&json!("cubes"), &json!({})), "config.toml");
+    let last = worlds().pop().unwrap();
+    let pinned = cfg(json!({"pin": {"Pinned Song": last}}));
+    for mood in [None, Some((0.0, 0.0)), Some((1.0, 1.0))] {
+        let l = pick(&pinned, "Pinned Song", 3, mood, None);
+        assert!(l.main == last && rings_of(&last).iter().any(|r| r == ring(&l)), "{l:?}");
+    }
+    let none = cfg(json!({"circle": false}));
+    assert!((0..10).all(|seed| ring(&pick(&none, "x", seed, Some((0.5, 0.5)), None)) == "circle_none"), "rings off");
+
+    // a world's chosen ring, whatever the song's mood; one the world does not list is not used, and rings off still means none
+    let world = visuals(&MAN).into_iter().find(|v| rings_of(v).len() > 1).unwrap();
+    let style = rings_of(world).pop().unwrap();
+    let chosen = |circle: bool, style: &str| cfg(json!({"circle": circle, "rings": {world: style.trim_start_matches("circle_")}}));
+    for mood in [None, Some((0.05, 0.3)), Some((0.95, 0.9))] {
+        assert!((0..5).all(|seed| ring(&pick(&chosen(true, &style), "x", seed, mood, Some(world))) == style), "{world} {style}");
+    }
+    assert!(rings_of(world).iter().any(|r| r == ring(&pick(&chosen(true, "gone"), "x", 0, None, Some(world)))), "a ring it does not list");
+    assert_eq!(ring(&pick(&chosen(false, &style), "x", 0, None, Some(world))), "circle_none");
+
+    // a saved look keeps its scene and seed; a retired scene or a ring the world no longer lists is picked again; a pin wins
+    let keep = |c: &Value, title: &str, main: &str, circle: &str| {
+        let saved = Look { main: main.into(), drop: None, palette: "cover".into(), seed: 0.1234, circle: Some(circle.into()), mood: Some((0.4, 0.4)) };
+        Picker::new(&ROOT, c).unwrap().keep(&saved, title, true, &mut Map::new(), &mut Random::new(0), Some((0.4, 0.4))).unwrap()
+    };
+    let kept = keep(&plain, "x", "nebula", "circle_gone");
+    assert!((kept.main.as_str(), kept.seed) == ("nebula", 0.1234) && rings_of("nebula").iter().any(|r| r == ring(&kept)), "{kept:?}");
+    let retired = keep(&plain, "x", "_halo", "circle_bars");
+    assert!(worlds().contains(&retired.main) && rings_of(&retired.main).iter().any(|r| r == ring(&retired)), "{retired:?}");
+    assert_eq!(keep(&pinned, "Pinned Song", "nebula", "circle_none").main, last);
+}
+
+/// Calm songs get calm scenes and calm ring styles, and a batch varies.
+#[test]
+fn the_mood_chooses() {
+    let c = cfg(json!({}));
+    let (calm, wild) = (pick(&c, "x", 0, Some((0.05, 0.3)), None), pick(&c, "x", 0, Some((0.95, 0.3)), None));
+    let energy = |id: &str| MAN.get(id).unwrap().mood().0;
+    assert!(energy(&calm.main) < 0.4 && energy(&wild.main) > 0.4, "{} {}", calm.main, wild.main);
+    let of = |id: &str| MAN.get(id).unwrap().num("energy", 0.0);
+    assert_eq!(of(ring(&calm)), rings_of(&calm.main).iter().map(|r| of(r)).fold(f64::INFINITY, f64::min));
+    assert_eq!(calm.mood, Some((0.05, 0.3)));
+    let (picker, mut state) = (Picker::new(&ROOT, &c).unwrap(), Map::new());
+    let mains: HashSet<String> =
+        (0..3).map(|seed| picker.choose("x", true, &mut state, &mut Random::new(seed), Some((0.5, 0.5)), None).unwrap().main).collect();
+    assert_eq!(mains.len(), 3, "recently used scenes must step aside");
+    let middle = mood::Measure { kick: 2.286, hit: 1.855, drops: 0.415, energy: 0.623, tone: 625.0, cover: 0.396 };
+    assert_eq!(mood::place(&middle), (0.5, 0.5), "the catalogue's middle");
+}
+
+/// The channel's own look and the looks under Pick: asked for, never picked.
+#[test]
+fn a_look_is_asked_for_by_name() {
+    let c = cfg(json!({}));
+    let meta = |id: &str| MAN.get(id).unwrap();
+    assert!(meta("emblem").has_role("optin") && meta("emblem").is_emblem());
+    // Glasswing and Cymatics are looks of their own, under Pick, not versions of Default (the owner, 2026-12-15)
+    assert!(["default_v4", "cymatics"].iter().all(|id| meta(id).get("roles") == &json!(["pick"])));
+    assert!(meta("default_v4").is_emblem() && rings_of("default_v4") == ["circle_none"] && meta("default_v4").str("title") == "Glasswing");
+    let ask = |name: &str| resolve(name, &c, &MAN).unwrap();
+    for name in ["d4", "v4", "default4", "Default v4", "default_v4", "Glasswing", "glasswing"] {
+        assert_eq!(ask(name).as_deref(), Some("default_v4"), "{name}"); // its name; its id stays
+    }
+    assert_eq!((meta("periapsis").str("title"), ask("Gargantua").as_deref()), ("Gargantua", Some("periapsis")));
+    assert_eq!(
+        (ask("random"), ask(""), ask("default").as_deref(), ask(" D ").as_deref(), ask("ocean").as_deref()),
+        (None, None, Some("emblem"), Some("emblem"), Some("ocean"))
+    );
+    assert_eq!(resolve("default", &cfg(json!({"default": "default_v4"})), &MAN).unwrap().as_deref(), Some("default_v4"));
+    assert!(["nope", "circle_bars", "_disctest"].iter().all(|bad| resolve(bad, &c, &MAN).is_err()));
+
+    let mut rng = Random::new(3);
+    let picker = Picker::new(&ROOT, &c).unwrap();
+    let mut any = || {
+        let mood = (rng.random(), rng.random());
+        picker.choose("x", true, &mut Map::new(), &mut rng, Some(mood), None).unwrap().main
+    };
+    let picks: HashSet<String> = (0..300).map(|_| any()).collect();
+    assert!(picks.len() >= 8 && ["emblem", "default_v4", "cymatics"].iter().all(|id| !picks.contains(*id)), "{picks:?}");
+    let l = pick(&c, "Aurora Pulse", 3, None, Some("emblem")); // asking beats a pin
+    assert_eq!((l.main.as_str(), ring(&l), l.palette.as_str()), ("emblem", "circle_none", "cover"));
+    assert_eq!(pick(&cfg(json!({"emblem_colors": "emblem"})), "x", 3, None, Some("emblem")).palette, "emblem");
+
+    // a song's look is remembered outside the video folder
+    let book = std::env::temp_dir().join(format!("waveform-looks-{}.json", std::process::id()));
+    let other = pick(&c, "x", 5, Some((0.3, 0.3)), None);
+    remember(&book, &l, "A & B (x)").unwrap();
+    remember(&book, &other, "Other").unwrap();
+    assert_eq!((recall(&book, "A & B (x)"), recall(&book, "Other"), recall(&book, "none")), (Some(l), Some(other), None));
+    std::fs::remove_file(&book).unwrap();
+}

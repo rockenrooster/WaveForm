@@ -19,7 +19,7 @@ impl App {
                         (None, _, _) => (
                             "The engine was not found",
                             vec![
-                                "WaveForm looks for its engine (the stviz folder and its Python) beside WaveForm.exe. Choose the folder that holds it.".into(),
+                                "WaveForm looks for its engine (waveform-engine.exe and the shaders folder) beside WaveForm.exe. Choose the folder that holds it.".into(),
                             ],
                         ),
                         (_, Some(error), _) => ("The engine did not answer", vec![error.clone()]),
@@ -58,7 +58,7 @@ impl App {
                         }
                         if self.engine.is_none()
                             && views::button(ui, "Choose the engine folder…").clicked()
-                            && let Some(folder) = views::dialog(frame).set_title("The folder with stviz and its Python").pick_folder()
+                            && let Some(folder) = views::dialog(frame).set_title("The folder with waveform-engine.exe").pick_folder()
                         {
                             self.engine_folder = Some(folder);
                             let ctx = ui.ctx().clone();

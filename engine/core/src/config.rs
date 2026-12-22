@@ -221,21 +221,9 @@ pub fn file_name_of(title: &str) -> String {
 
 /// Every look's name as a video of it is named ("Song (Opal).mp4"), small letters: each scene's title, and its id.
 fn look_names(root: &Path) -> std::collections::HashSet<String> {
-    let mut names = std::collections::HashSet::new();
-    for id in crate::scenes::scene_files(root, true) {
-        let src = std::fs::read(crate::scenes::scenes_dir(root).join(format!("{id}.glsl"))).unwrap_or_default();
-        let head = String::from_utf8_lossy(&src[..src.len().min(3200)]).chars().take(800).collect::<String>();
-        let title = head
-            .split("\"title\"")
-            .nth(1)
-            .and_then(|r| r.trim_start().strip_prefix(':'))
-            .and_then(|r| r.trim_start().strip_prefix('"'))
-            .and_then(|r| r.split_once('"'))
-            .map(|t| t.0);
-        names.insert(file_name_of(title.filter(|t| !t.is_empty()).unwrap_or(&id)).to_lowercase());
-        names.insert(id.to_lowercase());
-    }
-    names
+    let titles = crate::scenes::manifest(root).unwrap_or_default();
+    let titles = titles.0.iter().map(|m| file_name_of(m.str("title")));
+    titles.chain(crate::scenes::scene_files(root, true)).map(|n| n.to_lowercase()).collect()
 }
 
 /// {song: its video} for the songs that have one in out_dir: under the song's own name, else another video of it

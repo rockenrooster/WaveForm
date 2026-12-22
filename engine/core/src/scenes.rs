@@ -3,8 +3,10 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::SystemTime;
 
+use rayon::prelude::*;
 use serde_json::{Map, Value};
 
 use crate::py;
@@ -137,6 +139,18 @@ pub fn scene_meta(root: &Path, id: &str) -> Result<Meta, String> {
     Ok(Meta { id, json })
 }
 
+/// There is a ring of this style (circle_<style>.glsl). One that was there once is taken to stay: every world lists several, and
+/// asking a busy disk takes 10 ms each.
+pub fn ring_exists(root: &Path, style: &str) -> bool {
+    static THERE: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
+    let path = scenes_dir(root).join(format!("circle_{style}.glsl"));
+    let mut there = THERE.lock().unwrap();
+    if !there.contains(&path) && path.is_file() {
+        there.insert(path.clone());
+    }
+    there.contains(&path)
+}
+
 /// (disc, rings, fx) of a world's meta with the defaults filled in. An error on a malformed value, an unknown ring style or
 /// an unknown ring_fx key, naming the scene.
 pub fn disc_spec(root: &Path, meta: &Meta) -> Result<([f64; 3], Vec<String>, Fx), String> {
@@ -152,7 +166,7 @@ pub fn disc_spec(root: &Path, meta: &Meta) -> Result<([f64; 3], Vec<String>, Fx)
         None => RINGS.iter().map(|r| r.to_string()).collect(),
         Some(v) => v.as_array().into_iter().flatten().map(py::show).collect(),
     };
-    let missing: Vec<Value> = rings.iter().filter(|r| !scenes_dir(root).join(format!("circle_{r}.glsl")).is_file()).map(|r| r.as_str().into()).collect();
+    let missing: Vec<Value> = rings.iter().filter(|r| !ring_exists(root, r)).map(|r| r.as_str().into()).collect();
     if rings.is_empty() || !missing.is_empty() {
         let what = if missing.is_empty() { "empty list".into() } else { py::repr(&Value::Array(missing)) };
         return Err(format!("{id}: meta 'rings' names ring styles that do not exist: {what}"));
@@ -230,7 +244,7 @@ pub fn scene_files(root: &Path, hidden: bool) -> Vec<String> {
 
 /// Every pickable scene: shaders/scenes/*.glsl minus files starting with "_", in order.
 #[derive(Clone, Debug, Default)]
-pub struct Manifest(pub Vec<Meta>);
+pub struct Manifest(pub Arc<Vec<Meta>>);
 
 impl Manifest {
     pub fn get(&self, id: &str) -> Option<&Meta> {
@@ -242,28 +256,51 @@ impl Manifest {
     }
 }
 
+/// Files' names, sizes and times: while they are the same, so is what was read from them. One look at each folder (a listing
+/// brings them along).
+pub type Stamp = Vec<(PathBuf, u64, Option<SystemTime>)>;
+
+pub fn stamp(dirs: &[PathBuf]) -> Stamp {
+    let files = dirs.iter().flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten());
+    let mut out: Stamp = files.filter_map(|e| Some((e.path(), e.metadata().ok()?))).map(|(p, m)| (p, m.len(), m.modified().ok())).collect();
+    out.sort();
+    out
+}
+
 /// A scene whose meta is broken is left out (and named once on stderr, which the app keeps in engine.log): one unfinished
 /// scene must not stop every song from being listed. check_scenes() names it as an error, and CI and a release refuse it.
+/// Read once, and again when a scene file changes.
 pub fn manifest(root: &Path) -> Result<Manifest, String> {
+    static KEPT: Mutex<Option<(Stamp, Manifest)>> = Mutex::new(None);
     static SKIPPED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+    let now = stamp(&[scenes_dir(root)]);
+    if let Some((_, man)) = KEPT.lock().unwrap().as_ref().filter(|k| k.0 == now) {
+        return Ok(man.clone());
+    }
     let palettes = palette_hex(root)?;
     let mut out = Vec::new();
-    for stem in scene_files(root, false) {
-        let (meta, problems) = checked(root, &stem, &palettes);
+    for (stem, (meta, problems)) in all_checked(root, &palettes) {
         if problems.is_empty() {
             out.push(meta);
         } else if SKIPPED.lock().unwrap().insert(stem) {
             eprintln!("scene left out: {}", problems.join("; "));
         }
     }
-    Ok(Manifest(out))
+    let man = Manifest(Arc::new(out));
+    *KEPT.lock().unwrap() = Some((now, man.clone()));
+    Ok(man)
+}
+
+/// checked() of every scene, a few files read at a time.
+fn all_checked(root: &Path, palettes: &[(String, Vec<String>)]) -> Vec<(String, (Meta, Vec<String>))> {
+    scene_files(root, false).into_par_iter().map(|stem| (stem.clone(), checked(root, &stem, palettes))).collect()
 }
 
 /// Everything wrong with the scenes' meta, one sentence each; empty when all are fine. Needs no GPU, so CI runs it on every
 /// push and a release runs it before building.
 pub fn check_scenes(root: &Path) -> Result<Vec<String>, String> {
     let palettes = palette_hex(root)?;
-    Ok(scene_files(root, false).iter().flat_map(|stem| checked(root, stem, &palettes).1).collect())
+    Ok(all_checked(root, &palettes).into_iter().flat_map(|(_, (_, problems))| problems).collect())
 }
 
 /// palettes.json as it is: (name, five "#rrggbb"), background to hot accent, in the file's order.

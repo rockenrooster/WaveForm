@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::{Value, json};
+use waveform_core::config::EXTS;
 
 use crate::App;
 use crate::theme::{self, HAIRLINE, HOVER, PRESSED, QUIET, R_CONTROL, RAISED, TEXT, VIOLET};
@@ -27,7 +28,7 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let pick = views::button(ui, "Add songs…").on_hover_text("Pick song files from any folder; dropping them on the window does the same");
                 if pick.clicked()
-                    && let Some(files) = views::dialog(window).set_title("Songs to add").add_filter("Songs", &SONG_TYPES).pick_files()
+                    && let Some(files) = views::dialog(window).set_title("Songs to add").add_filter("Songs", &EXTS).pick_files()
                 {
                     add = Some(files);
                 }
@@ -289,9 +290,6 @@ pub fn elide_in(ui: &egui::Ui, text: &str, width: f32, font: egui::FontId) -> St
     String::new()
 }
 
-/// The kinds of song file the engine reads (stviz/__main__.py EXTS).
-const SONG_TYPES: [&str; 5] = ["flac", "m4a", "mp3", "mp4", "wav"];
-
 impl App {
     /// Files and folders dropped on the window (on any view).
     pub fn take_dropped_files(&mut self, ctx: &egui::Context) {
@@ -319,7 +317,7 @@ impl App {
                 files.push(path);
             }
         }
-        let is_song = |p: &Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| SONG_TYPES.contains(&e.to_lowercase().as_str()));
+        let is_song = |p: &Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTS.contains(&e.to_lowercase().as_str()));
         let lower = |p: &Path| p.to_string_lossy().to_lowercase();
         let videos = lower(Path::new(&info.output_dir));
         let mut list: Vec<String> = self
@@ -354,7 +352,7 @@ impl App {
             words.push(format!("{listed} in the list already"));
         }
         if not_songs > 0 {
-            words.push(format!("{not_songs} not a song ({})", SONG_TYPES.map(|t| format!(".{t}")).join(" ")));
+            words.push(format!("{not_songs} not a song ({})", EXTS.map(|t| format!(".{t}")).join(" ")));
         }
         if in_videos > 0 {
             words.push(format!("{in_videos} left out: in the videos folder"));

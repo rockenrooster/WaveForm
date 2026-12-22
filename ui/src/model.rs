@@ -94,7 +94,7 @@ pub struct Lyrics {
     pub before: bool,
 }
 
-/// One line of a song's lyrics as the timing editor gets it (`stviz.api lyrics` "timed_lines").
+/// One line of a song's lyrics as the timing editor gets it (`api lyrics` "timed_lines").
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct TimedLine {
@@ -152,7 +152,7 @@ pub struct Visual {
     pub rings: Vec<String>,
 }
 
-/// What a song's colours start from (`stviz.api colors`): five colours each, "#rrggbb", background to hot accent.
+/// What a song's colours start from (`api colors`): five colours each, "#rrggbb", background to hot accent.
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub struct Palettes {
@@ -182,7 +182,7 @@ pub struct Estimate {
     pub render_x: f64,
 }
 
-/// One song on the drop timeline (`stviz.api timeline`).
+/// One song on the drop timeline (`api timeline`).
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub struct Timeline {
@@ -374,7 +374,7 @@ pub struct Queued {
     pub look_words: String,
     pub redo: crate::Redo,
     pub quality: String,
-    /// The settings object as it was (stviz.api SETTINGS), without the folders.
+    /// The settings object as it was (the engine's SETTINGS), without the folders.
     pub settings: Value,
 }
 

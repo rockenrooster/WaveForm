@@ -191,6 +191,22 @@ impl Target {
         }
     }
 
+    /// Its RGBA as it is, the top row first. Waits for the card.
+    pub fn read_light(&self) -> Vec<[f32; 4]> {
+        let (w, h) = (self.tex.w, self.tex.h);
+        let mut bytes = vec![0u8; w * h * 16];
+        let gl = &self.tex.ctx.gl;
+        // SAFETY: bytes holds exactly the w x h x 4 floats a tightly packed read gives.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+            gl.read_buffer(glow::COLOR_ATTACHMENT0);
+            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+            gl.read_pixels(0, 0, w as i32, h as i32, glow::RGBA, glow::FLOAT, glow::PixelPackData::Slice(Some(&mut bytes)));
+        }
+        let pixel = |p: &[u8]| std::array::from_fn(|c| f32::from_le_bytes([p[c * 4], p[c * 4 + 1], p[c * 4 + 2], p[c * 4 + 3]]));
+        bytes.chunks_exact(w * 16).rev().flat_map(|row| row.chunks_exact(16).map(pixel)).collect()
+    }
+
     /// Its RGB, 8 bits each, the first row first. Waits for the card.
     pub fn read(&self) -> Vec<u8> {
         let (w, h) = (self.tex.w, self.tex.h);

@@ -1,6 +1,6 @@
 //! Lyrics: one song's words in its video, on every look. They come from the song file's own tags or are
 //! given here (pasted, or an LRC file with times), and WaveForm times them to the singing by listening: a speech
-//! model, downloaded once. Every change goes to the engine at once (`stviz.api lyrics`).
+//! model, downloaded once. Every change goes to the engine at once (`api lyrics`).
 
 use eframe::egui::{self, Color32, Rect, RichText, Stroke, Vec2};
 use serde_json::{Value, json};

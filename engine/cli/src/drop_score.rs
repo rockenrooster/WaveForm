@@ -874,3 +874,54 @@ pub fn rules_main(args: &[String]) -> Result<ExitCode, String> {
     }
     Ok(ExitCode::SUCCESS)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use waveform_core::analysis::listen::listen;
+    use waveform_core::analysis::project::project;
+    use waveform_core::analysis::synth_song;
+
+    /// The checks (docs/AUDIO_TIMING_REVIEW.md 1) are clean on the engine's own drops, and each one fails when its own fault is put
+    /// in: a pin gone, an impact a frame late, a ring twice, a mark the engine refuses, Draft's event a frame off while its source
+    /// time stays. A mark that goes missing never shrinks the count.
+    #[test]
+    fn every_fault_is_seen() {
+        let h = Arc::new(listen(&synth_song(), true)); // kicks every 0.5 s from 1.0 s, loud from 20 to 40 s
+        let (marks, hi) = ([(21.0, true), (30.5, false)], h.n_out as i64 - 2 * RATE as i64 - 1);
+        let oracle = [(3842, 240, 60), (4991, 60, 30), (83183, 1000, 30), (64050, 1000, 60), (64050, 1000, 30), (61733, 1000, 60)];
+        assert_eq!(oracle.map(|(q, r, fps)| frame_oracle(q, r, fps)), [961, 2496, 2495, 3843, 1922, 3704]);
+        let list = [Pin::Text("21.0".into()), Pin::Text("30.5 soft".into())];
+        for fps in [30usize, 60] {
+            let f = project(&h, &drop_part(&h, Some(&list), true, None, Rules::default()), fps);
+            let (rings, impact) = (ring_frames(&f), f.get("impact").to_vec());
+            let report = |marks: &[(f64, bool)], events: &[(usize, usize, bool)], rings: &[i64], impact: &[f32]| {
+                pinned_report(marks, events, rings, impact, fps as i64, 0, hi)
+            };
+            let ok = report(&marks, &f.events, &rings, &impact);
+            assert_eq!((&ok["clean"], &ok["marks"], &ok["expected"]), (&json!(true), &json!(2), &json!(2)));
+            let gone = report(&marks, &f.events[1..], &rings, &impact);
+            assert_eq!((&gone["clean"], &gone["marks"], &gone["missing"]), (&json!(false), &json!(2), &json!([21.0])));
+            let mut late = impact.clone();
+            late.rotate_right(1);
+            assert_eq!(report(&marks, &f.events, &rings, &late)["impact_off"], json!([21.0, 30.5]));
+            assert_eq!(report(&marks, &f.events, &[&rings[..], &rings[..1]].concat(), &impact)["ring_duplicate"], json!([21.0]));
+            let all_main: Vec<(usize, usize, bool)> = f.events.iter().map(|e| (e.0, e.1, true)).collect();
+            assert_eq!(report(&marks, &all_main, &rings, &impact)["kind"], json!([30.5]));
+            let after = report(&[&marks[..], &[((hi + 1) as f64 / RATE as f64, true)]].concat(), &f.events, &rings, &impact);
+            assert!(after["rejected"] != json!([]) && after["marks"] == 3 && after["clean"] == false, "{after}");
+
+            // the finder's own, before anything is rounded
+            let (src, f) = (source_drops(&h), project(&h, &drop_part(&h, None, true, None, Rules::default()), fps));
+            let n = f.n as i64;
+            let out = |events: &[(usize, usize, bool)]| output_report(&src, events, &ring_frames(&f), f.get("impact"), fps as i64, n, &marks);
+            let ok = out(&f.events);
+            assert!(!src.is_empty() && ok["projection"]["start_off"] == json!([]) && ok["projection"]["ring_missing"] == json!([]), "{ok}");
+            assert_eq!((ok["preds"].as_array().unwrap().len(), ok["found"].as_array().unwrap().len()), (f.events.len(), f.events.len()));
+            let mut moved = f.events.clone();
+            moved[0].0 += 1;
+            let bad = out(&moved);
+            assert!(bad["projection"]["start_off"] != json!([]) && bad["projection"]["unexpected"] != json!([]), "{bad}");
+        }
+    }
+}

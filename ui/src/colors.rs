@@ -1,24 +1,21 @@
-//! A song's own colours (user.json `colors`, the Colours sheet) and the arithmetic the engine does with them
-//! (`stviz/cover.py`: `tuning`, `tune`, `_fit_hex`), step for step, so a swatch here is the colour the video gets
-//! before the engine has drawn a picture with it.
+//! A song's own colours (user.json `colors`, the Colours sheet). The arithmetic is the engine's own (waveform-core), so a
+//! swatch here is the colour the video gets before the engine has drawn a picture with it.
 
 use eframe::egui::Color32;
 use serde_json::{Map, Value, json};
-
-/// The Oklab lightness of the five stops the looks were tested with (`cover._LC`), background to hot accent.
-pub const HOUSE_L: [f64; 5] = [0.09, 0.37, 0.70, 0.82, 0.95];
+use waveform_core::colors as engine;
 /// What the five stops are called in the sheet.
 pub const STOP_NAMES: [&str; 5] = ["Background", "Shadows", "Main", "Second", "Highlight"];
 
 /// How the picture reacts (Settings, and a song's own in its Colors sheet): the key in the settings and in
-/// `stviz.cover.tuning`'s "react", its name, and what it does.
+/// a song's own "react", its name, and what it does.
 pub const REACTIONS: [(&str, &str, &str); 3] = [
     ("camera", "Camera movement", "The zoom on kicks and on a drop."),
     ("kick_light", "Kick brightness", "How much brighter a kick makes the picture."),
     ("flash", "Drop flash", "The flash, bloom and color fringe when a drop lands."),
 ];
 
-/// A song's own colours, as `stviz.cover.tuning` keeps them. The default changes nothing (the look's own colours).
+/// A song's own colours, as the engine keeps them. The default changes nothing (the look's own colours).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Own {
     /// "cover", "emblem" or a palette's name: the colours to start from, in place of the look's.
@@ -33,7 +30,7 @@ pub struct Own {
     /// picture's path. None: Settings'.
     pub badge: Option<String>,
     /// The badge's printed equalizer plays this song's music in the Default looks (only a badge with the bars: the
-    /// engine's cover.has_equalizer). Off unless turned on here: the layout is one badge's.
+    /// engine says so). Off unless turned on here: the layout is one badge's.
     pub equalizer: bool,
     /// How this song's picture reacts, in REACTIONS' order, 0..2 each, in place of Settings'. None: Settings'.
     pub react: [Option<f64>; 3],
@@ -148,20 +145,10 @@ impl Own {
     }
 
     /// The five colours from `base` (the colours of `from`, or the look's own) after the turn, the vividness and the
-    /// colours picked by hand: `stviz.cover.tune`.
+    /// colours picked by hand.
     pub fn tune(&self, base: &[String]) -> Vec<String> {
-        let turn = self.hue.to_radians();
-        base.iter()
-            .zip(self.stops.iter().chain(std::iter::repeat(&None)))
-            .map(|(hex, mine)| match mine {
-                Some(mine) => mine.to_lowercase(),
-                None if turn == 0.0 && self.vivid == 1.0 => hex.to_lowercase(),
-                None => {
-                    let lab = hex_lab(hex);
-                    fit_hex(lab[0], lab[1].hypot(lab[2]) * self.vivid, lab[2].atan2(lab[1]) + turn)
-                }
-            })
-            .collect()
+        let own = engine::Tuning { hue: Some(self.hue), vivid: Some(self.vivid), stops: Some(self.stops.to_vec()), ..Default::default() };
+        engine::tune(base, Some(&own))
     }
 }
 
@@ -174,32 +161,6 @@ fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
-const M1: [[f64; 3]; 3] = [[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]];
-const M2: [[f64; 3]; 3] = [[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099], [0.0259040371, 0.7827717662, -0.8086757660]];
-
-fn mul(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
-    [0, 1, 2].map(|r| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2])
-}
-
-fn inverse(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
-    let c = |r: usize, k: usize| {
-        let (r1, r2, k1, k2) = ((r + 1) % 3, (r + 2) % 3, (k + 1) % 3, (k + 2) % 3);
-        m[r1][k1] * m[r2][k2] - m[r1][k2] * m[r2][k1]
-    };
-    let det = m[0][0] * c(0, 0) + m[0][1] * c(0, 1) + m[0][2] * c(0, 2);
-    [0, 1, 2].map(|r| [0, 1, 2].map(|k| c(k, r) / det))
-}
-
-/// Linear rgb -> Oklab.
-fn oklab(lin: [f64; 3]) -> [f64; 3] {
-    mul(&M2, mul(&M1, lin).map(f64::cbrt))
-}
-
-/// Oklab -> linear rgb, not clipped.
-fn linear(lab: [f64; 3]) -> [f64; 3] {
-    mul(&inverse(&M1), mul(&inverse(&M2), lab).map(|x| x * x * x))
-}
-
 /// "#rrggbb" -> its three bytes.
 pub fn parse_hex(hex: &str) -> Option<[u8; 3]> {
     let digits = hex.strip_prefix('#').filter(|d| d.len() == 6 && d.chars().all(|c| c.is_ascii_hexdigit()))?;
@@ -207,31 +168,14 @@ pub fn parse_hex(hex: &str) -> Option<[u8; 3]> {
     Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
-/// "#rrggbb" -> Oklab, read as the engine reads a palette (gamma 2.2).
-fn hex_lab(hex: &str) -> [f64; 3] {
-    let rgb = parse_hex(hex).unwrap_or_default();
-    oklab(rgb.map(|v| (v as f64 / 255.0).powf(2.2)))
-}
-
-/// One colour from Oklab lightness, chroma and hue (radians), with 2 % less chroma at a time until it fits on screen
-/// (within a hair: a colour at the screen's edge read back from "#rrggbb" is a rounding error past it).
-fn fit_hex(light: f64, mut c: f64, hue: f64) -> String {
-    let mut lin = [0.0; 3];
-    for _ in 0..120 {
-        lin = linear([light, c * hue.cos(), c * hue.sin()]);
-        if lin.iter().all(|v| (-1e-4..=1.0 + 1e-4).contains(v)) {
-            break;
-        }
-        c *= 0.98;
-    }
-    // Python's round(): halves to even.
-    let bytes = lin.map(|v| (255.0 * v.clamp(0.0, 1.0).powf(1.0 / 2.2)).round_ties_even() as u8);
-    format!("#{:02x}{:02x}{:02x}", bytes[0], bytes[1], bytes[2])
+/// The Oklab lightness of the five stops the looks were tested with, background to hot accent.
+pub fn house_lightness() -> Vec<f64> {
+    engine::LC.iter().map(|c| c.0).collect()
 }
 
 /// The Oklab lightness of a colour (0 black .. 1 white).
 pub fn lightness(hex: &str) -> f64 {
-    hex_lab(hex)[0]
+    engine::hex_lab(hex)[0]
 }
 
 pub fn color32(hex: &str) -> Color32 {
@@ -247,7 +191,6 @@ pub fn hex_of(color: Color32) -> String {
 mod tests {
     use super::*;
 
-    /// The engine's own answer for this example (tests/api_test.py checks it there).
     #[test]
     fn the_swatches_are_the_colours_the_engine_makes() {
         let base: Vec<String> = ["#05061a", "#1b2f8f", "#19c8ff", "#8a4dff", "#ff4de1"].iter().map(|s| s.to_string()).collect();
@@ -266,7 +209,7 @@ mod tests {
         assert_eq!(Own::from_value(Some(&json!({"badge": "cover"}))).to_value(), Some(json!({"badge": "cover"})), "the badge alone is kept");
     }
 
-    /// A song's own reactions, as `stviz.cover.tuning` keeps them: each one set is kept (even at 100 %: Settings may
+    /// A song's own reactions, as the engine keeps them: each one set is kept (even at 100 %: Settings may
     /// say otherwise), one not set follows Settings, and they are no colours of its own.
     #[test]
     fn a_song_keeps_its_own_reactions_as_the_engine_does() {
@@ -282,7 +225,7 @@ mod tests {
         assert!(Own { hue: 10.0, react: [Some(0.5), None, None], ..Own::default() }.recolors());
     }
 
-    /// A song's own cover fit, vignette and cover brightness, as `stviz.cover.tuning` keeps them: only what changes
+    /// A song's own cover fit, vignette and cover brightness, as the engine keeps them: only what changes
     /// something, and they are no colours of its own.
     #[test]
     fn a_song_keeps_its_own_fit_vignette_and_brightness_as_the_engine_does() {
