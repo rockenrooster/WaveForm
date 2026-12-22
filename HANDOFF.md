@@ -24,16 +24,13 @@ repository, and other people use it.
 
 ## Now (2026-12-22)
 
-- **0.2.0.0 is ready and waits for the owner's go** (2026-12-22: "Lets get ready for release"): everything since 0.1.0.74, the
-  Rust engine first. Until they give it: no push of `main`, no `v*` tag, no `release.ps1`. What was checked, and the steps
-  left: `docs/HISTORY.md`, "0.2.0.0 made ready". The Rust engine has not run on an NVIDIA or Intel card yet.
-- **Whether Kintsugi goes out with it is theirs to say.** 2026-12-21: "looks good enough for release / but not yet". This local
-  `main` is the release with it, its words in the changelog and the README too. The branch `rust-engine` (the worktree
-  `..\WaveForm-rust`; `origin/main` and the changelog's one entry) is the release without it: then release from there and
-  merge it into this `main`.
-- **Not in it: the branch `flat-looks`.** The owner, 2026-12-22, on its looks: "those are a little too responsive. but I like
-  Faultline and pressure so far"; Laser Wall is rejected. Before they are merged: brought onto the Rust engine, calmed a
-  little, Faultline under 3 flashes a second, new drafts when asked, and its tool, `tools\response_check.py`, ported to
+- **0.2.0.0 is the release of 2026-12-22** (the owner: "Release with Kintsugi"): the Rust engine, the review's fixes and Kintsugi.
+  What was checked, and how it was released by hand: `docs/HISTORY.md`, "0.2.0.0". The Rust engine has not run on an NVIDIA or
+  Intel card yet.
+- Work goes on in `main` again: the branches `rust-engine`, `rust-kintsugi` and `review-fixes` are merged into it.
+- **Not merged: the branch `flat-looks`** (Faultline, Pressure). The owner, 2026-12-22: "those are a little too responsive. but
+  I like Faultline and pressure so far"; Laser Wall is rejected. Before they are merged: brought onto the Rust engine, calmed
+  a little, Faultline under 3 flashes a second, new drafts when asked, and its tool, `tools\response_check.py`, ported to
   `waveform-engine dev`, as anything made for the Python engine must be.
 - `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. A release shows only its
   own version's entry: 0.1.0.75 never went out, and its notes are in 0.2.0.0's.
@@ -42,8 +39,8 @@ repository, and other people use it.
   Glasswing (`default_v4`), Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II,
   Astrolux, Kintsugi. In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
 - **The engine is Rust.** It does what the Python one did, measured against it song by song (`docs/RUST_PORT_PLAN.md`,
-  which also says which commit still holds both). Older notes name Python files: `docs/HISTORY.md`'s top section has a
-  table of what each became.
+  which also says which commit still holds both). Older notes name Python files: `docs/HISTORY.md`, "The engine is
+  Rust", has a table of what each became.
 - **Nothing of the owner's ships as a default.** `config.toml` here holds the channel's own: the drop lists by ear (also
   the drop finder's answer key), two pinned looks, the artist name, the songs folder. `build.ps1`
   (`Get-InstalledConfig`) takes them out of an installed copy's, and the build fails if any is left.

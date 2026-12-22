@@ -1,7 +1,7 @@
 # WaveForm: plan for the Rust engine
 
 **Carried out by 2026-12-22, and merged into `main` that day on the owner's word ("Merge, no release yet"): the engine is Rust,
-and nothing of Python is left.** The release waits for theirs. This file is now the record of how it was done and what each
+and nothing of Python is left.** Released in 0.2.0.0 the same day. This file is now the record of how it was done and what each
 phase measured (section 11).
 
 Written 2026-12-19 for the agents who port the engine, after the owner was shown what it would cost: "Ok ffmpeg and
@@ -409,7 +409,7 @@ engine made on `main` after the branch point is ported before the switch.
 | `e368709`, `bd7d6e7`, `f504227`, `2c24420` | Astrolux, a new scene: no new uniform, texture or meta key. | nothing to port | its uniforms are all in `common.glsl`, unchanged since `37263b6` |
 | `6e3dda7` (branch `review-fixes`) | The bass bars: `analyze._low_spectrum`, `_bass_apart`, `_picture`, `Heard.lows` and `plain()` (the finder reads the spectrum as before). A look's variation: `looks.ring_for`, `choose(seed=)`, `api` `render` and `still` take a seed, a still says its ring and seed and draws a kept look's own. `config.one_a_title`; `look.pin` survives a save; a title card without an artist; the cache a folder a version. | `core::analysis::{spectrum, listen}`, `core::{looks, config, cache}`, `cli::{runner, api, stills, stage, checks}`, `image::title` | 57 of 57 songs' analysis (every decision and curve the same; the spectrum's values within 2e-7, the matrix product's), drop-score as before, 640 picks, 215 of 215 answers of the API, pictures among them, the ported tests |
 | `93c79a6` (branch `review-fixes`) | Shaders only: `coppered()` in `common.glsl`, used by five looks; no new uniform, texture or meta key. Acceptance 5n draws every look on a gold cover. | `gpu\tests\scenes.rs` (`warm_covers_keep_their_colours`) | the test, and the five looks on two songs: 30 of 30 frames of both engines the same to the bit |
-| `0d8b193`, `fd3c335` (Kintsugi: its release is on hold, so its port is on the local branch `rust-kintsugi`) | `stviz/kintsugi.py` (the fracture, the song's timeline); `gl.Solid` (meta `"solid"`: triangles with depth, a lamp's shadow map, `u_state` at each sub-sample's own moment, more sub-samples where a frame asks); numpy's `normal` and `permutation`; `tools/kintsugi_check.py`; acceptance 5k. | `core::{kintsugi, solid, ziggurat, rng}`, `gpu::{solid, gl, engine, sheet}`, `dev kintsugi-check` | The draws to the bit (200,000 `normal`). Eight sheets: every vertex within 8e-9; 13 to 53 of about 11,500 threads of gold run from the crack's other side, or from the next crack where three pieces meet: which comes first hangs on the last bit of a sine, which numpy rounds its own way. The timeline of five songs at 60 and 30 fps: the same but the camera's three numbers, 3e-8 apart. Whole frames: 81 dB or better, and with the same sheet and timeline in both engines 19 of 19 to the bit. `kintsugi-check` prints what Python's does. `core\tests\kintsugi.rs`, `gpu\tests\kintsugi.rs`. |
+| `0d8b193`, `fd3c335` (Kintsugi; its port waited for its release on the local branch `rust-kintsugi`) | `stviz/kintsugi.py` (the fracture, the song's timeline); `gl.Solid` (meta `"solid"`: triangles with depth, a lamp's shadow map, `u_state` at each sub-sample's own moment, more sub-samples where a frame asks); numpy's `normal` and `permutation`; `tools/kintsugi_check.py`; acceptance 5k. | `core::{kintsugi, solid, ziggurat, rng}`, `gpu::{solid, gl, engine, sheet}`, `dev kintsugi-check` | The draws to the bit (200,000 `normal`). Eight sheets: every vertex within 8e-9; 13 to 53 of about 11,500 threads of gold run from the crack's other side, or from the next crack where three pieces meet: which comes first hangs on the last bit of a sine, which numpy rounds its own way. The timeline of five songs at 60 and 30 fps: the same but the camera's three numbers, 3e-8 apart. Whole frames: 81 dB or better, and with the same sheet and timeline in both engines 19 of 19 to the bit. `kintsugi-check` prints what Python's does. `core\tests\kintsugi.rs`, `gpu\tests\kintsugi.rs`. |
 
 ## 7. Risks
 
@@ -452,7 +452,7 @@ The defaults hold until the owner says otherwise.
    `phone_clips` ("no more sends"), `verify_batch` (a one-off), `batch_sheet`, `plan_sheet` and `circle_sheet` (`preview
    sheet` and `catalog` do their work), `plan_looks` and `replan_looks` (they read `.mp4` songs only, which are FLACs
    now, and would undo the looks placed by hand). **Default as listed.**
-5. **Merging and releasing the switch:** on their word. **"Merge, no release yet", 2026-12-22.**
+5. **Merging and releasing the switch:** on their word. **"Merge, no release yet", then "Release with Kintsugi", 2026-12-22.**
 
 ## 10. Commands, before and after
 
@@ -479,7 +479,7 @@ The defaults hold until the owner says otherwise.
 | 4 GPU and preview | 2 to 4 | Done 2026-12-21 (below). |
 | 5 Pipeline, API, runner | 3 to 4 | Done 2026-12-21 (below); decision 3 is the owner's. |
 | 6 Lyric timing | 2 to 4 | Done 2026-12-21 (below). |
-| 7 Switch | 1 to 2 | Done 2026-12-22 (below): merged on the owner's word; a release waits for it. |
+| 7 Switch | 1 to 2 | Done 2026-12-22 (below): merged on the owner's word; released in 0.2.0.0. |
 | All | 16 to 27 | |
 
 The analysis is the long pole: the drop finder's numbers must hold to the last drop. Tolerances changed, differences

@@ -8,17 +8,18 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
-## 0.2.0.0 made ready (2026-12-22; it waits for the owner's go)
+## 0.2.0.0 (2026-12-22)
 
-The owner: "ok port agent is 100% done now. Lets get ready for release." In it: everything since 0.1.0.74, which is the Rust
-engine and the review's fixes, and on this local `main` Kintsugi too. Not in it: the branch `flat-looks`.
+The owner: "ok port agent is 100% done now. Lets get ready for release", and, asked whether Kintsugi is in it: "Release with
+Kintsugi". In it: everything since 0.1.0.74, which is the Rust engine, the review's fixes and Kintsugi. Not in it: the branch
+`flat-looks`.
 
 - **One changelog entry.** 0.1.0.75 never went out, and a release shows only its own version's notes, so its notes are part of
   0.2.0.0's. The Rust entry said that videos come out the same: true of the port alone, not beside new bass bars and warm covers.
 - **Licences.** `rng.rs` and `ziggurat.rs` are carried over from `numpy.random`, which has notices of its own beside NumPy's
   (Kevin Sheppard's, PCG's, Julia's). They were missing from `licenses\NumPy.txt`.
 - **Checked on `main`, as it would go out**: every test `release.ps1` runs, clippy and fmt as CI runs them, and the engine's tests
-  in a debug build (CI has not seen Kintsugi: it is not pushed). `dev drop-score` says what `CLAUDE.md` asks for, and nothing changed
+  in a debug build (CI had not seen Kintsugi: it was not pushed). `dev drop-score` says what `CLAUDE.md` asks for, and nothing changed
   since the last approved run. The installer (56.9 MB) put over a copy of an installed 0.1.0.74: the 35 files that are its
   user's unchanged, the Python parts and their caches gone, 41 of 41 songs with every fact and every setting the same. There, a
   made-up song became a whole video with nothing on the PATH but Windows and the ffmpeg that ships.
@@ -28,15 +29,13 @@ engine and the review's fixes, and on this local `main` Kintsugi too. Not in it:
   is started in.
 - **Two of the app's tests timed out once**, while the drive the project is on hung (another program and the drive's driver; nothing
   of WaveForm's maps files into memory, which is what set it off). Alone and together they pass, in 20 to 80 s.
-- **GitHub's build machine.** CI never runs `build.ps1`, so its new steps run there for the first time with this release. What they
-  need is there: the image (windows-2025-vs2026, 2026-12-13) has the C++ runtime 14.52 and Inno Setup 6.7.1.
-- **Left to do, on their go.** `release.ps1` stops here at files of other agents that git does not know, and everything it does
-  before pushing is done, so by hand. With Kintsugi, here: `git push origin main`, `git tag v0.2.0.0`, `git push origin v0.2.0.0`.
-  Without it, in `..\WaveForm-rust`: `git push origin HEAD:main HEAD:rust-engine`, and the tag from there. Then: the Release run on
-  GitHub; `cargo test --release -- --ignored live_release` in `ui\` (the published installer and its signature, as installed copies
-  check them); and the notes that say "waits" or "on hold", here and in `HANDOFF.md`.
+- **GitHub's build machine.** CI never runs `build.ps1`, so its new steps ran there for the first time with this release. What they
+  need was looked up before: the image (windows-2025-vs2026, 2026-12-13) has the C++ runtime 14.52 and Inno Setup 6.7.1.
+- **Released by hand.** `release.ps1` stops at files of other agents that git does not know, and everything it does before pushing
+  was done: `git push origin main`, `git tag v0.2.0.0`, `git push origin v0.2.0.0`. After GitHub's Release run:
+  `cargo test --release -- --ignored live_release` in `ui\` looks at the published installer and its signature as installed copies do.
 
-## The engine is Rust (2026-12-21)
+## The engine is Rust (2026-12-21; released in 0.2.0.0)
 
 The owner, 2026-12-19: "Ok ffmpeg and glsl is fine, but lets try to rustify everything else". `docs/RUST_PORT_PLAN.md` is how,
 phase by phase, with what each was measured at against the Python engine: the same drops, hits and beat on every song, the
@@ -71,7 +70,7 @@ Found on the way:
 - **`read_to_end` on a child's pipe** (the 0xC0000409 crash of 0.1.0.11) was about to come back in the engine:
   `media::encode::output` reads with `read`.
 
-## A review of the whole project (2026-12-21; in 0.2.0.0)
+## A review of the whole project (2026-12-21; released in 0.2.0.0)
 
 The owner: "time to review this project. What is your opinion on this audio/visual visualizer engine? Any improvements or
 bugfixes that you would make?" Of what was proposed: "fix bugs except the language ones", "do an 'in between' on the
@@ -122,11 +121,9 @@ Glasswing: "that look always adds pink and blue to a gold cover", and, shown the
 - Not done: boxes on the title card for letters its font lacks ("except the language ones").
 
 
-## Kintsugi, Opus 5.6's look (2026-12-21; role `pick`; approved, **release on hold**)
+## Kintsugi, Opus 5.6's look (2026-12-21; role `pick`; approved, released in 0.2.0.0)
 
-**The owner on the second draft: "looks good enough for release / but not yet".** Do not push `main` or run `release.ps1` until
-they say so: Kintsugi's commits are on it, and either would publish it. If something else must be released first, do it from
-a worktree of `origin/main` with only that change.
+**The owner on the second draft: "looks good enough for release / but not yet"; on 2026-12-22: "Release with Kintsugi".**
 
 The owner: "a beautiful new music visualizer style option in waveform that shows off all your capabilities and attention to
 detail", "general, not track specific", "something we could have never imagined could have been made", and a high quality
