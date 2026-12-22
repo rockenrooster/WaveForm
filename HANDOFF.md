@@ -24,7 +24,9 @@ repository, and other people use it.
 
 ## Now (2026-12-21)
 
-- `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought.
+- `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. It has two entries that are
+  not out: 0.1.0.75 (the review) and 0.2.0.0 (the Rust engine). A release shows only its own version's entry, so if both go
+  out at once, make them one.
 - **Looks.** Default: Emblem, v2, v3. Worlds ("Fits each song" picks from them): Aurora, Blob, Bokeh, Clouds, Cubes,
   Eclipse, Gridrun, Mandala, Nebula, Ocean, Orbit, Saturn, Skyline. Under Pick only, until the owner moves them:
   Glasswing (`default_v4`), Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II,

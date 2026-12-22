@@ -3,7 +3,7 @@
 ## 0.2.0.0
 
 - WaveForm's engine, the part that listens to your songs and makes the pictures and videos, is now written in Rust, as the window always was. It was written in Python until now, and a whole Python came with it. Nothing about your songs changes: looks, drops, lyrics, colors, settings and the queue are as they were, and videos come out the same. The installer is 57 MB (it was 74), WaveForm takes about 75 MB less on your disk, and it is ready sooner after a start. The gallery's pictures are made once more after this update.
-- Lyrics: what times them is part of WaveForm now, so there is less to download with the speech model. A WaveForm that has the model already keeps it and downloads nothing. A song timed twice gets the same times both times; in passages that are hard to make out they could differ before.
+- Lyrics: what times them is part of WaveForm now, so there is less to download with the speech model. A WaveForm that has the model already keeps it and downloads nothing. A song timed twice gets the same times both times; in passages that are hard to make out they could differ before. Timing a song is quicker while the PC is busy with other things.
 - **Save a report** includes the engine's own crash files.
 
 ## 0.1.0.75

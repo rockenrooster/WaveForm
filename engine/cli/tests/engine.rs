@@ -566,6 +566,58 @@ fn lyrics_given_timed_by_hand_and_forgotten() {
     assert!(s["ready"].is_boolean() && s["to_fetch"].is_u64(), "{s}");
 }
 
+/// A text that Windows' own voice reads into a 16 kHz file, and when it says each word (seconds); None where it has no voice. (The
+/// times it gives are of that rate, whatever the file's is.)
+fn spoken(folder: &Path, wav: &Path, text: &str) -> Option<Vec<(f64, String)>> {
+    const SAY: &str = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -ReferencedAssemblies System.Speech -TypeDefinition @'
+using System; using System.Globalization; using System.Speech.AudioFormat; using System.Speech.Synthesis;
+public static class Voice { public static void Say(string file, string text) { using (var v = new SpeechSynthesizer()) {
+  v.SetOutputToWaveFile(file, new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+  v.SpeakProgress += (o, a) => Console.WriteLine(a.AudioPosition.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " " + a.Text);
+  v.Speak(text); } } }
+'@
+[Voice]::Say($args[0], $args[1])
+"#;
+    let script = folder.join("say.ps1");
+    std::fs::write(&script, SAY).unwrap();
+    let r = Command::new("powershell.exe").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).args([&script, wav]).arg(text).output().ok()?;
+    let said =
+        String::from_utf8_lossy(&r.stdout).lines().filter_map(|l| l.split_once(' ')).map(|(at, word)| Some((at.parse().ok()?, word.to_owned()))).collect();
+    if r.status.success() { said } else { None }
+}
+
+/// The engine, the program that listens, CTranslate2's library and the model, all together: what Windows' own voice reads comes back
+/// with every word where it was said. Tried only where all of that is (the model is a download: Settings, Lyrics).
+#[test]
+#[ignore = "needs the speech model, speech\\'s own build and a voice of Windows'"]
+fn spoken_words_get_their_times() {
+    let e = Engine::new("spoken");
+    if e.ok("speech", json!({}))["ready"] != true {
+        eprintln!("no speech model or no waveform-speech.exe here: not tried");
+        return;
+    }
+    let lines = ["The morning light is coming over the hill", "We walk along the river until the evening", "Nothing in the world can stop us now"];
+    let Some(said) = spoken(&e.dir, &e.root.join("songs").join("Spoken.wav"), &lines.join(". ")) else {
+        eprintln!("Windows has no voice here: not tried");
+        return;
+    };
+    let (code, out) = e.call("lyrics", json!({"song": "Spoken", "text": lines.join("\n"), "time": true}));
+    assert_eq!(code, 0, "{out:?}");
+    let (told, answer) = (&out[..out.len() - 1], &out[out.len() - 1]);
+    assert!(!told.is_empty() && told.iter().all(|t| t["event"] == "progress"), "{told:?}");
+    assert!(answer["heard"].as_f64().unwrap() > 0.9 && answer["timed"] == "auto", "{answer}");
+    let timed = answer["timed_lines"].as_array().unwrap();
+    assert_eq!(timed.iter().map(|l| l["text"].as_str().unwrap()).collect::<Vec<_>>(), lines);
+    let times: Vec<f64> = timed.iter().flat_map(|l| l["words"].as_array().unwrap()).map(|t| t.as_f64().unwrap()).collect();
+    assert_eq!(times.len(), said.len(), "{answer}");
+    for ((at, word), heard) in said.iter().zip(&times) {
+        // (most are within 0.1 s; Whisper lets a word after a pause begin in the pause)
+        assert!((at - heard).abs() < 0.5, "\"{word}\" is said at {at:.2} s and timed at {heard:.2}: {said:?} {times:?}");
+    }
+}
+
 /// A stretch of a song to listen to; the whole song for the timing editor, up to 30 minutes, at 48 kHz; past 15 minutes at 24 kHz:
 /// no more memory in the app than 15 minutes take.
 #[test]

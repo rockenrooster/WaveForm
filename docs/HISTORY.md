@@ -34,8 +34,12 @@ Found on the way:
   (OpenBLAS adds the 201 terms of a band as two sums, the even and the odd ones), the same words came out, but a third of them
   a hundredth or two of a second away: the model rounds what it reads to 8 bits. With the same sums, the times are the same.
 - **A busy PC and OpenMP.** The library's threads wait for each other by spinning for 0.2 s. At a low priority on a busy PC a
-  30 s clip took 239 s; with `KMP_BLOCKTIME=0` (they sleep) 47 s, and 30 s with 4 threads instead of 8. The app starts it below
-  normal priority, so this may be worth setting there: not done, not measured on a quiet PC.
+  30 s clip took 239 s; with `KMP_BLOCKTIME=0` (they sleep) 47 s, and 30 s with 4 threads instead of 8. On a PC half busy a
+  whole song took 96 and 68 s instead of 133 and 114, and the file was the same every time. The engine starts the listener so
+  (`engine\cli\src\speech.rs`).
+- **The engine and its listener had never run together** until the last day: the comparison drove the listener by itself, and an
+  old stub of it lay beside the engine in the build folder, where the engine looks first. `spoken_words_get_their_times`
+  (`engine\cli\tests\engine.rs`) runs the two on a few sentences of Windows' own voice, which also says when it spoke each word.
 - **`read_to_end` on a child's pipe** (the 0xC0000409 crash of 0.1.0.11) was about to come back in the engine:
   `media::encode::output` reads with `read`.
 
