@@ -73,6 +73,28 @@ impl Pin {
     }
 }
 
+/// One drop of a list as it is written: its time in seconds, and whether it is a main one. A number of seconds (73.4), or minutes
+/// and seconds ("1:13.4", "1:02:03.5" with hours), "soft" after it for a soft drop. None: it is no time.
+pub fn pin_time(text: &str) -> Option<(f64, bool)> {
+    let s = text.to_lowercase();
+    let main = !s.contains("soft");
+    let s = s.replace("soft", "");
+    let parts: Vec<&str> = s.trim().split(':').collect();
+    if parts.len() > 3 {
+        return None;
+    }
+    let mut t = 0.0;
+    for (k, part) in parts.iter().enumerate() {
+        let v = part.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)?;
+        let whole = k + 1 == parts.len() || v.fract() == 0.0; // only the seconds have decimals
+        if !whole || (k > 0 && v >= 60.0) {
+            return None;
+        }
+        t = t * 60.0 + v;
+    }
+    Some((t, main))
+}
+
 /// Python's repr of a float (the shortest text that reads back to it; a whole number keeps ".0").
 pub fn py_float_repr(v: f64) -> String {
     if v.is_finite() && v == v.trunc() && v.abs() < 1e16 { format!("{v:.1}") } else { format!("{v}") }
@@ -549,11 +571,8 @@ pub fn drops_from(
         let kept = kept.unwrap_or(&empty);
         let mut want: Vec<(i64, bool)> = pins
             .iter()
-            .map(|x| {
-                let s = x.text().to_lowercase();
-                let v: f64 = s.replace("soft", "").trim().parse().unwrap_or(f64::NAN);
-                (ms_of(v), !s.contains("soft"))
-            })
+            .filter_map(|x| pin_time(&x.text())) // (what is no time was refused before: cache::pins_of)
+            .map(|(t, main)| (ms_of(t), main))
             .collect();
         want.sort();
         let starts: Vec<(i64, bool)> = want.iter().map(|&(q, _)| kept.get(&q).map_or((frame_at(q, 1000, fps), false), |k| (k.0 as i64, true))).collect();
@@ -998,3 +1017,27 @@ pub fn last_start(h: &Heard) -> f64 {
 
 #[allow(dead_code)]
 const _SR: usize = SR;
+
+#[cfg(test)]
+mod tests {
+    use super::pin_time;
+
+    /// "0:20.5" in config.toml was a drop at 0:00, and nothing said so.
+    #[test]
+    fn a_drops_time_is_seconds_or_minutes_and_seconds() {
+        for (text, want) in [
+            ("73.4", (73.4, true)),
+            ("113.0 soft", (113.0, false)),
+            ("0:20.5", (20.5, true)),
+            (" 1:13.4 Soft ", (73.4, false)),
+            ("2:07", (127.0, true)),
+            ("1:02:03.5", (3723.5, true)),
+        ] {
+            let got = pin_time(text).unwrap();
+            assert!((got.0 - want.0).abs() < 1e-9 && got.1 == want.1, "{text}: {got:?}");
+        }
+        for bad in ["", "soft", "soon", "1:75", "1.5:20", "1:2:3:4", "-3", "nan", "1:-5", "1,5"] {
+            assert_eq!(pin_time(bad), None, "{bad}");
+        }
+    }
+}

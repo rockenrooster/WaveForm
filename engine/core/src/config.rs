@@ -5,7 +5,9 @@
 //! choices (a job from the app). Later sources win; tables merge key by key, lists and plain values are replaced whole. The
 //! settings are kept as a JSON value in the order the files have them.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use serde_json::{Map, Value, json};
 
@@ -20,7 +22,8 @@ pub fn defaults() -> Value {
         "timing": {"drops": true},
         "video": {"encoder": "cpu"},
         "react": {"camera": 1.0, "kick_light": 1.0, "flash": 1.0},
-        "look": {"default": "emblem", "emblem_colors": "cover", "badge": "", "badge_recolor": true, "cover_recolor": false,
+        "title": {"tags": true},
+        "look": {"favourites": [], "hidden": [], "default": "emblem", "emblem_colors": "cover", "badge": "", "badge_recolor": true, "cover_recolor": false,
                  "lyrics": true, "lyrics_style": "highlight", "lyrics_room": true},
         "added_songs": [],
         "lyrics_off": [],
@@ -28,7 +31,27 @@ pub fn defaults() -> Value {
         "lyrics_no_parens": [],
         "colors": {},
         "found_drops": {},
+        "song_titles": {},
     })
+}
+
+/// The songs whose title is not their file's name (load()): {path as path_key() writes it: title}. A song's title never changes
+/// while a program runs, so what one load() read holds for the next.
+static TITLES: RwLock<Option<HashMap<String, String>>> = RwLock::new(None);
+
+/// A path as TITLES has it: whole, small letters, backslashes.
+fn path_key(path: &Path) -> String {
+    normpath(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy()).to_lowercase()
+}
+
+/// A song's title: what everything of it is kept by (its video, look, drops, lyrics, colours, cover). It is its file's name without
+/// the ending; for a song whose file's name another song had already when it was added, it is the one it was given then (the
+/// settings' "song_titles", api settings).
+pub fn title_of(song: &Path) -> String {
+    if let Some(given) = TITLES.read().unwrap().as_ref().filter(|t| !t.is_empty()).and_then(|t| t.get(&path_key(song)).cloned()) {
+        return given;
+    }
+    song.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// over laid on base, in place: tables key by key, everything else replaced. An error when over puts a plain value where base
@@ -128,6 +151,10 @@ pub fn load(root: &Path, overrides: Option<&Value>, user: bool) -> Result<Value,
     }
     if let Some(o) = overrides {
         merge(&mut cfg, o)?;
+    }
+    if let Some(given) = cfg["song_titles"].as_object().filter(|t| !t.is_empty()) {
+        let given = given.iter().filter_map(|(path, title)| Some((path_key(Path::new(&expand(path))), title.as_str()?.to_owned())));
+        TITLES.write().unwrap().get_or_insert_default().extend(given);
     }
     for k in ["songs_dir", "output_dir"] {
         if let Some(Value::String(s)) = cfg.get(k)
@@ -233,37 +260,33 @@ fn look_names(root: &Path) -> std::collections::HashSet<String> {
     titles.chain(crate::scenes::scene_files(root, true)).map(|n| n.to_lowercase()).collect()
 }
 
-/// {song: its video} for the songs that have one in out_dir: under the song's own name, else another video of it ("Song
-/// (Opal).mp4", "Song (Opal 2).mp4"), the newest, as when the first was moved or deleted (the owner: "Not made" wanted to make
-/// again a song that had only "Unseen (Halloween Edition) (Nebula).mp4"). Only a look's name counts in the brackets: "Unseen
-/// (Halloween Edition)" is a song of its own, not Unseen made again.
-pub fn made(root: &Path, out_dir: &Path, songs: &[PathBuf]) -> std::collections::HashMap<PathBuf, PathBuf> {
+/// {song: its videos} for the songs that have any in out_dir: the one under the song's own name first, then the others of it ("Song
+/// (Opal).mp4", "Song (Opal 2).mp4"), the newest first. The first is the song's video: another one when its own was moved or deleted
+/// (the owner: "Not made" wanted to make again a song that had only "Unseen (Halloween Edition) (Nebula).mp4"). Only a look's name
+/// counts in the brackets: "Unseen (Halloween Edition)" is a song of its own, not Unseen made again.
+pub fn made(root: &Path, out_dir: &Path, songs: &[PathBuf]) -> HashMap<PathBuf, Vec<PathBuf>> {
     let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let files: Vec<(String, PathBuf)> =
         std::fs::read_dir(out_dir).into_iter().flatten().flatten().map(|e| (lower(&e.path()), e.path())).filter(|f| f.0.ends_with(".mp4")).collect();
     let mut names = None;
-    let mut out = std::collections::HashMap::new();
+    let mut out = HashMap::new();
     for s in songs {
-        let stem = s.file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        if let Some(own) = files.iter().find(|f| f.0 == format!("{stem}.mp4")) {
-            out.insert(s.clone(), own.1.clone());
-            continue;
-        }
+        let stem = title_of(s).to_lowercase();
+        let mut videos: Vec<PathBuf> = files.iter().filter(|f| f.0 == format!("{stem}.mp4")).map(|f| f.1.clone()).collect();
         let before = format!("{stem} (");
-        let mut newest: Option<(std::time::SystemTime, &PathBuf)> = None;
+        let mut others: Vec<(std::time::SystemTime, &PathBuf)> = Vec::new();
         for (low, p) in &files {
             let Some(inner) = low.strip_prefix(&before).and_then(|r| r.strip_suffix(").mp4")) else { continue };
             let names = names.get_or_insert_with(|| look_names(root));
             let bare = inner.rsplit_once(' ').filter(|(_, n)| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())).map_or(inner, |t| t.0);
             if names.contains(inner) || names.contains(bare) {
-                let at = std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-                if newest.is_none_or(|n| at > n.0) {
-                    newest = Some((at, p));
-                }
+                others.push((std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), p));
             }
         }
-        if let Some((_, p)) = newest {
-            out.insert(s.clone(), p.clone());
+        others.sort_by(|a, b| b.0.cmp(&a.0));
+        videos.extend(others.into_iter().map(|o| o.1.clone()));
+        if !videos.is_empty() {
+            out.insert(s.clone(), videos);
         }
     }
     out
@@ -274,15 +297,14 @@ pub fn get<'a>(cfg: &'a Value, keys: &[&str]) -> Option<&'a Value> {
     keys.iter().try_fold(cfg, |v, k| v.get(*k))
 }
 
-/// The song files with one for each title (the file's name without its ending, whatever its case): Song.flac beside Song.mp3 is one
+/// The song files with one for each title (title_of, whatever its case): Song.flac beside Song.mp3 is one
 /// song, read from the FLAC (BEST; of two alike, the first given). A title is what everything of a song is kept by (its video, look,
 /// drops, lyrics): listed twice, it was made twice, both times from the MP3.
 pub fn one_a_title(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
-    let title = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     let rank = |p: &Path| p.extension().map(|x| x.to_string_lossy().to_lowercase()).and_then(|x| BEST.iter().position(|b| *b == x)).unwrap_or(BEST.len());
     let mut best: Vec<(String, PathBuf)> = Vec::new();
     for p in paths {
-        let key = title(&p);
+        let key = title_of(&p).to_lowercase();
         match best.iter_mut().find(|b| b.0 == key) {
             Some(b) if rank(&p) < rank(&b.1) => b.1 = p,
             Some(_) => {}
@@ -317,6 +339,22 @@ mod tests {
         assert_eq!(sorted(BEST), sorted(EXTS), "every kind of song file has its place");
     }
 
+    /// Two songs called "01 Intro" were one: the second, added from another folder, was never listed.
+    #[test]
+    fn a_song_can_have_a_title_of_its_own() {
+        let root = std::env::temp_dir().join(format!("waveform-titles-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("config.toml"), "songs_dir = \"\"\noutput_dir = \"out\"\n").unwrap();
+        let (one, two) = (root.join("A").join("01 Intro.flac"), root.join("B").join("01 Intro.mp3"));
+        assert_eq!(one_a_title([one.clone(), two.clone()]), [one.clone()], "the same name: one song in two formats");
+        let user = json!({"song_titles": {two.to_string_lossy().replace('\\', "/").to_uppercase(): "01 Intro - B"}});
+        std::fs::write(root.join("user.json"), user.to_string()).unwrap();
+        load(&root, None, true).unwrap();
+        assert_eq!((title_of(&one), title_of(&two)), ("01 Intro".into(), "01 Intro - B".into()));
+        assert_eq!(one_a_title([one.clone(), two.clone()]), [one, two]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn merge_as_python_merges() {
         let mut base = json!({"a": {"x": 1, "y": 2}, "b": [1, 2], "c": 3});
@@ -341,13 +379,16 @@ mod tests {
         old.set_modified(std::time::UNIX_EPOCH).unwrap();
         let songs = ["Alone", "Unseen", "Twice", "Half", "ByName", "Unseen (Halloween Edition)"].map(|s| PathBuf::from(format!("C:/songs/{s}.flac")));
         let got = made(&root, &dir, &songs);
-        let video = |k: usize| got.get(&songs[k]).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+        let name = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
+        let video = |k: usize| got.get(&songs[k]).map(|p| name(&p[0]));
         assert_eq!(video(0).as_deref(), Some("Alone.mp4"));
         assert_eq!(video(1), None); // a song of its own, not Unseen made again
-        assert_eq!(video(2).as_deref(), Some("Twice (Nebula).mp4")); // the newest
+        assert_eq!(got[&songs[2]].iter().map(name).collect::<Vec<_>>(), ["Twice (Nebula).mp4", "Twice (Nebula 2).mp4"]); // the newest first
         assert_eq!(video(3), None);
         assert_eq!(video(4).as_deref(), Some("ByName (default_v4).mp4"));
         assert_eq!(video(5).as_deref(), Some("Unseen (Halloween Edition).mp4"));
+        std::fs::write(dir.join("Twice.mp4"), "x").unwrap(); // its own name comes first, whatever its age
+        assert_eq!(made(&root, &dir, &songs)[&songs[2]].iter().map(name).collect::<Vec<_>>()[0], "Twice.mp4");
         assert!(inside(&dir.join("not/there/../yet"), &dir) && inside(&dir, &dir) && !inside(&dir.join("..").join("other"), &dir));
         drop(old);
         std::fs::remove_dir_all(&dir).unwrap();

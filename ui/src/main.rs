@@ -9,6 +9,7 @@ mod engine;
 mod model;
 mod player;
 mod report;
+mod sound;
 mod theme;
 mod update;
 mod views;
@@ -121,6 +122,8 @@ struct Saved {
     queue: String,
     /// The variations picked with Shuffle (JSON, App::variations).
     variations: String,
+    /// How long songs take to make here (JSON, model::Speeds).
+    speeds: String,
 }
 
 pub struct App {
@@ -134,6 +137,8 @@ pub struct App {
     pub selected: BTreeSet<String>,
     pub anchor: Option<String>,
     pub search: String,
+    /// Which songs the list shows (beside the search).
+    pub show: views::songs::Show,
     pub selected_on_start: bool,
     pub mode: LookMode,
     pub picked: String,
@@ -142,12 +147,14 @@ pub struct App {
     /// and look not in it has its own first one (views::looks::first_seed).
     pub variations: HashMap<String, Vec<f64>>,
     pub redo: Redo,
+    /// How long songs take to make here, learned from the finished ones.
+    pub speeds: model::Speeds,
     pub run: Option<Run>,
     /// Songs waiting to be made, each with what was chosen for it when it was added.
     pub queue: Vec<model::Queued>,
     /// The queued song the engine is making now (back to the front of the queue if it is stopped).
     pub in_progress: Option<model::Queued>,
-    /// Songs just dropped on the window: selected once the engine lists them.
+    /// The files of songs just dropped on the window: selected once the engine lists them.
     pub select_when_listed: Vec<String>,
     /// A short word in the status line (what a drop did), and since when.
     pub notice: Option<(String, Instant)>,
@@ -294,12 +301,14 @@ impl App {
             selected: BTreeSet::new(),
             anchor: None,
             search: String::new(),
+            show: Default::default(),
             selected_on_start: false,
             mode: saved.mode,
             picked: saved.picked,
             moment: saved.moment,
             variations: serde_json::from_str(&saved.variations).unwrap_or_default(),
             redo: Redo::Skip,
+            speeds: serde_json::from_str(&saved.speeds).unwrap_or_default(),
             run: None,
             queue: serde_json::from_str(&saved.queue).unwrap_or_default(),
             in_progress: None,
@@ -376,6 +385,11 @@ impl App {
         self.absent.clear();
         self.lane_song = None;
         self.lyrics_engine_restarted(); // a listening or a read in flight never answers now
+        if self.drops.sound.lost()
+            && let Some(song) = self.drops.song.clone().filter(|_| self.drops.open)
+        {
+            self.drops.sound.fetch(self.engine.as_ref(), &song);
+        }
         if let Some(engine) = &self.engine {
             self.loading = true;
             engine.info(self.saves_sent);
@@ -487,14 +501,8 @@ impl App {
                 // Not while a save is out, and not from a read of user.json older than the last save sent.
                 if self.settings_settled() && saves == self.saves_sent {
                     self.settings = info.settings.clone();
-                    // Songs just dropped are listed now (or never will be): they become the selection.
                     if !self.select_when_listed.is_empty() {
-                        let found: BTreeSet<String> =
-                            std::mem::take(&mut self.select_when_listed).into_iter().filter(|t| info.songs.iter().any(|s| &s.title == t)).collect();
-                        if let Some(first) = found.iter().next() {
-                            self.still_song = Some(first.clone());
-                            self.selected = found;
-                        }
+                        self.select_dropped(&info);
                     }
                 }
                 for song in &info.songs {
@@ -561,6 +569,12 @@ impl App {
             }
             Msg::Render { run: id, event } => {
                 if let Some(run) = self.run.as_mut().filter(|r| r.id == id) {
+                    // Learned from a song made in one go: one the graphics card got wrong was made twice.
+                    if let model::Event::Done { seconds, encoder_note: None, .. } = &event
+                        && let (Some(c), Some(q)) = (&run.current, &self.in_progress)
+                    {
+                        self.speeds.learn(&q.quality, q.gpu(), &c.look_id, *seconds, c.song_seconds);
+                    }
                     run.apply(event);
                     // Kept on disk in steps of 5 %: if WaveForm ends here, the next start (and its report) says where.
                     if let Some(c) = &run.current {
@@ -592,15 +606,7 @@ impl App {
                             let _ = std::fs::remove_file(current.part(&run.output_dir));
                         }
                         let message = if run.stopped { "Stopped before it was finished." } else { "Not finished: the engine stopped." };
-                        run.finished.push(model::Finished {
-                            title: current.title,
-                            path: None,
-                            seconds: 0.0,
-                            flash: 0.0,
-                            flash_over_s: 0.0,
-                            message: Some(message.into()),
-                            note: None,
-                        });
+                        run.finished.push(model::Finished::not_made(current.title, message));
                     }
                 }
                 let item = self.in_progress.take();
@@ -635,8 +641,8 @@ impl App {
                 }
             }
             Msg::Audio { out, result } => {
-                if !self.lyric_audio_arrived(&out, &result, ctx) {
-                    self.audio_arrived(out, result)
+                if !(self.lyrics.editor.sound.arrived(&out, &result, ctx) || self.drops.sound.arrived(&out, &result, ctx)) {
+                    sound::drop_unclaimed(&out, &result);
                 }
             }
             Msg::Lyrics { song, result } => self.lyrics_arrived(song, result),
@@ -721,8 +727,8 @@ impl App {
             }
         }
         if all && let Some(info) = &self.info {
-            let needle = self.search.to_lowercase();
-            self.selected.extend(info.songs.iter().filter(|s| s.title.to_lowercase().contains(&needle)).map(|s| s.title.clone()));
+            let shown: Vec<String> = self.shown_songs(info).into_iter().map(|i| info.songs[i].title.clone()).collect();
+            self.selected.extend(shown);
         }
     }
 
@@ -733,6 +739,7 @@ impl App {
             Some(run) if !run.ended => {
                 let (at, of) = self.place_in_run(run);
                 match &run.current {
+                    _ if run.paused => format!("Paused · {at} of {of} · {PRODUCT_NAME}"),
                     Some(c) if c.frames > 0.0 => format!("{:.0} % · {at} of {of} · {PRODUCT_NAME}", c.frame / c.frames * 100.0),
                     _ => format!("{at} of {of} · {PRODUCT_NAME}"),
                 }
@@ -759,7 +766,8 @@ impl App {
             Some(run) if !run.ended => {
                 let (at, of) = self.place_in_run(run);
                 let frac = run.current.as_ref().filter(|c| c.frames > 0.0).map_or(0.0, |c| (c.frame / c.frames).clamp(0.0, 1.0));
-                win::Progress::Normal((((at - 1) as f64 + frac) / of.max(1) as f64 * 1000.0).round() as u64)
+                let done = (((at - 1) as f64 + frac) / of.max(1) as f64 * 1000.0).round() as u64;
+                if run.paused { win::Progress::Paused(done) } else { win::Progress::Normal(done) }
             }
             Some(run) if (run.error.is_some() || run.failed > 0) && !run.stopped && run.id != self.trouble_seen => {
                 if ctx.input(|i| i.focused) {
@@ -946,7 +954,7 @@ impl App {
                     (None, _, _) => "Engine not found".to_string(),
                     (_, _, Some(run)) if !run.ended => {
                         let (at, of) = self.place_in_run(run);
-                        format!("Rendering {at} of {of}")
+                        if run.paused { format!("Paused at {at} of {of}") } else { format!("Rendering {at} of {of}") }
                     }
                     (_, None, _) => "Starting the engine".to_string(),
                     (_, Some(info), _) if !info.problems.is_empty() => "Engine not ready".to_string(),
@@ -1036,6 +1044,9 @@ impl eframe::App for App {
         if self.lyrics.open && self.lyrics.editor.open {
             self.lyric_tick(ctx); // also while the window is minimized: a replay, a pause after a line
         }
+        if self.drops.open {
+            self.drops_tick(ctx);
+        }
         self.close_request(ctx);
         self.finish_update(ctx);
         self.fit_window(ctx);
@@ -1043,7 +1054,7 @@ impl eframe::App for App {
         self.take_dropped_files(ctx);
         self.check_for_updates(ctx);
         self.finish_report(ctx);
-        if self.rendering() {
+        if self.rendering() && !self.run.as_ref().is_some_and(|r| r.paused) {
             ctx.request_repaint_after(Duration::from_millis(100)); // the bar eases between events
         }
         self.window_title(ctx);
@@ -1084,6 +1095,7 @@ impl eframe::App for App {
             moment: self.moment,
             queue: serde_json::to_string(&queue).unwrap_or_default(),
             variations: serde_json::to_string(&self.variations).unwrap_or_default(),
+            speeds: serde_json::to_string(&self.speeds).unwrap_or_default(),
         };
         eframe::set_value(storage, eframe::APP_KEY, &saved);
     }

@@ -26,10 +26,11 @@ pub struct World {
     pub songs_dir: Option<PathBuf>,
     pub out_dir: PathBuf,
     pub songs: Vec<PathBuf>,
-    pub done: HashMap<PathBuf, PathBuf>,
+    /// the songs that have a video: every one of it, the song's own first (config::made)
+    pub done: HashMap<PathBuf, Vec<PathBuf>>,
 }
 
-fn is_song(p: &Path) -> bool {
+pub fn is_song(p: &Path) -> bool {
     p.is_file() && p.extension().is_some_and(|x| config::EXTS.contains(&x.to_string_lossy().to_lowercase().as_str()))
 }
 
@@ -171,11 +172,15 @@ pub fn describe(look: &Look) -> String {
     format!("{}{drop}{circle} | {palette} | seed {:.4}{mood}", look.main, look.seed)
 }
 
+/// The look a video's sidecar says it was made with.
+pub fn side_look(video: &Path) -> Option<Look> {
+    let side = std::fs::read_to_string(video.with_extension("look.json")).ok()?;
+    Look::read(&serde_json::from_str::<Value>(&side).ok()?)
+}
+
 /// The look a finished video was made with: its sidecar, or, when that is gone, what looks.json remembers for the song.
 pub fn saved_look(root: &Path, video: &Path) -> Option<Look> {
-    let side = std::fs::read_to_string(video.with_extension("look.json")).ok();
-    let read = side.and_then(|s| Look::read(&serde_json::from_str::<Value>(&s).ok()?));
-    read.or_else(|| looks::recall(&root.join("looks.json"), &title_of(video)))
+    side_look(video).or_else(|| looks::recall(&root.join("looks.json"), &title_of(video)))
 }
 
 /// Where a song's new video goes: its own name, or, when a video is there already, that name with the new look's appended,
@@ -195,8 +200,8 @@ fn video_name(root: &Path, base: &Path, look: &Look) -> Result<PathBuf, String> 
 }
 
 /// Says (done, total) of a song's frames at most four times a second: frames a second and the seconds left. The clock starts
-/// after the engine is set up and frame 1.
-fn progress(mut say: impl FnMut(usize, usize, f64, f64)) -> impl FnMut(usize, usize) {
+/// after the engine is set up and frame 1, and stands while the render is held (hold: how long it was, between two frames).
+fn progress(hold: impl Fn() -> Duration, mut say: impl FnMut(usize, usize, f64, f64)) -> impl FnMut(usize, usize) -> Duration {
     let (mut t0, mut last) = (Instant::now(), Instant::now());
     move |done, total| {
         let now = Instant::now();
@@ -207,12 +212,23 @@ fn progress(mut say: impl FnMut(usize, usize, f64, f64)) -> impl FnMut(usize, us
             let fps = (done - 1) as f64 / (now - t0).as_secs_f64().max(1e-6);
             say(done, total, fps, (total - done) as f64 / fps.max(1e-6));
         }
+        let held = hold();
+        (t0, last) = (t0 + held, last + held);
+        held
     }
 }
 
-/// Render a job. confirm: show what is about to happen and wait for Enter (the simple runner). emit: a front end's ear: given
-/// one, nothing is said on the console and it hears one event per thing that happens instead (docs/UI_PLAN.md is the contract).
-pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool, emit: Option<&dyn Fn(Value)>) -> Result<i32, String> {
+/// A front end that drives a render: it hears one event per thing that happens (docs/UI_PLAN.md is the contract), and may hold it.
+pub struct Front<'a> {
+    pub hear: &'a dyn Fn(Value),
+    /// asked between two frames: waits while the render is paused, and says how long it was
+    pub hold: &'a dyn Fn() -> Duration,
+}
+
+/// Render a job. confirm: show what is about to happen and wait for Enter (the simple runner). front: given one, nothing is said on
+/// the console: it hears it instead.
+pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool, front: Option<&Front>) -> Result<i32, String> {
+    let emit = front.map(|f| f.hear);
     let tell = |e: Value| {
         if let Some(emit) = emit {
             emit(e);
@@ -323,7 +339,8 @@ pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool
             if !note.is_empty() {
                 say!("\r      {note}");
             }
-            let mut show = progress(|done, total, fps, eta| match emit {
+            let hold = || front.map_or(Duration::ZERO, |f| (f.hold)());
+            let mut show = progress(hold, |done, total, fps, eta| match emit {
                 Some(_) => {
                     tell(json!({"event": "progress", "index": k, "frame": done, "frames": total, "fps": py::round_to(fps, 1), "eta_s": py::round_to(eta, 1)}))
                 }
@@ -341,7 +358,7 @@ pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool
             let mb = std::fs::metadata(&out).map_or(0, |m| m.len()) as f64 / f64::from(1 << 20);
             tell(
                 json!({"event": "done", "index": k, "title": title, "path": out.to_string_lossy(), "seconds": py::round_to(stats.seconds, 1), "mb": py::round_to(mb, 1),
-                        "flash": py::round_to(stats.flash, 2), "flash_over_s": py::round_to(stats.flash_over_s, 1), "encoder": stats.encoder,
+                        "flash": py::round_to(stats.flash, 2), "flash_red": py::round_to(stats.flash_red, 2), "flash_over_s": py::round_to(stats.flash_over_s, 1), "encoder": stats.encoder,
                         "encoder_note": stats.encoder_note}),
             );
             let shown = out.strip_prefix(root).unwrap_or(&out).display().to_string();
@@ -352,7 +369,8 @@ pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool
             if stats.flash_over_s > 0.0 {
                 checks += 1;
                 say!(
-                    "      flashing: up to {:.1} per second for {:.1} s (limit 3). Make it again with a new look (pick the song again, then r) if you want it calmer.",
+                    "      flashing{}: up to {:.1} per second for {:.1} s (limit 3). Make it again with a new look (pick the song again, then r) if you want it calmer.",
+                    if stats.flash_red > 3.0 { " red" } else { "" },
                     stats.flash,
                     stats.flash_over_s
                 );

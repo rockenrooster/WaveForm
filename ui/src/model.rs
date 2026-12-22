@@ -37,8 +37,13 @@ pub struct Song {
     pub file: String,
     /// Added from another folder (dropped on the window), not in the songs folder.
     pub added: bool,
+    /// Its title and artist as its title card has them: from its file's tags, or as Settings say.
+    pub name: String,
+    pub artist: String,
     pub done: bool,
     pub video: Option<String>,
+    /// Every video of it, its own first (`video`), then the others, the newest first.
+    pub videos: Vec<Video>,
     pub look: Option<SavedLook>,
     pub seconds: f64,
     /// The song's drop list by ear, as the engine reads it (null: the finder's). Part of a still's key.
@@ -60,6 +65,25 @@ pub struct Song {
     pub lyrics_style: Option<String>,
     /// Its own colours (the Colours sheet, `colors::Own`); none: each look's own. Part of a still's key.
     pub colors: Option<Value>,
+}
+
+/// One of a song's videos, and the id of the look it was made with (none: its sidecar is gone).
+#[derive(Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct Video {
+    pub path: String,
+    pub look: Option<String>,
+}
+
+impl Video {
+    /// "Nebula · Song (Nebula).mp4": how the menus name it.
+    pub fn words(&self, info: &Info) -> String {
+        let file = std::path::Path::new(&self.path).file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+        match &self.look {
+            Some(id) => format!("{} · {file}", info.look_title(id)),
+            None => file,
+        }
+    }
 }
 
 /// One song's lyrics as the engine's `lyrics` command tells them.
@@ -111,7 +135,7 @@ pub struct TimedLine {
     pub out: bool,
 }
 
-#[derive(Deserialize, Default, Clone)]
+#[derive(Deserialize, Default, Clone, Debug)]
 #[serde(default)]
 pub struct SavedLook {
     pub main: String,
@@ -281,6 +305,8 @@ pub enum Event {
         text: String,
         #[serde(default)]
         seconds: f64,
+        #[serde(default)]
+        look: SavedLook,
     },
     Progress {
         index: usize,
@@ -298,6 +324,9 @@ pub enum Event {
         seconds: f64,
         #[serde(default)]
         flash: f64,
+        /// Of saturated red alone (`flash` is the worse of light and red).
+        #[serde(default)]
+        flash_red: f64,
         #[serde(default)]
         flash_over_s: f64,
         /// The graphics card's video was not right and the song was made again on the CPU: why.
@@ -317,6 +346,9 @@ pub enum Event {
     Error {
         message: String,
     },
+    /// Held between two frames, as it was asked; and going on again.
+    Paused,
+    Resumed,
     /// The song's lyrics being timed by listening, before its frames.
     Lyrics {
         index: usize,
@@ -343,6 +375,8 @@ pub struct Current {
     pub title: String,
     /// None while the engine listens to the song (between `song` and `look`).
     pub look: Option<String>,
+    /// The look's id, once the engine has said.
+    pub look_id: String,
     /// The video it is made into, once the engine has said (`look`): its unfinished `.part.mp4` is beside it.
     pub out: Option<String>,
     pub song_seconds: f64,
@@ -360,10 +394,72 @@ pub struct Finished {
     pub path: Option<String>,
     pub seconds: f64,
     pub flash: f64,
+    pub flash_red: f64,
     pub flash_over_s: f64,
     pub message: Option<String>,
     /// Said about a video that was made all the same (the graphics card's was not right: made on the CPU).
     pub note: Option<String>,
+}
+
+impl Finished {
+    /// A song that was not made, and why.
+    pub fn not_made(title: String, why: impl Into<String>) -> Finished {
+        Finished { title, path: None, seconds: 0.0, flash: 0.0, flash_red: 0.0, flash_over_s: 0.0, message: Some(why.into()), note: None }
+    }
+}
+
+/// How long songs take to make on this PC, learned from the finished ones: seconds of work for a second of music, by "quality|encoder|look",
+/// and by "quality|encoder|*" over every look. The engine's own estimate (`Estimate::render_x`, one PC's numbers) only stands in until a
+/// song has been made.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Speeds(BTreeMap<String, f64>);
+
+/// What a song costs besides its picture: the engine's start, the song listened to, the file finished.
+const SONG_EXTRA_S: f64 = 6.0;
+
+impl Speeds {
+    fn key(quality: &str, gpu: bool, look: &str) -> String {
+        format!("{quality}|{}|{look}", if gpu { "gpu" } else { "cpu" })
+    }
+
+    /// A finished song: `seconds` of work for `song_seconds` of music.
+    pub fn learn(&mut self, quality: &str, gpu: bool, look: &str, seconds: f64, song_seconds: f64) {
+        if song_seconds < 30.0 || seconds <= 0.0 {
+            return; // the fixed costs would be most of it
+        }
+        let x = seconds / song_seconds;
+        for (key, new) in [(Self::key(quality, gpu, look), 0.5), (Self::key(quality, gpu, "*"), 0.3)] {
+            self.0.entry(key).and_modify(|held| *held += new * (x - *held)).or_insert(x);
+        }
+    }
+
+    /// Seconds of work for a second of music. A look not made yet: the average of the quality's; a quality not made yet: the engine's
+    /// estimate, times how much slower or faster this PC has been than those estimates.
+    pub fn x(&self, info: &Info, quality: &str, gpu: bool, look: Option<&str>) -> f64 {
+        let held = |look: &str| self.0.get(&Self::key(quality, gpu, look)).copied();
+        if let Some(x) = look.and_then(held).or_else(|| held("*")) {
+            return x;
+        }
+        let guess = |quality: &str| info.estimate.get(quality).map(|e| e.render_x).filter(|x| *x > 0.0);
+        let (mut same, mut other) = (Vec::new(), Vec::new());
+        for (key, x) in &self.0 {
+            let mut parts = key.split('|');
+            if let (Some(q), Some(encoder), Some("*")) = (parts.next(), parts.next(), parts.next())
+                && let Some(g) = guess(q)
+            {
+                if (encoder == "gpu") == gpu { &mut same } else { &mut other }.push((x / g).ln());
+            }
+        }
+        let known = if same.is_empty() { other } else { same };
+        let pace = if known.is_empty() { 1.0 } else { (known.iter().sum::<f64>() / known.len() as f64).exp() };
+        guess(quality).unwrap_or(1.0) * pace
+    }
+
+    /// Seconds to make a song that long.
+    pub fn seconds(&self, info: &Info, song_seconds: f64, quality: &str, gpu: bool, look: Option<&str>) -> f64 {
+        song_seconds * self.x(info, quality, gpu, look) + SONG_EXTRA_S
+    }
 }
 
 /// A song waiting in the render queue, with everything chosen for it when it was added: the look, what to do if it is
@@ -377,6 +473,10 @@ pub struct Queued {
     /// The look as the queue shows it.
     pub look_words: String,
     pub redo: crate::Redo,
+    /// What to do if it is made already as it was chosen; `redo` is New instead while another video of it comes before it
+    /// (App::settle_queue). None: a queue kept from before 0.3.
+    #[serde(default)]
+    pub asked: Option<crate::Redo>,
     pub quality: String,
     /// The settings object as it was (the engine's SETTINGS), without the folders.
     pub settings: Value,
@@ -395,6 +495,20 @@ impl Queued {
         }
         job
     }
+
+    /// The graphics card encodes it.
+    pub fn gpu(&self) -> bool {
+        self.settings.pointer("/video/encoder").and_then(Value::as_str) == Some("gpu")
+    }
+
+    /// The look it is made with, when that is known before the engine picks one.
+    pub fn look_id(&self) -> Option<&str> {
+        match self.look.as_str() {
+            "random" => None,
+            "default" => self.settings.pointer("/look/default").and_then(Value::as_str),
+            id => Some(id),
+        }
+    }
 }
 
 /// A render, from Render until the queue is empty (or a stop): one engine job per song.
@@ -412,6 +526,10 @@ pub struct Run {
     /// The engine said `end` for the job in progress.
     pub job_done: bool,
     pub stopped: bool,
+    /// The engine holds the render between two frames.
+    pub paused: bool,
+    /// What was asked last: hold it, or go on. The engine answers after the frame it is at (`paused`).
+    pub pause_asked: bool,
     pub error: Option<String>,
     /// Seconds of music per song, for the time left in the batch.
     pub lengths: BTreeMap<String, f64>,
@@ -432,6 +550,7 @@ impl Run {
                     of,
                     title,
                     look: None,
+                    look_id: String::new(),
                     out: None,
                     song_seconds,
                     frame: 0.0,
@@ -442,9 +561,10 @@ impl Run {
                     lyrics: None,
                 });
             }
-            Event::Look { index, out, text, seconds } => {
+            Event::Look { index, out, text, seconds, look } => {
                 if let Some(current) = self.current.as_mut().filter(|c| c.index == index) {
                     current.look = Some(text);
+                    current.look_id = look.main;
                     current.out = (!out.is_empty()).then_some(out);
                     current.song_seconds = seconds;
                 }
@@ -460,15 +580,23 @@ impl Run {
                     (current.lyrics, current.at) = (Some(frac), Instant::now());
                 }
             }
-            Event::Done { title, path, seconds, flash, flash_over_s, encoder_note } => {
-                self.finished.push(Finished { title, path: Some(path), seconds, flash, flash_over_s, message: None, note: encoder_note });
+            Event::Done { title, path, seconds, flash, flash_red, flash_over_s, encoder_note } => {
+                self.finished.push(Finished { title, path: Some(path), seconds, flash, flash_red, flash_over_s, message: None, note: encoder_note });
                 self.rendered += 1;
                 self.current = None;
             }
             Event::Failed { title, message } => {
-                self.finished.push(Finished { title, path: None, seconds: 0.0, flash: 0.0, flash_over_s: 0.0, message: Some(message), note: None });
+                self.finished.push(Finished::not_made(title, message));
                 self.failed += 1;
                 self.current = None;
+            }
+            Event::Paused | Event::Resumed => {
+                self.paused = matches!(event, Event::Paused);
+                if let Some(current) = self.current.as_mut() {
+                    // The time left stands still meanwhile: it was as of the last word from the engine.
+                    current.eta_s = if self.paused { (current.eta_s - current.at.elapsed().as_secs_f64()).max(0.0) } else { current.eta_s };
+                    current.at = Instant::now();
+                }
             }
             // One job of the queue: its songs were counted as they were done or failed.
             Event::End { .. } => (self.job_done, self.current) = (true, None),
@@ -479,16 +607,18 @@ impl Run {
         }
     }
 
-    /// Seconds left for the song in progress and for it and the songs `waiting` after it, once the engine says.
-    pub fn time_left(&self, waiting: &[&str]) -> Option<(f64, f64)> {
+    /// Seconds left for the song in progress, and for it and the songs waiting after it, once the engine says how fast it goes. `waiting_s`: what
+    /// the waiting ones take, each at its own quality and look (Speeds); `expected`: this one's seconds of work for a second of music. A
+    /// PC that goes slower or faster at this one than expected (something else runs too) is taken to go on so.
+    pub fn time_left(&self, waiting_s: f64, expected: f64) -> Option<(f64, f64)> {
         let current = self.current.as_ref()?;
         if current.fps <= 0.0 {
             return None;
         }
-        let song = (current.eta_s - current.at.elapsed().as_secs_f64()).max(0.0);
-        // The songs after this one, at the speed this one renders, plus the analysis of each.
-        let rest: f64 = waiting.iter().map(|t| self.lengths.get(*t).copied().unwrap_or(180.0) * self.video_fps / current.fps + 15.0).sum();
-        Some((song, song + rest))
+        let since = if self.paused { 0.0 } else { current.at.elapsed().as_secs_f64() };
+        let song = (current.eta_s - since).max(0.0);
+        let pace = (self.video_fps / current.fps / expected.max(1e-6)).clamp(0.2, 10.0);
+        Some((song, song + waiting_s * pace))
     }
 }
 
@@ -543,6 +673,8 @@ mod tests {
             ended: false,
             job_done: false,
             stopped: false,
+            paused: false,
+            pause_asked: false,
             error: None,
             lengths: [("A".to_string(), 100.0), ("B".to_string(), 200.0)].into(),
             video_fps: 60.0,
@@ -555,11 +687,43 @@ mod tests {
         ] {
             run.apply(serde_json::from_str(line).unwrap());
         }
-        let (song, all) = run.time_left(&["B"]).unwrap();
-        assert!((song - 190.0).abs() < 1.0 && (all - (190.0 + 200.0 * 60.0 / 30.0 + 15.0)).abs() < 1.0, "{song} {all}");
+        // 30 of 60 frames a second: 2 s of work for a second of music, as expected; then half as fast as expected.
+        let (song, all) = run.time_left(400.0, 2.0).unwrap();
+        assert!((song - 190.0).abs() < 1.0 && (all - 590.0).abs() < 1.0, "{song} {all}");
+        assert!((run.time_left(400.0, 1.0).unwrap().1 - 990.0).abs() < 1.0);
+        // Paused: the time left stands still, and goes on from there.
+        run.current.as_mut().unwrap().at -= std::time::Duration::from_secs(10);
+        run.apply(serde_json::from_str(r#"{"event":"paused"}"#).unwrap());
+        run.current.as_mut().unwrap().at -= std::time::Duration::from_secs(500);
+        assert!(run.paused && (run.time_left(0.0, 2.0).unwrap().0 - 180.0).abs() < 1.0);
+        run.apply(serde_json::from_str(r#"{"event":"resumed"}"#).unwrap());
+        assert!(!run.paused && (run.time_left(0.0, 2.0).unwrap().0 - 180.0).abs() < 1.0);
         run.apply(serde_json::from_str(r#"{"event":"failed","index":1,"title":"A","message":"no"}"#).unwrap());
         run.apply(serde_json::from_str(r#"{"event":"end","rendered":0,"skipped":0,"failed":1,"checks":0,"seconds":1}"#).unwrap());
         assert!(run.job_done && !run.ended && run.failed == 1 && run.finished[0].message.as_deref() == Some("no"));
+    }
+
+    /// "all:" counted every waiting song at the current one's speed: with a Draft running, a 3-minute 4K song was a minute.
+    #[test]
+    fn a_waiting_song_is_counted_at_its_own_quality() {
+        let info: Info = serde_json::from_str(r#"{"estimate": {"draft": {"render_x": 0.35}, "high": {"render_x": 1.9}, "4k": {"render_x": 3.8}}}"#).unwrap();
+        let mut speeds = Speeds::default();
+        assert!((speeds.seconds(&info, 180.0, "4k", false, Some("ocean")) - (180.0 * 3.8 + SONG_EXTRA_S)).abs() < 1e-9, "nothing made yet: the engine's own");
+        // This PC takes twice the engine's estimate for Draft: 4K is taken to be twice too, until one has been made.
+        speeds.learn("draft", false, "ocean", 126.0, 180.0);
+        assert!((speeds.x(&info, "4k", false, None) - 7.6).abs() < 1e-9);
+        assert!((speeds.x(&info, "draft", false, Some("nebula")) - 0.7).abs() < 1e-9, "a look not made yet: the quality's average");
+        speeds.learn("4k", false, "nebula", 1800.0, 180.0);
+        assert!((speeds.x(&info, "4k", false, Some("nebula")) - 10.0).abs() < 1e-9);
+        // The next one like it counts for half, and the graphics card's songs are kept apart.
+        speeds.learn("4k", false, "nebula", 900.0, 180.0);
+        assert!((speeds.x(&info, "4k", false, Some("nebula")) - 7.5).abs() < 1e-9);
+        speeds.learn("4k", true, "nebula", 360.0, 180.0);
+        assert_eq!((speeds.x(&info, "4k", true, Some("nebula")), speeds.x(&info, "4k", false, Some("nebula"))), (2.0, 7.5));
+        speeds.learn("high", true, "nebula", 9.0, 3.0);
+        assert!(!speeds.0.contains_key("high|gpu|*"), "a few seconds of music say nothing");
+        let back: Speeds = serde_json::from_str(&serde_json::to_string(&speeds).unwrap()).unwrap();
+        assert_eq!(back, speeds);
     }
 
     #[test]
@@ -570,6 +734,7 @@ mod tests {
             look: "ocean".into(),
             look_words: "Ocean".into(),
             redo: crate::Redo::New,
+            asked: None,
             quality: "draft".into(),
             settings: settings.clone(),
             seed: Some(0.4821),
@@ -599,6 +764,8 @@ mod tests {
             ended: false,
             job_done: false,
             stopped: false,
+            paused: false,
+            pause_asked: false,
             error: None,
             lengths: Default::default(),
             video_fps: 60.0,

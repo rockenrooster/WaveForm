@@ -9,7 +9,6 @@ use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_OBJECT_0};
-use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
 use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
 use windows_sys::Win32::System::Diagnostics::Debug::{FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS, FormatMessageW};
 use windows_sys::Win32::System::JobObjects::{
@@ -216,16 +215,6 @@ pub fn message_box(title: &str, text: &str) {
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND) };
 }
 
-/// Plays a WAV file without waiting; a new sound stops the last one.
-pub fn play_wav(path: &std::path::Path) {
-    let wide = to_wide(&path.to_string_lossy());
-    unsafe { PlaySoundW(wide.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_ASYNC | SND_NODEFAULT) };
-}
-
-pub fn stop_sound() {
-    unsafe { PlaySoundW(null(), std::ptr::null_mut(), 0) };
-}
-
 /// What the taskbar button's progress bar shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Progress {
@@ -233,6 +222,8 @@ pub enum Progress {
     None,
     /// Green, this many thousandths full.
     Normal(u64),
+    /// Yellow, as far as it is: the render is paused.
+    Paused(u64),
     /// Red and full: the render ended with an error or a song that failed.
     Error,
 }
@@ -242,6 +233,7 @@ const IID_ITASKBAR_LIST3: GUID = GUID::from_u128(0xea1afb91_9e28_4b86_90e9_9e9f8
 const TBPF_NOPROGRESS: i32 = 0;
 const TBPF_NORMAL: i32 = 2;
 const TBPF_ERROR: i32 = 4;
+const TBPF_PAUSED: i32 = 8;
 
 /// ITaskbarList3's methods as far as SetProgressState, in their order (IUnknown, ITaskbarList, ITaskbarList2, then 3).
 #[repr(C)]
@@ -293,8 +285,8 @@ impl Taskbar {
                 Progress::None => {
                     (v.set_progress_state)(p, window, TBPF_NOPROGRESS);
                 }
-                Progress::Normal(k) => {
-                    (v.set_progress_state)(p, window, TBPF_NORMAL);
+                Progress::Normal(k) | Progress::Paused(k) => {
+                    (v.set_progress_state)(p, window, if progress == Progress::Normal(k) { TBPF_NORMAL } else { TBPF_PAUSED });
                     (v.set_progress_value)(p, window, k.min(1000), 1000);
                 }
                 Progress::Error => {

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use waveform_core::analysis::project::{Features, drop_mix};
@@ -10,13 +10,13 @@ use waveform_core::colors::{self, Tuning};
 use waveform_core::looks::Look;
 use waveform_core::{cache, config, lyrics, motion, py, scenes, timing};
 use waveform_gpu::lyrics::{LAYOUT, Track};
-use waveform_gpu::{Engine, Shot, cover_px};
+use waveform_gpu::{Engine, Handover, Shot, cover_px};
 use waveform_image::cover::{self, Dress, Memo};
 use waveform_image::title::{title_alpha, title_card};
-use waveform_media::encode::{self, Encoder, Gpu, Job};
+use waveform_media::encode::{self, Encoder, Frames, Gpu, Job, Writer};
 
 use crate::stage::{load_cover, reacting};
-use crate::stats::{CELLS, flash_rate, luminance_cells, thumb};
+use crate::stats::{CELLS, Flashes, H, W, luminance_cells, thumb};
 
 /// smoothstep(0, length, x); a length of 0 means no fade.
 fn ramp(length: f64, x: f64) -> f64 {
@@ -27,8 +27,22 @@ fn ramp(length: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-pub fn title_of(song: &Path) -> String {
-    song.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+pub use waveform_core::config::title_of;
+
+/// The song's title and artist as its title card and its video's own tags have them: the ones in the song file's tags ([title] tags), its
+/// file's name where it has no title. An artist set in Settings is every song's.
+pub fn names_of(cfg: &Value, song: &Path) -> (String, String) {
+    let tags = if cfg["title"]["tags"].as_bool().unwrap_or(true) { waveform_media::tags(&song.to_string_lossy()) } else { Default::default() };
+    card_names(cfg, song, tags.get("title").map(String::as_str), tags.get("artist").map(String::as_str))
+}
+
+/// names_of() with the file's tags read before.
+pub fn card_names(cfg: &Value, song: &Path, title: Option<&str>, artist: Option<&str>) -> (String, String) {
+    let from_tags = cfg["title"]["tags"].as_bool().unwrap_or(true);
+    let tag = |t: Option<&str>| t.map(str::trim).filter(|t| from_tags && !t.is_empty()).map(str::to_owned);
+    let set = cfg["title"]["artist"].as_str().map(str::trim).filter(|a| !a.is_empty()).map(str::to_owned);
+    let file = || song.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    (tag(title).unwrap_or_else(file), set.or_else(|| tag(artist)).unwrap_or_default())
 }
 
 /// The quality preset a job is made at (config.toml [quality]).
@@ -45,8 +59,9 @@ pub fn prepare(root: &Path, song: &Path, cfg: &Value) -> Result<Features, String
 
 pub struct Stats {
     pub seconds: f64,
-    /// flashes a second at worst, and for how many seconds over 3
+    /// flashes a second at worst, of light or of saturated red, of red alone, and for how many seconds either is over 3
     pub flash: f64,
+    pub flash_red: f64,
     pub flash_over_s: f64,
     pub encoder: String,
     pub encoder_note: Option<String>,
@@ -64,7 +79,8 @@ impl From<String> for Failed {
     }
 }
 
-/// Render f with look into out (an .mp4) plus out's .look.json. progress(done, total) per frame. Writes to a .part file first: an
+/// Render f with look into out (an .mp4) plus out's .look.json. progress(done, total) per frame: how long the render was held there, which
+/// does not count as time it took. Writes to a .part file first: an
 /// interrupted render never leaves a half video behind.
 ///
 /// With [video] encoder = "gpu" the graphics card encodes, when one here can, at the quality preset's gpu_qp. Its video is
@@ -78,7 +94,7 @@ pub fn render_song(
     cfg: &Value,
     f: &Features,
     look: &Look,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut dyn FnMut(usize, usize) -> Duration,
 ) -> Result<Stats, String> {
     let wants = cfg["video"]["encoder"] == "gpu";
     let gpu = if wants { encode::gpu_encoder() } else { None };
@@ -96,7 +112,7 @@ fn render_with(
     cfg: &Value,
     f: &Features,
     look: &Look,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut dyn FnMut(usize, usize) -> Duration,
     gpu: Option<&Gpu>,
 ) -> Result<Stats, String> {
     let said = |e: Failed| match e {
@@ -152,7 +168,7 @@ fn render(
     cfg: &Value,
     f: &Features,
     look: &Look,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut dyn FnMut(usize, usize) -> Duration,
     gpu: Option<&Gpu>,
 ) -> Result<Stats, Failed> {
     let q = preset(cfg);
@@ -203,8 +219,9 @@ fn render(
     let (back, sprite) = dress.dress(&art, &mut Memo::default())?;
     eng.set_art(&back)?; // the cover's square, enlarged with firm edges (the channel look: its backdrop)
     eng.set_cover(Some(&sprite))?; // the cover in the disc (the channel look, or a badge the song picked: the badge)
+    let (title, artist) = names_of(cfg, song);
     if mode != "off" {
-        eng.set_overlay(&title_card(w, h, &name, cfg["title"]["artist"].as_str().unwrap_or(""), font)?)?;
+        eng.set_overlay(&title_card(w, h, &title, &artist, font)?)?;
     }
     let mix = if b.is_some() { drop_mix(f, num("look", "drop_scene_share", 0.35), 12.0) } else { vec![0.0; f.n] };
     let pal: Vec<[f32; 3]> = cols.iter().map(|h| colors::hex_to_linear(h)).collect();
@@ -218,38 +235,57 @@ fn render(
         }
     }
 
-    let (crf, qp) = (cfg["video"]["crf"].as_i64().unwrap_or(16), q["gpu_qp"].as_i64().unwrap_or(16));
-    let mut enc = Encoder::open(&Job {
+    // x264's settings: the quality's own (Draft's, quicker ones), else [video]'s
+    let x264 = |k: &str| q.get(k).unwrap_or(&cfg["video"][k]);
+    let (crf, qp) = (x264("crf").as_i64().unwrap_or(16), q["gpu_qp"].as_i64().unwrap_or(16));
+    // The card hands the frames over as the encoder takes them, a little behind the drawing; a size it cannot do so, or a card that
+    // refuses, gives them as RGB, each read back as it is drawn.
+    let mut hand = if Handover::fits(w, h) { Handover::new(&eng, (W, H)).map_err(|e| eprintln!("warning: frames are read back one by one: {e}")).ok() } else { None };
+    let mut enc = Writer::new(Encoder::open(&Job {
         out: &part_path.to_string_lossy(),
         w,
         h,
         fps: f.fps,
+        frames: if hand.is_some() { Frames::Nv12 } else { Frames::Rgb },
         audio: &song.to_string_lossy(),
         duration: f.duration,
         start: 0.0,
         crf,
-        preset: cfg["video"]["preset"].as_str().unwrap_or("medium"),
+        preset: x264("preset").as_str().unwrap_or("medium"),
         gpu,
         qp,
-    })?;
-    let mut lum: Vec<[f32; CELLS]> = Vec::with_capacity(f.n); // per-frame luminance grid for the flash check
+        title: &title,
+        artist: &artist,
+    })?);
+    let stopped = |i: usize| match gpu {
+        Some(g) => Failed::Broken(format!("the {} encoder stopped at frame {i}", g.maker)),
+        None => Failed::Other("ffmpeg stopped while encoding (disk full? see its message above)".into()),
+    };
+    let (mut flashes, mut held) = (Flashes::default(), Duration::ZERO);
     let (fade_in, fade_out) = (num("timing", "fade_in", 0.0), num("timing", "fade_out", 0.0));
     for (i, &mix) in mix.iter().enumerate() {
         let t = i as f64 / f.fps as f64;
         let fade = ramp(fade_in, t) * ramp(fade_out, f.duration - t);
         let overlay = title_alpha(t, mode) * eng.lyrics.as_ref().map_or(1.0, |l| 1.0 - l.presence(t)); // it gives way to lyrics
         let shot = Shot { mix: f64::from(mix), pal: &pal, seed: look.seed, fade, overlay };
-        let frame = eng.frame(f, i, &mut a, b.as_mut(), Some(&mut circle), &shot);
-        lum.push(luminance_cells(&thumb(&frame, w, h)));
-        if enc.write(&frame).is_err() {
-            return Err(match gpu {
-                Some(g) => Failed::Broken(format!("the {} encoder stopped at frame {i}", g.maker)),
-                None => Failed::Other("ffmpeg stopped while encoding (disk full? see its message above)".into()),
-            });
+        if let Some(hand) = &mut hand {
+            eng.draw_frame(f, i, &mut a, b.as_mut(), Some(&mut circle), &shot);
+            if let Some(frame) = hand.send(&eng, enc.buffer())? {
+                flashes.add(&frame.thumb);
+                enc.write(frame.nv12).map_err(stopped)?;
+            }
+        } else {
+            let frame = eng.frame(f, i, &mut a, b.as_mut(), Some(&mut circle), &shot);
+            flashes.add(&thumb(&frame, w, h));
+            enc.write(frame).map_err(stopped)?;
         }
-        progress(i + 1, f.n);
+        held += progress(i + 1, f.n);
     }
-    let code = enc.finish().map_err(|e| e.to_string())?;
+    while let Some(frame) = hand.as_mut().map(|h| h.collect(enc.buffer())).transpose()?.flatten() {
+        flashes.add(&frame.thumb);
+        enc.write(frame.nv12).map_err(stopped)?;
+    }
+    let code = enc.finish().map_err(stopped)?.map_err(|e| e.to_string())?;
     if code != 0 {
         return Err(match gpu {
             Some(g) => Failed::Broken(format!("the {} encoder failed (exit code {:#x})", g.maker, code as u32)),
@@ -257,17 +293,19 @@ fn render(
         });
     }
     if gpu.is_some()
-        && let Some(wrong) = differs(&part_path, &lum, f.fps, w, h)
+        && let Some(wrong) = differs(&part_path, &flashes.lum, f.fps, w, h)
     {
         return Err(Failed::Broken(wrong));
     }
 
     // the scenes were tuned on two songs; this covers every other song x scene x palette x seed
-    let flashes = flash_rate(&lum, f.fps, 160.0);
+    let (light, red) = flashes.rates(f.fps);
+    let most = |v: &[f64]| v.iter().copied().fold(0.0, f64::max);
     let stats = Stats {
-        seconds: t0.elapsed().as_secs_f64(),
-        flash: flashes.iter().copied().fold(0.0, f64::max),
-        flash_over_s: flashes.iter().filter(|v| **v > 3.0).count() as f64 / f.fps as f64,
+        seconds: (t0.elapsed() - held).as_secs_f64(),
+        flash: most(&light).max(most(&red)),
+        flash_red: most(&red),
+        flash_over_s: light.iter().zip(&red).filter(|(l, r)| l.max(**r) > 3.0).count() as f64 / f.fps as f64,
         encoder: encode::describe(gpu, crf, qp),
         encoder_note: None,
     };
@@ -294,7 +332,8 @@ fn sidecar(out: &Path, cfg: &Value, f: &Features, look: &Look, circle: &str, col
     let new = json!({
         "main": look.main, "drop": look.drop, "circle": circle, "palette": look.palette, "colors": cols, "own_colors": own.map(Tuning::json),
         "seed": look.seed, "mood": look.mood.map(|(e, b)| [e, b]), "drops": f.drops.iter().map(|d| [d.0, d.1]).collect::<Vec<_>>(),
-        "duration": f.duration, "quality": cfg["video"]["quality"], "encoder": stats.encoder, "flash": stats.flash, "flash_over_s": stats.flash_over_s,
+        "duration": f.duration, "quality": cfg["video"]["quality"], "encoder": stats.encoder, "flash": stats.flash, "flash_red": stats.flash_red,
+        "flash_over_s": stats.flash_over_s,
     });
     if let Value::Object(new) = new {
         all.extend(new);
@@ -335,6 +374,18 @@ mod tests {
         Look { main: main.into(), drop: None, palette: palette.into(), seed: 0.5, circle: None, mood: None }
     }
 
+    /// The names on the title card: the song's own tags, its file's name, or what Settings say.
+    #[test]
+    fn a_title_card_has_the_songs_own_names() {
+        let names = |cfg: &Value, title: Option<&str>, artist: Option<&str>| card_names(cfg, Path::new("C:/songs/01 Intro.flac"), title, artist);
+        let cfg = json!({"title": {"artist": ""}});
+        let is = |t: &str, a: &str| (t.to_owned(), a.to_owned());
+        assert_eq!(names(&cfg, Some("Intro "), Some("Night Drive")), is("Intro", "Night Drive"));
+        assert_eq!(names(&cfg, None, Some(" ")), is("01 Intro", ""));
+        assert_eq!(names(&json!({"title": {"artist": "Mine"}}), Some("Intro"), Some("Night Drive")), is("Intro", "Mine"));
+        assert_eq!(names(&json!({"title": {"artist": "", "tags": false}}), Some("Intro"), Some("Night Drive")), is("01 Intro", ""));
+    }
+
     /// The _sync scene is white in proportion to u_kick: in the encoded file, every kick's frame is the brightest near it.
     #[test]
     #[ignore = "needs a graphics card and ffmpeg"]
@@ -342,7 +393,7 @@ mod tests {
         let (root, dir, song, cfg) = setup("sync", 320, 180);
         let out = dir.join("sync.mp4");
         let f = heard(&dir, &song, &cfg);
-        let stats = render_song(&root, &song, &out, &cfg, &f, &look("_sync", "mono"), &mut |_, _| ()).unwrap();
+        let stats = render_song(&root, &song, &out, &cfg, &f, &look("_sync", "mono"), &mut |_, _| Duration::ZERO).unwrap();
         assert!(stats.encoder.starts_with("CPU") && stats.encoder_note.is_none());
         let args = ["-vf", "scale=16:9", "-pix_fmt", "gray", "-f", "rawvideo", "-"];
         let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&out).args(args).output().unwrap().stdout;
@@ -355,6 +406,51 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The frames the card hands over are those ffmpeg made of the RGB, to a step or two of 255 a pixel: every frame, in order, and the small
+    /// copy the flash check measures to the bit.
+    #[test]
+    #[ignore = "needs a graphics card and ffmpeg"]
+    fn the_cards_frames_are_ffmpegs() {
+        let (root, dir, song, cfg) = setup("nv12", 640, 360);
+        let f = heard(&dir, &song, &cfg);
+        let (w, h) = (640, 360);
+        for (id, palette) in [("emblem", "nebula"), ("aurora", "aurora"), ("default_v4", "ember")] {
+            let mut eng = Engine::new(&root, w, h, 2).unwrap();
+            let (mut a, mut ring) = (eng.load(id).unwrap(), eng.load("circle_none").unwrap());
+            let pal: Vec<[f32; 3]> = scenes::palette_hex(&root).unwrap().iter().find(|p| p.0 == palette).unwrap().1.iter().map(|h| colors::hex_to_linear(h)).collect();
+            let shot = Shot { mix: 0.0, pal: &pal, seed: 0.5, fade: 1.0, overlay: 0.0 };
+            let (mut rgb, mut got) = (Vec::new(), Vec::new());
+            for i in 100..108 {
+                rgb.push(eng.frame(&f, i, &mut a, None, Some(&mut ring), &shot));
+            }
+            let mut hand = Handover::new(&eng, (W, H)).unwrap();
+            for i in 100..108 {
+                eng.draw_frame(&f, i, &mut a, None, Some(&mut ring), &shot);
+                got.extend(hand.send(&eng, vec![9; 3]).unwrap());
+            }
+            while let Some(frame) = hand.collect(Vec::new()).unwrap() {
+                got.push(frame);
+            }
+            assert_eq!(got.len(), rgb.len());
+            let raw = dir.join("frames.rgb");
+            std::fs::write(&raw, rgb.concat()).unwrap();
+            let as_ffmpeg = Command::new("ffmpeg")
+                .args(["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "640x360", "-i"]).arg(&raw)
+                .args(["-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=nv12", "-f", "rawvideo", "-"])
+                .output().unwrap().stdout;
+            for (k, (frame, want)) in got.iter().zip(as_ffmpeg.chunks_exact(w * h * 3 / 2)).enumerate() {
+                assert_eq!(frame.thumb, thumb(&rgb[k], w, h), "{id}: frame {k}'s small copy");
+                let off: Vec<u8> = frame.nv12.iter().zip(want).map(|(a, b)| a.abs_diff(*b)).collect();
+                let (most, mean) = (*off.iter().max().unwrap(), off.iter().map(|v| f64::from(*v)).sum::<f64>() / off.len() as f64);
+                if k == 0 {
+                    eprintln!("{id}: at most {most} of 255 off, {mean:.4} on average");
+                }
+                assert!(frame.nv12.len() == want.len() && most <= 2 && mean < 0.05, "{id}: frame {k} is up to {most} off, {mean:.3} on average");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The check that a card's video shows what was rendered passes the video it was made from and refuses its negative; a card's
     /// encoder that will not start leaves a video made on the CPU, and a note saying why.
     #[test]
@@ -363,7 +459,7 @@ mod tests {
         let (root, dir, song, cfg) = setup("card", 640, 360);
         let (out, f) = (dir.join("again.mp4"), heard(&dir, &song, &cfg));
         let broken = Gpu { maker: "Test", codec: "h264_amf", args: &["-rc", "no_such_mode"] };
-        let stats = render_with(&root, &song, &out, &cfg, &f, &look("aurora", "static"), &mut |_, _| (), Some(&broken)).unwrap();
+        let stats = render_with(&root, &song, &out, &cfg, &f, &look("aurora", "static"), &mut |_, _| Duration::ZERO, Some(&broken)).unwrap();
         assert_eq!(stats.encoder, encode::describe(None, 16, 18));
         assert!(stats.encoder_note.is_some_and(|n| n.contains("CPU")) && out.is_file() && !out.with_extension("part.mp4").exists());
 

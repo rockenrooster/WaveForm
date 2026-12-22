@@ -185,6 +185,11 @@ impl<'a> Picker<'a> {
         self.look("scenes").as_array().is_none_or(|only| only.is_empty() || only.iter().any(|k| k == id))
     }
 
+    /// Put away in the app: not chosen for a song, only when it is asked for by name.
+    fn hidden(&self, id: &str) -> bool {
+        self.look("hidden").as_array().is_some_and(|h| h.iter().any(|k| k == id))
+    }
+
     /// The ring styles (circle_* scene ids) the world accepts; only "none" when [look] circle is off.
     pub fn ring_ids(&self, main: &str) -> Result<Vec<String>, String> {
         if !self.circles_on() {
@@ -276,9 +281,12 @@ impl<'a> Picker<'a> {
         want: Option<&str>,
         seed: Option<f64>,
     ) -> Result<Look, String> {
-        let mains: Vec<String> = self.man.0.iter().filter(|m| m.has_role("main") && self.allowed(&m.id)).map(|m| m.id.clone()).collect();
+        let mut mains: Vec<String> = self.man.0.iter().filter(|m| m.has_role("main") && self.allowed(&m.id)).map(|m| m.id.clone()).collect();
         if mains.is_empty() {
             return Err("nothing to choose from: check the [look] scenes list in config.toml".into());
+        }
+        if mains.iter().any(|k| !self.hidden(k)) {
+            mains.retain(|k| !self.hidden(k)); // (every one put away: they all count again, a song needs a look)
         }
         let recent = strings(state, "recent");
         let last3 = &recent[recent.len().saturating_sub(3)..];
@@ -440,6 +448,27 @@ mod tests {
             }
         }
         assert!(picks > 500);
+    }
+
+    /// A look put away in the app is never picked for a song, but is there when it is asked for; with all of them put away, all count.
+    #[test]
+    fn a_hidden_look_is_not_picked() {
+        let root = fixtures();
+        let mains: Vec<String> = scenes::manifest(&root).unwrap().0.iter().filter(|m| m.has_role("main")).map(|m| m.id.clone()).collect();
+        assert!(mains.len() > 2);
+        let picks = |hidden: &[String]| {
+            let cfg = json!({"look": {"hidden": hidden, "palette_source": "cover"}});
+            let picker = Picker::new(&root, &cfg).ok().unwrap();
+            let (mut rng, mut state) = (Random::new(7), Map::new());
+            let mood = |k: usize| Some((k as f64 / 40.0, 1.0 - k as f64 / 40.0));
+            let all: std::collections::BTreeSet<String> =
+                (0..40).map(|k| picker.choose("x", false, &mut state, &mut rng, mood(k), None, None).unwrap().main).collect();
+            assert_eq!(picker.choose("x", false, &mut state, &mut rng, mood(3), Some(&mains[0]), Some(0.5)).unwrap().main, mains[0]);
+            all
+        };
+        assert!(picks(&[]).contains(&mains[0]));
+        assert!(!picks(&mains[..1]).contains(&mains[0]));
+        assert!(!picks(&mains).is_empty());
     }
 
     #[test]

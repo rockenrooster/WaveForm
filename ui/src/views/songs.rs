@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Align2, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::{Value, json};
 use waveform_core::config::EXTS;
 
@@ -14,7 +14,55 @@ use crate::views;
 
 const ROW: f32 = 56.0;
 
+/// Which songs the list shows.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Show {
+    #[default]
+    All,
+    NotMade,
+    Made,
+    Queued,
+    DropsToCheck,
+}
+
+impl Show {
+    const EACH: [(Show, &'static str, &'static str); 5] = [
+        (Show::All, "All songs", "Every song on the list"),
+        (Show::NotMade, "Not made", "The songs that have no video yet"),
+        (Show::Made, "Made", "The songs that have a video"),
+        (Show::Queued, "In the queue", "The songs waiting to be made, and the one being made"),
+        (Show::DropsToCheck, "Drops to check", "The songs whose drops are the finder's, never checked by ear: Edit… in the Look column"),
+    ];
+
+    fn words(self) -> &'static str {
+        Show::EACH.iter().find(|s| s.0 == self).map_or("", |s| s.1)
+    }
+}
+
 impl App {
+    /// Its drops are the finder's, and nobody has listened to them.
+    pub fn drops_unchecked(&self, song: &crate::model::Song) -> bool {
+        song.drops.is_none() && self.settings.pointer("/timing/drops") != Some(&Value::Bool(false))
+    }
+
+    fn is_shown(&self, song: &crate::model::Song, show: Show) -> bool {
+        match show {
+            Show::All => true,
+            Show::NotMade => !song.done,
+            Show::Made => song.done,
+            Show::Queued => self.queue.iter().chain(&self.in_progress).any(|q| q.title == song.title),
+            Show::DropsToCheck => self.drops_unchecked(song),
+        }
+    }
+
+    /// The songs the list shows, as indexes into `info`'s: those of the kind chosen (`show`) that have the search's words in their title,
+    /// or in the name and artist of their tags.
+    pub fn shown_songs(&self, info: &crate::model::Info) -> Vec<usize> {
+        let needle = self.search.to_lowercase();
+        let found = |s: &crate::model::Song| [&s.title, &s.name, &s.artist].iter().any(|t| t.to_lowercase().contains(&needle));
+        info.songs.iter().enumerate().filter(|(_, s)| self.is_shown(s, self.show) && found(s)).map(|(i, _)| i).collect()
+    }
+
     /// `window`: the parent of the folder and file dialogs.
     pub fn songs(&mut self, ui: &mut egui::Ui, window: Option<&eframe::Frame>) {
         let Some(info) = self.info.as_ref() else { return };
@@ -99,23 +147,43 @@ impl App {
             self.clear_list();
         }
         let Some(info) = self.info.as_ref() else { return };
-        ui.add(
-            egui::TextEdit::singleline(&mut self.search)
-                .id(egui::Id::unique("song-search"))
-                .hint_text("Search (Ctrl+F)")
-                .desired_width(f32::INFINITY)
-                .margin(egui::Margin::symmetric(10, 7)),
-        );
+        let counts: Vec<usize> = Show::EACH.iter().map(|(show, ..)| info.songs.iter().filter(|s| self.is_shown(s, *show)).count()).collect();
+        ui.horizontal(|ui| {
+            const KIND_W: f32 = 118.0;
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .id(egui::Id::unique("song-search"))
+                    .hint_text("Search (Ctrl+F)")
+                    .desired_width(ui.available_width() - KIND_W - ui.spacing().item_spacing.x - 20.0)
+                    .margin(egui::Margin::symmetric(10, 7)),
+            );
+            // A list kept to a few songs says so in the accent colour: the others are not gone.
+            let words = RichText::new(self.show.words()).color(if self.show == Show::All { TEXT } else { theme::CYAN });
+            egui::ComboBox::from_id_salt("songs-shown").selected_text(words).width(KIND_W).truncate().show_ui(ui, |ui| {
+                for ((show, words, tip), n) in Show::EACH.iter().zip(&counts) {
+                    ui.selectable_value(&mut self.show, *show, format!("{words} ({n})")).on_hover_text(*tip);
+                }
+            });
+        });
 
-        let needle = self.search.to_lowercase();
-        let rows: Vec<usize> = info.songs.iter().enumerate().filter(|(_, s)| s.title.to_lowercase().contains(&needle)).map(|(i, _)| i).collect();
+        let rows = self.shown_songs(info);
         let footer = 76.0;
         let mut clicked: Option<(usize, bool)> = None;
         let mut take_off: Option<String> = None;
         if rows.is_empty() {
             ui.add_space(12.0);
-            let empty = "No songs yet: drop songs or a folder on this window, or use Add songs.";
-            views::quiet(ui, if info.songs.is_empty() { empty.to_string() } else { format!("No song matches \"{}\".", self.search) });
+            let kind = self.show.words().to_lowercase();
+            let words = match (info.songs.is_empty(), self.search.is_empty(), self.show == Show::All) {
+                (true, ..) => "No songs yet: drop songs or a folder on this window, or use Add songs.".to_string(),
+                (_, true, _) => format!("No song here: \"{kind}\" has none now."),
+                (_, false, true) => format!("No song matches \"{}\".", self.search),
+                (_, false, false) => format!("No song under \"{kind}\" matches \"{}\".", self.search),
+            };
+            views::quiet(ui, words);
+        }
+        let mut show_all = false;
+        if rows.is_empty() && !info.songs.is_empty() {
+            show_all = views::button(ui, "Show all songs").clicked();
         }
         // What is left above the footer (All / Not made / None), measured after the words above, if any.
         let list_height = (ui.available_height() - footer).max(ROW);
@@ -128,17 +196,35 @@ impl App {
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, selected, &song.title));
                 let what = if selected { "Click to leave it out" } else { "Click to pick it" };
                 let right = match (song.video.is_some(), song.added) {
+                    (true, true) if song.videos.len() > 1 => ". Right-click: play any of its videos, or take it off the list",
+                    (true, false) if song.videos.len() > 1 => ". Right-click: play any of its videos",
                     (true, true) => ". Right-click: play its video, or take it off the list",
                     (true, false) => ". Right-click: play its video",
                     (false, true) => ". Right-click: take it off the list",
                     (false, false) => "",
                 };
-                let from = if song.added { format!("\nAdded from {}", song.file) } else { String::new() };
+                let mut from = if song.added { format!("\nAdded from {}", song.file) } else { String::new() };
+                if !song.name.is_empty() && (song.name != song.title || !song.artist.is_empty()) {
+                    // What its title card says: worth a look when the tags say something else than the file's name.
+                    from = format!("\nTitle card: {}{}{from}", song.name, if song.artist.is_empty() { String::new() } else { format!(", {}", song.artist) });
+                }
                 // The full title first: the row cuts a long one.
                 let response = response.on_hover_text(format!("{}{from}\n{what} (Shift+click for a range){right}", song.title));
                 if song.video.is_some() || song.added {
                     response.context_menu(|ui| {
-                        if let Some(video) = &song.video {
+                        if let [_, _, ..] = song.videos.as_slice() {
+                            // Made more than once: each of its videos, by its look.
+                            for (label, open) in [("Play", crate::win::open as fn(&str)), ("Show in folder", crate::win::show_in_folder)] {
+                                ui.menu_button(label, |ui| {
+                                    for video in &song.videos {
+                                        if ui.button(video.words(info)).clicked() {
+                                            open(&video.path);
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                        } else if let Some(video) = &song.video {
                             if ui.button("Play").clicked() {
                                 crate::win::open(video);
                             }
@@ -189,6 +275,7 @@ impl App {
                 let title = elide_in(ui, &song.title, max_w, body.clone());
                 painter.text(Pos2::new(text_left, rect.center().y - 9.0), Align2::LEFT_CENTER, title, body, TEXT);
                 let line = match (&song.done, &song.look) {
+                    (true, Some(look)) if song.videos.len() > 1 => format!("done · {} · {} videos", look.words(info), song.videos.len()),
                     (true, Some(look)) => format!("done · {}", look.words(info)),
                     (true, None) => "done".to_string(),
                     (false, Some(look)) => format!("not made yet · keeps {}", info.look_title(&look.main)),
@@ -238,7 +325,13 @@ impl App {
             }
         });
         let n = self.selected.len();
-        views::quiet(ui, if n == 1 { "1 selected".to_string() } else { format!("{n} selected") });
+        let hidden = self.info.as_ref().map_or(0, |info| n.saturating_sub(rows.iter().filter(|&&i| self.selected.contains(&info.songs[i].title)).count()));
+        let rest = if hidden > 0 { format!(" ({hidden} not shown)") } else { String::new() };
+        views::quiet(ui, if n == 1 { format!("1 selected{rest}") } else { format!("{n} selected{rest}") });
+        if show_all {
+            self.show = Show::All;
+            self.search.clear();
+        }
     }
 
     fn click_song(&mut self, index: usize, shift: bool, shown: &[usize]) {
@@ -328,23 +421,27 @@ impl App {
             .and_then(Value::as_array)
             .map_or(Vec::new(), |a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
         let (mut added, mut listed, mut not_songs, mut in_videos) = (0, 0, 0, 0);
-        let mut select = Vec::new();
+        let mut select: Vec<String> = Vec::new(); // files: a title may not be known yet
+        let named = |f: &str| Path::new(f).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let same_folder = |a: &str, b: &Path| Path::new(a).parent().map(lower) == b.parent().map(lower);
         for file in files {
             let title = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             if !is_song(&file) {
                 not_songs += 1;
             } else if in_the_videos(&file) {
                 in_videos += 1; // its video would be written over it
-            } else if let Some(song) = info.songs.iter().find(|s| s.title.to_lowercase() == title.to_lowercase()) {
+            } else if let Some(song) = info.songs.iter().find(|s| lower(Path::new(&s.file)) == lower(&file) || (same_folder(&s.file, &file) && named(&s.file) == title.to_lowercase())) {
                 listed += 1;
-                select.push(song.title.clone());
+                select.push(song.file.clone());
             } else {
-                // The same song in two formats is one song: the engine lists the better file of the two.
-                let again = select.iter().any(|t: &String| t.to_lowercase() == title.to_lowercase());
+                // The same song in two formats, in one folder, is one song: the engine lists the better file of the two. One of a
+                // name the list has, from another folder, may be that song too, or another one: the engine says which (their
+                // lengths), and gives another one a title of its own.
+                let again = select.iter().any(|f| same_folder(f, &file) && named(f) == title.to_lowercase());
                 added += usize::from(!again);
                 list.push(file.display().to_string());
                 if !again {
-                    select.push(title);
+                    select.push(file.display().to_string());
                 }
             }
         }
@@ -372,8 +469,34 @@ impl App {
             self.save_settings_now();
             self.select_when_listed = select; // once the engine lists them
         } else if !select.is_empty() {
-            self.still_song = select.first().cloned();
-            self.selected = select.into_iter().collect();
+            let titles: Vec<String> = info.songs.iter().filter(|s| select.contains(&s.file)).map(|s| s.title.clone()).collect();
+            self.still_song = titles.first().cloned();
+            self.selected = titles.into_iter().collect();
+        }
+    }
+
+    /// The songs just dropped are listed now (or never will be): they become the selection. One the engine found to be a song the list has
+    /// already, another file of it, selects that song, and the status line says so.
+    pub fn select_dropped(&mut self, info: &crate::model::Info) {
+        let lower = |f: &str| f.to_lowercase();
+        let stem = |f: &str| Path::new(f).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let mut found = std::collections::BTreeSet::new();
+        let mut same = 0;
+        for file in std::mem::take(&mut self.select_when_listed) {
+            if let Some(song) = info.songs.iter().find(|s| lower(&s.file) == lower(&file)) {
+                found.insert(song.title.clone());
+            } else if let Some(song) = info.songs.iter().find(|s| s.title.to_lowercase() == stem(&file)) {
+                same += 1;
+                found.insert(song.title.clone());
+            }
+        }
+        if same > 0 {
+            let words = if same == 1 { "1 is a song in the list already, another file of it".to_string() } else { format!("{same} are songs in the list already, other files of them") };
+            self.notice = Some((words, Instant::now()));
+        }
+        if let Some(first) = found.iter().next() {
+            self.still_song = Some(first.clone());
+            self.selected = found;
         }
     }
 
@@ -424,9 +547,62 @@ mod tests {
         app.add_dropped(paths.iter().map(PathBuf::from).collect());
         let listed: Vec<&str> = app.settings.get("added_songs").and_then(Value::as_array).unwrap().iter().filter_map(Value::as_str).collect();
         assert_eq!(listed, [paths[0], paths[1], paths[4]]);
-        assert_eq!(app.select_when_listed, ["A", "D"]);
+        assert_eq!(app.select_when_listed, [paths[0], paths[4]]);
         let words = app.notice.as_ref().unwrap().0.clone();
         assert!(words.contains("2 songs added") && words.contains("2 left out: in the videos folder"), "{words}");
+    }
+
+    /// The list kept to one kind of song, with the search over titles and the names in the tags; Ctrl+A and the counts follow it.
+    #[test]
+    fn the_list_shows_the_kind_of_song_asked_for() {
+        use super::Show;
+        let song = |title: &str, done: bool, drops: Option<Value>| crate::model::Song {
+            title: title.into(),
+            name: format!("{title} (tag)"),
+            done,
+            drops,
+            ..Default::default()
+        };
+        let info = crate::model::Info {
+            songs: vec![song("Opal", true, Some(serde_json::json!([12.5]))), song("Slate", false, None), song("Umber", true, None), song("Jade", false, Some(serde_json::json!([])))],
+            ..Default::default()
+        };
+        let mut app = App::for_test();
+        app.queue = vec![crate::model::Queued { title: "Umber".into(), ..serde_json::from_value(serde_json::json!({"title": "", "look": "", "look_words": "", "redo": "New", "quality": "", "settings": {}})).unwrap() }];
+        let mut shown = |show: Show, search: &str| {
+            (app.show, app.search) = (show, search.into());
+            app.shown_songs(&info).into_iter().map(|i| info.songs[i].title.as_str()).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(shown(Show::All, ""), "Opal Slate Umber Jade");
+        assert_eq!(shown(Show::NotMade, ""), "Slate Jade");
+        assert_eq!(shown(Show::Made, ""), "Opal Umber");
+        assert_eq!(shown(Show::Queued, ""), "Umber");
+        assert_eq!(shown(Show::DropsToCheck, ""), "Slate Umber", "an empty list is a choice too: no drops");
+        assert_eq!(shown(Show::Made, "umb"), "Umber");
+        assert_eq!(shown(Show::All, "ade (T"), "Jade", "the name in its tags");
+        app.settings = serde_json::json!({"timing": {"drops": false}});
+        app.show = Show::DropsToCheck;
+        assert!(app.shown_songs(&info).is_empty(), "drops off for every song: none to check");
+    }
+
+    /// Two songs called "01 Intro" from two albums: the second was "in the list already", and could not be added. The engine
+    /// gives it a title of its own, or says it is the same song.
+    #[test]
+    fn a_second_song_of_the_same_name_can_be_added() {
+        let song = |title: &str, file: &str| crate::model::Song { title: title.into(), file: file.into(), ..Default::default() };
+        let mut app = App::for_test();
+        app.info = Some(crate::model::Info { output_dir: r"C:\Videos\WaveForm".into(), songs: vec![song("01 Intro", r"C:\A\01 Intro.flac")], ..Default::default() });
+        // The very file, and the same song in another format beside it: in the list already.
+        app.add_dropped(vec![r"c:\a\01 intro.flac".into(), r"C:\A\01 Intro.mp3".into()]);
+        assert!(app.settings.get("added_songs").is_none() && app.selected.contains("01 Intro"));
+        // Another album's: asked for.
+        app.add_dropped(vec![r"C:\B\01 Intro.flac".into(), r"C:\C\01 Intro.flac".into()]);
+        assert_eq!(app.settings.get("added_songs").and_then(Value::as_array).unwrap().len(), 2);
+        // One is another song, one the same (as long as the first): the first is listed under its own title.
+        let info = crate::model::Info { songs: vec![song("01 Intro", r"C:\A\01 Intro.flac"), song("01 Intro - B", r"C:\B\01 Intro.flac")], ..Default::default() };
+        app.select_dropped(&info);
+        assert_eq!(app.selected.iter().collect::<Vec<_>>(), ["01 Intro", "01 Intro - B"]);
+        assert!(app.notice.as_ref().unwrap().0.contains("in the list already"));
     }
 }
 

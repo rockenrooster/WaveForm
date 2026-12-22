@@ -235,6 +235,37 @@ pub fn tile(ui: &mut Ui, width: f32, path: Option<&Path>, name: &str, selected: 
     response
 }
 
+/// A small round button on a picture's corner (a gallery tile's star, and the one that puts it away): what is in it is drawn by `mark`.
+/// `lit`: it is on.
+pub fn corner_button(ui: &Ui, id: egui::Id, centre: Pos2, name: &str, lit: bool, mark: impl FnOnce(&egui::Painter, Pos2, Color32)) -> Response {
+    let rect = Rect::from_center_size(centre, Vec2::splat(22.0));
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, lit, name));
+    let fill = if response.is_pointer_button_down_on() { PRESSED } else if response.hovered() { HOVER } else { theme::BG.gamma_multiply(0.82) };
+    let color = if lit || response.hovered() { TEXT } else { QUIET.lerp_to_gamma(TEXT, 0.4) };
+    ui.painter().circle(centre, 11.0, fill, Stroke::new(1.0, if response.hovered() { TEXT } else { HAIRLINE_HOVER }));
+    mark(ui.painter(), centre, color);
+    if response.has_focus() {
+        ui.painter().circle_stroke(centre, 13.0, Stroke::new(1.5, VIOLET));
+    }
+    response
+}
+
+/// A five-pointed star round `c`, whole or its outline.
+pub fn star(painter: &egui::Painter, c: Pos2, radius: f32, color: Color32, whole: bool) {
+    let point = |k: usize, r: f32| c + r * Vec2::angled(k as f32 * std::f32::consts::TAU / 10.0 - std::f32::consts::FRAC_PI_2);
+    let points: Vec<Pos2> = (0..10).map(|k| point(k, if k % 2 == 0 { radius } else { radius * 0.45 })).collect();
+    if whole {
+        // (a star is not convex: its five points and its middle)
+        for k in (0..10).step_by(2) {
+            painter.add(Shape::convex_polygon(vec![points[(k + 9) % 10], points[k], points[k + 1]], color, Stroke::NONE));
+        }
+        painter.add(Shape::convex_polygon((1..10).step_by(2).map(|k| points[k]).collect(), color, Stroke::new(0.5, color)));
+    } else {
+        painter.add(Shape::closed_line(points, Stroke::new(1.3, color)));
+    }
+}
+
 /// The progress bar: a violet to cyan gradient on a dark track.
 pub fn progress_bar(ui: &mut Ui, fraction: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());

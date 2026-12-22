@@ -1,8 +1,6 @@
 //! Pictures for the app's gallery (api still, api stills): one song's looks, each as its video would show it.
 
-use std::io::BufRead;
 use std::path::Path;
-use std::ptr::null_mut;
 
 use serde_json::{Value, json};
 use waveform_core::cache::{self, Asked};
@@ -13,11 +11,10 @@ use waveform_core::{colors, config, py, timing};
 use waveform_gpu::lyrics::{LAYOUT, Track};
 use waveform_image::file;
 use waveform_image::pil::Img;
-use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE};
-use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 
 use crate::api::{given, need, say, seed_of};
 use crate::guarded;
+use crate::lines::{Lines, Next};
 use crate::stage::{Ask, Song, Stage, find_song, frame_index, load_song};
 
 /// Width, height and samples of a picture.
@@ -108,7 +105,7 @@ impl Kept {
     fn ready(&mut self, root: &Path, cfg: &Value, path: &Path, size: Size) -> Result<(&mut Song, &mut Stage), String> {
         let whole = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let file = format!("{}|{}", whole.display(), cache::file_id(path).map_err(|e| format!("{}: {e}", path.display()))?);
-        let asked = Asked::of(path, cfg);
+        let asked = Asked::of(path, cfg)?;
         if self.song.as_ref().is_some_and(|s| s.0 != file) {
             self.song = None;
         }
@@ -248,55 +245,6 @@ pub fn lane(root: &Path) -> Result<i32, String> {
                 }
                 say(&json!({"event": "batch"}));
             }
-        }
-    }
-}
-
-/// The lines on stdin, read on this thread only. Whether one has come is asked of the pipe (PeekNamedPipe), which does not wait.
-/// A thread waiting in a read of stdin would make the process hang: Windows holds every DLL loaded meanwhile (the graphics
-/// driver's) until that read returns, as each DLL's C runtime asks the standard handles what they are when it starts.
-#[derive(Default)]
-struct Lines {
-    held: Vec<u8>,
-    ended: bool,
-}
-
-enum Next {
-    Line(Vec<u8>),
-    /// none has come yet, and it was not to wait for one
-    Nothing,
-    End,
-}
-
-/// Bytes, or the pipe's end, are there to read without waiting.
-fn waiting() -> bool {
-    let mut there = 0u32;
-    // SAFETY: only asks how much is there; every buffer it could fill is absent.
-    let ok = unsafe { PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), null_mut(), 0, null_mut(), &mut there, null_mut()) };
-    ok == 0 || there > 0 // an error is the pipe's end (or not a pipe): the read says
-}
-
-impl Lines {
-    fn next(&mut self, wait: bool) -> Next {
-        loop {
-            if let Some(end) = self.held.iter().position(|b| *b == b'\n') {
-                let rest = self.held.split_off(end + 1);
-                return Next::Line(std::mem::replace(&mut self.held, rest));
-            }
-            if self.ended {
-                let last = std::mem::take(&mut self.held);
-                return if last.is_empty() { Next::End } else { Next::Line(last) };
-            }
-            if !wait && !waiting() {
-                return Next::Nothing;
-            }
-            let mut stdin = std::io::stdin().lock(); // all it reads is taken at once: nothing waits in its own buffer
-            let n = stdin.fill_buf().map_or(0, |b| {
-                self.held.extend_from_slice(b);
-                b.len()
-            });
-            stdin.consume(n);
-            self.ended = n == 0;
         }
     }
 }

@@ -2,6 +2,7 @@
 
 pub mod encode;
 
+use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 
 /// The analysis' sample rate: ffmpeg resamples every song to it.
@@ -35,20 +36,34 @@ pub fn first_frame(path: &str) -> Option<Vec<u8>> {
     (!out.stdout.is_empty()).then_some(out.stdout)
 }
 
-/// The lyrics in a song file's tags (any container ffprobe reads): LYRICS in a FLAC, the lyrics atom of an MP4, USLT in an MP3.
-pub fn tag_text(path: &str) -> Option<String> {
-    let r =
-        Command::new("ffprobe").args(["-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", path]).stdin(Stdio::null()).output().ok()?;
-    let d: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&r.stdout)).ok()?;
-    let mut tags = d["format"]["tags"].as_object().cloned().unwrap_or_default();
-    for s in d["streams"].as_array().into_iter().flatten() {
-        tags.extend(s["tags"].as_object().cloned().unwrap_or_default());
+/// A song file's tags, whatever its kind (all ffprobe reads), by their names in small letters. The file's own win over its streams'
+/// (a cover's picture is a stream, and may have a title).
+pub fn tags(path: &str) -> BTreeMap<String, String> {
+    let r = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", path]).stdin(Stdio::null()).output();
+    let d: serde_json::Value = r.ok().and_then(|r| serde_json::from_str(&String::from_utf8_lossy(&r.stdout)).ok()).unwrap_or_default();
+    let mut out = BTreeMap::new();
+    for held in d["streams"].as_array().into_iter().flatten().chain([&d["format"]]) {
+        for (k, v) in held["tags"].as_object().into_iter().flatten() {
+            if let Some(v) = v.as_str() {
+                out.insert(k.to_lowercase(), v.to_owned());
+            }
+        }
     }
+    out
+}
+
+/// The lyrics among a file's tags: LYRICS in a FLAC, the lyrics atom of an MP4, USLT in an MP3.
+pub fn lyrics_in(tags: &BTreeMap<String, String>) -> Option<String> {
     tags.iter().find_map(|(k, v)| {
-        let key = k.to_lowercase().replace([' ', '_'], "");
+        let key = k.replace([' ', '_'], "");
         let held = matches!(key.as_str(), "lyrics" | "unsyncedlyrics" | "uslt" | "\u{a9}lyr") || key.starts_with("lyrics-");
-        v.as_str().filter(|v| held && !v.trim().is_empty()).map(|v| v.replace("\r\n", "\n").replace('\r', "\n"))
+        (held && !v.trim().is_empty()).then(|| v.replace("\r\n", "\n").replace('\r', "\n"))
     })
+}
+
+/// The lyrics in a song file's tags.
+pub fn tag_text(path: &str) -> Option<String> {
+    lyrics_in(&tags(path))
 }
 
 /// Interleaved stereo samples as a 16-bit WAV at SR (the synthetic songs of the tests).

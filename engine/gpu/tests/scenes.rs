@@ -109,7 +109,7 @@ fn every_scene_compiles_and_shows_the_cover() {
         assert!(least > -0.01 && most < 1.01, "{id}: alpha must be 0..1, is {least:.2}..{most:.2}");
         if meta.str("cover") == "world" {
             // no disc, no ring, no sprite, anywhere
-            assert!(most < 0.01 && sc.rings == ["none"], "{id}: a \"cover\": \"world\" scene returns alpha 0 everywhere and takes no ring");
+            assert!(most == 0.0 && sc.rings == ["none"], "{id}: a \"cover\": \"world\" scene returns alpha 0 everywhere and takes no ring");
             own.push((id, shown.redness()));
         } else {
             let disc: Vec<f64> = (0..seen.len()).filter(|&k| (shown.place(k).0 - x0).hypot(shown.place(k).1 - y0) < r0).map(|k| seen[k]).collect();

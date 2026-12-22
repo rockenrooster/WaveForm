@@ -120,6 +120,9 @@ pub struct Scene {
     /// the ring styles it accepts, without the circle_ prefix
     pub rings: Vec<String>,
     fx: Fx,
+    /// it carries the cover in its picture and lets nothing of the ring layer be seen (meta "cover": "world", alpha 0 everywhere;
+    /// nor does it mirror it): the layer is not drawn for it
+    ringless: bool,
     /// points drawn over it (meta "particles")
     pub particles: i32,
     prog: Program,
@@ -270,7 +273,7 @@ pub struct Engine {
     spec: Texture,
     wave: Texture,
     noise: Texture,
-    pub(crate) black: Texture,
+    pub(crate) black: Rc<Texture>,
     art: Option<Texture>,
     overlay: Option<Texture>,
     cover: Option<Texture>,
@@ -361,7 +364,7 @@ impl Engine {
             spec,
             wave,
             noise: Texture::cube(&ctx, 64, &rng::noise_texture())?,
-            black: Texture::new(&ctx, 1, 1, 4, Kind::Byte, Some(&[0; 4]))?,
+            black: Rc::new(Texture::new(&ctx, 1, 1, 4, Kind::Byte, Some(&[0; 4]))?),
             art: None,
             overlay: None,
             cover: None,
@@ -413,6 +416,7 @@ impl Engine {
             disc,
             rings,
             fx,
+            ringless: meta.str("cover") == "world" && !feedback && !prog.has("u_ring"),
             particles,
             prog,
             solid,
@@ -560,7 +564,18 @@ impl Engine {
     /// rendered, except feedback scenes: those keep simulating so they are already alive when they cut in.
     /// circle: the ring layer, a circle_*.glsl scene drawn over a / b, both times the world's alpha ("disc visibility").
     /// The disc is the main scene's, lerped toward the drop scene's by mix.
-    pub fn frame(&mut self, f: &Features, i: usize, a: &mut Scene, mut b: Option<&mut Scene>, circle: Option<&mut Scene>, shot: &Shot) -> Vec<u8> {
+    pub fn frame(&mut self, f: &Features, i: usize, a: &mut Scene, b: Option<&mut Scene>, circle: Option<&mut Scene>, shot: &Shot) -> Vec<u8> {
+        self.draw_frame(f, i, a, b, circle, shot);
+        self.out.read()
+    }
+
+    /// The finished frame, as draw_frame() left it on the card: 8 bits a channel, the first row the top one.
+    pub fn shown(&self) -> &Texture {
+        &self.out.tex
+    }
+
+    /// frame() without reading it back: it stays on the card (shown(), Handover).
+    pub fn draw_frame(&mut self, f: &Features, i: usize, a: &mut Scene, mut b: Option<&mut Scene>, circle: Option<&mut Scene>, shot: &Shot) {
         self.spec.write(&f.spec_slab(i));
         self.spec.mipmaps();
         self.wave.write(&bytes_of(&f.wave(i)));
@@ -606,15 +621,18 @@ impl Engine {
         }
         self.disc = disc.at;
         let post = Post::between(&a.post, &b.as_deref().unwrap_or(a).post, mix);
-        // first the ring layer: a world may mirror it (u_ring)
+        // first the ring layer: a world may mirror it (u_ring). Where nothing of it would be seen it is black, not drawn.
+        let unseen = (a.ringless && b.as_deref().is_none_or(|b| b.ringless)).then(|| self.black.clone());
         let ring: Option<&Scene> = match circle {
             Some(c) => {
-                self.draw(c, f, i, &u, &disc, kick_light, shot, None);
+                if unseen.is_none() {
+                    self.draw(c, f, i, &u, &disc, kick_light, shot, None);
+                }
                 Some(c)
             }
             None => None,
         };
-        let ring_tex = ring.map(Scene::drawn);
+        let ring_tex = ring.map(|c| unseen.as_deref().unwrap_or_else(|| c.drawn()));
         let drew_a = mix < 0.999 || a.feedback;
         if drew_a {
             self.draw(a, f, i, &u, &disc, kick_light, shot, ring_tex);
@@ -640,9 +658,8 @@ impl Engine {
         let disc_light = [sa, sb].map(|s| f64::from(u8::from(lit && (s.meta.on("disc_light") || (self.badge_light == 2 && s.meta.on("disc_meter"))))));
         let mut track = self.lyrics.take();
         let time = i as f64 / f.fps as f64;
-        let out = self.finish(ta.drawn(), tb.drawn(), mix, &post, &u, time, i, shot, ring_tex, vis_use, disc_light, &disc, kick_light, track.as_mut());
+        self.finish(ta.drawn(), tb.drawn(), mix, &post, &u, time, i, shot, ring_tex, vis_use, disc_light, &disc, kick_light, track.as_mut());
         self.lyrics = track;
-        out
     }
 
     /// Render one scene into its own texture. ring: this frame's ring layer, for a world that shows it a second time (a
@@ -787,7 +804,7 @@ impl Engine {
         disc: &Disc,
         kick_light: f64,
         lyrics: Option<&mut Track>,
-    ) -> Vec<u8> {
+    ) {
         let gl = &self.ctx.gl;
         let (kick, imp, big, build) = (u.kick, u.impact, u.big, u.build);
         let (kl, cam, fl) = (kick_light, self.react.camera, self.react.flash);
@@ -861,7 +878,6 @@ impl Engine {
         }
         p.select(); // (making a line's picture leaves the program selected, but it costs nothing to say so)
         p.draw(glow::TRIANGLES, 0, FULL);
-        self.out.read()
     }
 
     /// The final pass's program, for the lyrics' uniforms.

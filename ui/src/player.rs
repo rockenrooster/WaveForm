@@ -1,6 +1,5 @@
 //! A whole song in memory, played through waveOut: it starts anywhere at once, and its position is the sound's own
-//! clock (the samples the device has played), not the app's. The lyric timing editor uses it
-//! (docs/LYRIC_TIMING_PLAN.md section 10); the Drops sheet keeps its short clips.
+//! clock (the samples the device has played), not the app's. `sound::SongSound` holds one for whatever plays a song.
 
 use std::path::Path;
 use std::ptr::{addr_of, null_mut};

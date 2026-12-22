@@ -294,7 +294,7 @@ fn all_visuals(args: &[String]) -> Result<ExitCode, String> {
         let out = dst.join(format!("{k:02} {shown}.mp4"));
         let look = picker.choose(&name, !f.drops.is_empty(), &mut serde_json::Map::new(), &mut Random::new(k as u64), Some(feel), Some(id), None)?;
         println!("[{}/{}] {shown}: {}", n + 1, ids.len(), crate::runner::describe(&look));
-        let made = crate::pipeline::render_song(&root, &song, &out, &cfg, &f, &look, &mut |_, _| ())?;
+        let made = crate::pipeline::render_song(&root, &song, &out, &cfg, &f, &look, &mut |_, _| std::time::Duration::ZERO)?;
         println!("      done in {:.0} s -> {}  flash {:.1}/s", made.seconds, out.display(), made.flash);
     }
     println!("{}", dst.display());

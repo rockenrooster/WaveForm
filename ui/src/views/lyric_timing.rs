@@ -5,7 +5,6 @@
 //! WaveForm never times again. The owner: "a nice intuitive interface so that users can time the lyrics themselves".
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Align2, Color32, CursorIcon, FontId, Key, Layout, Modifiers, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
@@ -13,15 +12,14 @@ use serde_json::{Value, json};
 
 use crate::App;
 use crate::model::Lyrics;
-use crate::player::{Player, Sound};
+use crate::player::Player;
+use crate::sound::{SongSound, TAP_LEAD_S};
 use crate::theme::{self, CAUTION, CYAN, ERROR, HAIRLINE, HAIRLINE_HOVER, HOVER, PRESSED, QUIET, R_CONTROL, R_PANEL, RAISED, TEXT, VIOLET};
 
 /// Heard before a line.
 const PRE_ROLL_S: f64 = 2.0;
 /// Heard before the line above, in tap through.
 const TAP_PRE_ROLL_S: f64 = 3.0;
-/// Taken off every Enter: the key, the frame and the sound card are that late together (late is worse than early).
-const TAP_LEAD_S: f64 = 0.06;
 const NUDGE_S: f64 = 0.1;
 const NUDGE_BIG_S: f64 = 0.5;
 const SAVE_AFTER_S: f64 = 1.0;
@@ -35,8 +33,6 @@ const REPLAY_AFTER_S: f64 = 0.35;
 const MUSIC_S: f64 = 6.0;
 const UNDO_STEPS: usize = 100;
 const ROW_H: f32 = 34.0;
-/// In the name of the file a whole song is cut to.
-const WHOLE: &str = "-whole-";
 const MUSIC_ROW_H: f32 = 22.0;
 /// The width of They're right, at the right end of the row over the lines; and of It's right, left of the marks' count.
 const KEEP_W: f32 = 104.0;
@@ -332,18 +328,6 @@ struct Tap {
 }
 
 #[derive(Default)]
-enum Audio {
-    #[default]
-    None,
-    /// The whole song asked of the engine, as a WAV file, and when.
-    Asked(PathBuf, Instant),
-    /// Read into memory off the window's thread, with its loudness.
-    Reading(Receiver<Result<(Sound, Vec<f32>), String>>),
-    Ready(Player),
-    Failed(String),
-}
-
-#[derive(Default)]
 pub struct Editor {
     /// The editor shows (in the Lyrics sheet's place).
     pub open: bool,
@@ -357,10 +341,7 @@ pub struct Editor {
     /// What Undo took back, for Redo (Ctrl+Y, Ctrl+Shift+Z); a new change empties it.
     future: Vec<Vec<Line>>,
     tap: Option<Tap>,
-    audio: Audio,
-    /// The song the sound is of.
-    audio_song: Option<String>,
-    level: Vec<f32>,
+    pub sound: SongSound,
     /// A drag on the song bar: the time under the pointer.
     scrub: Option<f64>,
     /// Earlier or Later pressed: when last, and whether the song was paused before.
@@ -391,8 +372,6 @@ pub struct Editor {
     /// Where a timing that could not be saved is kept on disk until it is (the app's data folder; none in tests unless
     /// set): a crash or a shutdown then costs nothing, and WaveForm sends it again when it starts.
     pub unsaved_dir: Option<PathBuf>,
-    /// A development aid for screenshots: the song shown as playing at this second, without sound.
-    fake_at: Option<f64>,
 }
 
 /// What a save sends.
@@ -566,51 +545,31 @@ impl Editor {
     }
 
     fn player(&mut self) -> Option<&mut Player> {
-        match &mut self.audio {
-            Audio::Ready(p) => Some(p),
-            _ => None,
-        }
+        self.sound.player()
     }
 
     fn playing(&self) -> bool {
-        self.fake_at.is_some() || matches!(&self.audio, Audio::Ready(p) if p.playing())
+        self.sound.playing()
     }
 
-    /// The playhead: where the sound is, or where it stopped.
+    /// The playhead: where the sound is, or where it stopped; under the pointer while the song bar is dragged.
     fn now(&self) -> Option<f64> {
-        if let Some(t) = self.fake_at.or(self.scrub) {
-            return Some(t);
-        }
-        match &self.audio {
-            Audio::Ready(p) => Some(p.position()),
-            _ => None,
-        }
+        self.sound.fake_at.or(self.scrub).or_else(|| self.sound.now())
     }
 
     fn seconds(&self, fallback: f64) -> f64 {
-        match &self.audio {
-            Audio::Ready(p) => p.seconds(),
-            _ => fallback,
-        }
+        self.sound.seconds().unwrap_or(fallback)
     }
 
     fn play(&mut self, t: f64) {
         self.pause_at = None;
-        self.fake_at = None;
-        if let Audio::Ready(p) = &mut self.audio
-            && let Err(e) = p.play_from(t)
-        {
-            self.audio = Audio::Failed(e);
-        }
+        self.sound.play(t);
     }
 
     fn pause(&mut self) {
         self.pause_at = None;
         self.replay = None;
-        self.fake_at = None;
-        if let Some(p) = self.player() {
-            p.pause();
-        }
+        self.sound.pause();
     }
 
     fn remember(&mut self) {
@@ -674,7 +633,7 @@ impl Editor {
     }
 
     fn sound_ready(&self) -> bool {
-        matches!(self.audio, Audio::Ready(_)) || self.fake_at.is_some()
+        self.sound.ready()
     }
 
     /// Sets the selected line's start, with a note when it could not go where it was asked. Returns whether the lines
@@ -729,59 +688,9 @@ impl App {
         self.fetch_lyric_sound(&song);
     }
 
-    /// The whole song, once, from the engine (a WAV file it cuts), read into memory.
+    /// The whole song, once, from the engine, read into memory.
     fn fetch_lyric_sound(&mut self, song: &str) {
-        let e = &mut self.lyrics.editor;
-        if e.audio_song.as_deref() == Some(song) && !matches!(e.audio, Audio::None | Audio::Failed(_)) {
-            return;
-        }
-        e.audio = Audio::None;
-        e.level.clear();
-        e.audio_song = Some(song.to_string());
-        let Some(engine) = &self.engine else {
-            e.audio = Audio::Failed("the engine is not running".into());
-            return;
-        };
-        let key: String = song.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
-        // Each ask its own file: a song chosen again while its first cut is still coming is not written over meanwhile.
-        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let out = crate::cache::data_dir().join("audio").join(format!("{key}{WHOLE}{}-{n}.wav", std::process::id()));
-        e.audio = Audio::Asked(out.clone(), Instant::now());
-        engine.audio(song, 0.0, 1800.0, &out); // the engine cuts what there is, up to 30 minutes
-    }
-
-    /// Returns true when the clip was the editor's.
-    pub fn lyric_audio_arrived(&mut self, asked: &PathBuf, result: &Result<(PathBuf, f64), String>, ctx: &egui::Context) -> bool {
-        let e = &mut self.lyrics.editor;
-        if !matches!(&e.audio, Audio::Asked(out, _) if out == asked) {
-            // A whole song cut for a song no longer shown (another was chosen, the sheet closed): tens of MB, gone.
-            if asked.file_name().is_some_and(|n| n.to_string_lossy().contains(WHOLE)) {
-                if let Ok((path, _)) = result {
-                    let _ = std::fs::remove_file(path);
-                }
-                return true;
-            }
-            return false;
-        }
-        match result {
-            Ok((path, _)) => {
-                let (tx, rx) = channel();
-                let (path, ctx) = (path.clone(), ctx.clone());
-                std::thread::spawn(move || {
-                    let read = Sound::read_wav(&path).map(|s| {
-                        let level = s.level(2400);
-                        (s, level)
-                    });
-                    let _ = std::fs::remove_file(&path);
-                    let _ = tx.send(read);
-                    ctx.request_repaint();
-                });
-                e.audio = Audio::Reading(rx);
-            }
-            Err(message) => e.audio = Audio::Failed(message.clone()),
-        }
-        true
+        self.lyrics.editor.sound.fetch(self.engine.as_ref(), song);
     }
 
     /// The engine has answered with the song's lyrics (the sheet's own requests): a song chosen in the editor's song
@@ -861,12 +770,9 @@ impl App {
     /// The engine was replaced (Try again on the problems screen): a sound it was cutting never comes. Asked again.
     pub(crate) fn lyric_engine_restarted(&mut self) {
         let e = &mut self.lyrics.editor;
-        if !matches!(e.audio, Audio::Asked(..)) {
-            return;
-        }
-        e.audio = Audio::None;
-        let song = e.audio_song.clone().filter(|_| e.open);
-        if let Some(song) = song {
+        if e.sound.lost()
+            && let Some(song) = e.sound.song.clone().filter(|_| e.open)
+        {
             self.fetch_lyric_sound(&song);
         }
     }
@@ -894,11 +800,8 @@ impl App {
 
     /// The sound goes with the sheet (a whole song in memory).
     pub fn drop_lyric_sound(&mut self) {
-        let e = &mut self.lyrics.editor;
-        e.audio = Audio::None;
-        e.audio_song = None;
-        e.level.clear();
-        e.open = false;
+        self.lyrics.editor.sound.clear();
+        self.lyrics.editor.open = false;
     }
 
     /// Done, or Esc: saved, the sound stopped, back to the Lyrics sheet.
@@ -1218,27 +1121,10 @@ impl App {
     /// Called from `logic` too, so it goes on while the window is minimized.
     pub(crate) fn lyric_tick(&mut self, ctx: &egui::Context) {
         let e = &mut self.lyrics.editor;
-        if let Audio::Asked(_, since) = &e.audio {
-            // The engine cuts a song in seconds. Stuck (a drive gone, a broken file): said, with Try again.
-            if since.elapsed() > Duration::from_secs(150) {
-                e.audio = Audio::Failed("the song took too long to cut".into());
-            } else {
-                ctx.request_repaint_after(Duration::from_secs(1));
-            }
-        }
-        if let Audio::Reading(rx) = &e.audio {
-            match rx.try_recv() {
-                Ok(Ok((sound, level))) => {
-                    let mut player = Player::new(sound);
-                    if !e.lines.is_empty() {
-                        player.set_position(play_point(&e.lines, e.selected));
-                    }
-                    e.level = level;
-                    e.audio = Audio::Ready(player);
-                }
-                Ok(Err(message)) => e.audio = Audio::Failed(message),
-                Err(TryRecvError::Disconnected) => e.audio = Audio::Failed("the song could not be read".into()),
-                Err(TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(50)),
+        if e.sound.tick(ctx) && !e.lines.is_empty() {
+            let point = play_point(&e.lines, e.selected);
+            if let Some(p) = e.player() {
+                p.set_position(point);
             }
         }
         if let Some((at, was_paused)) = e.replay
@@ -1290,7 +1176,7 @@ impl App {
         let seconds = self.lyrics.editor.seconds(self.song_seconds(&song)).max(1.0);
         // How late a line may start: the sound's length once it is here (until then a length from the song list could
         // pull a late line back).
-        let limit = if matches!(self.lyrics.editor.audio, Audio::Ready(_)) && self.lyric_sound_cut().is_none() { seconds } else { f64::INFINITY };
+        let limit = if self.lyrics.editor.sound.seconds().is_some() && self.lyric_sound_cut().is_none() { seconds } else { f64::INFINITY };
         self.lyric_tick(ui.ctx());
         self.lyric_keys(ui.ctx(), limit);
         let (w, h) = (full.width(), full.height());
@@ -1358,8 +1244,7 @@ impl App {
     /// their times (Earlier, Later and a tap are not held to the sound's end), and the row over the lines says so.
     fn lyric_sound_cut(&self) -> Option<f64> {
         let e = &self.lyrics.editor;
-        let Audio::Ready(p) = &e.audio else { return None };
-        let end = p.seconds();
+        let end = e.sound.seconds()?;
         let song = self.lyrics.song.as_deref().unwrap_or_default();
         let longer = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| s.title == song)).is_some_and(|s| s.seconds > end + 5.0);
         (longer || e.lines.iter().any(|l| l.t0.is_some_and(|t| t > end + 0.5))).then_some(end)
@@ -1390,10 +1275,7 @@ impl App {
         let y = rect.center().y;
         let n = e.lines.len();
         let timed = e.timed();
-        let failed = match &e.audio {
-            Audio::Failed(why) => Some(why.clone()),
-            _ => None,
-        };
+        let failed = e.sound.failed().map(str::to_string);
         if let Some(why) = failed {
             let room = rect.width() - if e.to_check() > 0 { 220.0 } else { 0.0 };
             let galley = painter.layout(format!("The song cannot be played: {why}"), theme::small(), CAUTION, room.max(100.0));
@@ -1616,7 +1498,7 @@ impl App {
     fn lyric_song_row(&mut self, ui: &mut Ui, rect: Rect, seconds: f64) {
         let painter = ui.painter().clone();
         let e = &self.lyrics.editor;
-        let failed = matches!(e.audio, Audio::Failed(_));
+        let failed = e.sound.failed().is_some();
         let ready = e.sound_ready();
         let now = e.now();
         let time = match now {
@@ -1637,13 +1519,13 @@ impl App {
         let x_of = |t: f64| bar.left() + 2.0 + ((t / seconds).clamp(0.0, 1.0) as f32) * (bar.width() - 4.0);
         let t_of = |x: f32| (((x - bar.left() - 2.0) / (bar.width() - 4.0)).clamp(0.0, 1.0) as f64) * seconds;
         // The loudness, one column a point.
-        if !e.level.is_empty() {
-            let n = e.level.len();
+        if !e.sound.level.is_empty() {
+            let n = e.sound.level.len();
             let (mid, half) = (bar.top() + 17.5, 13.5);
             let cols = (bar.width() - 4.0).max(1.0) as usize;
             for c in 0..cols {
                 let k = (c * n / cols).min(n - 1);
-                let v = e.level[k];
+                let v = e.sound.level[k];
                 let x = bar.left() + 2.0 + c as f32 + 0.5;
                 let color = theme::accent_at(v * v).gamma_multiply(0.55);
                 painter.vline(x, (mid - half * v)..=(mid + half * v).max(mid - half * v + 1.0), Stroke::new(1.0, color));
@@ -1721,7 +1603,7 @@ impl App {
     fn lyric_buttons(&mut self, ui: &mut Ui, rect: Rect, seconds: f64, any: bool) {
         let e = &self.lyrics.editor;
         let ready = e.sound_ready() && any;
-        let getting = matches!(e.audio, Audio::Asked(..) | Audio::Reading(_) | Audio::None) && e.fake_at.is_none();
+        let getting = !e.sound.ready() && e.sound.failed().is_none();
         let playing = e.playing();
         let slot = |x: f32, width: f32| Rect::from_min_size(pos2(rect.left() + x, rect.top()), vec2(width, rect.height()));
         let from_right = |x: f32, width: f32| Rect::from_min_size(pos2(rect.right() - x - width, rect.top()), vec2(width, rect.height()));
@@ -1752,7 +1634,7 @@ impl App {
         let has_time = e.lines.get(e.selected).is_some_and(|l| l.t0.is_some());
         let can_undo = !e.history.is_empty();
         let play_style = if none_timed { Style::Plain } else { Style::Accent };
-        let failed = matches!(e.audio, Audio::Failed(_));
+        let failed = e.sound.failed().is_some();
         if getting && any {
             key_button(ui, slot(0.0, 136.0), "Getting the song…", None, Icon::None, Style::Plain, false, "timing-play");
         } else if failed {
@@ -1834,7 +1716,7 @@ impl App {
             e.reveal = true;
         }
         if let Some(t) = var("WAVEFORM_TIMING_AT") {
-            e.fake_at = Some(t);
+            e.sound.fake_at = Some(t);
         }
     }
 }
@@ -2100,9 +1982,11 @@ mod tests {
     }
 
     /// The editor driven as a person would: frames of the real view with keys and clicks, no window and no engine.
-    /// The playhead is `fake_at` (no sound), or a real player of silence (`silent`).
+    /// The playhead is the sound's `fake_at` (no sound), or a real player of silence (`silent`).
     mod drive {
         use super::*;
+        use crate::player::Sound;
+        use crate::sound::Audio;
         use crate::model::TimedLine;
         use egui::{Event, PointerButton, RawInput};
 
@@ -2138,7 +2022,7 @@ mod tests {
             /// The song as silence of `seconds`, played through the sound device.
             pub fn silent(&mut self, seconds: f64) {
                 let e = &mut self.app.lyrics.editor;
-                e.audio = Audio::Ready(Player::new(Sound { samples: vec![0; (48000.0 * seconds) as usize * 2], rate: 48000, channels: 2 }));
+                e.sound.audio = Audio::Ready(Player::new(Sound { samples: vec![0; (48000.0 * seconds) as usize * 2], rate: 48000, channels: 2 }));
             }
 
             pub fn e(&mut self) -> &mut Editor {
@@ -2241,7 +2125,7 @@ mod tests {
         d.e().lines[1].out = true;
         d.e().tap = Some(Tap { taps: Vec::new() });
         d.e().selected = 0;
-        d.e().fake_at = Some(9.0);
+        d.e().sound.fake_at = Some(9.0);
         d.key(Key::Enter);
         assert_eq!(d.e().selected, 2, "the next line the video shows");
         assert_eq!(d.starts()[1], Some(14.0), "the one left out keeps its time");
@@ -2274,9 +2158,9 @@ mod tests {
     fn a_tap_stopped_by_the_line_above_is_said_in_the_banner() {
         let mut d = Drive::new(&six(), Some("auto"));
         d.e().tap = Some(Tap { taps: Vec::new() });
-        d.e().fake_at = Some(9.0);
+        d.e().sound.fake_at = Some(9.0);
         d.key(Key::Enter);
-        d.e().fake_at = Some(8.5); // the next tap before the line above: too early
+        d.e().sound.fake_at = Some(8.5); // the next tap before the line above: too early
         d.key(Key::Enter);
         assert_eq!(d.starts()[1], Some(8.99));
         let words = d.e().stop_words().unwrap_or_default();
@@ -2428,7 +2312,7 @@ mod tests {
     fn a_held_key_acts_once() {
         let mut d = Drive::new(&six(), Some("auto"));
         d.e().tap = Some(Tap { taps: Vec::new() });
-        d.e().fake_at = Some(9.0);
+        d.e().sound.fake_at = Some(9.0);
         d.frame(vec![press(Key::Enter, false)]);
         for _ in 0..4 {
             d.frame(vec![press(Key::Enter, true)]); // the key held: Windows repeats it
@@ -2478,7 +2362,7 @@ mod tests {
         d.e().selected = 0;
         d.key(Key::E);
         assert_eq!(d.e().lines[0].end, None, "only while the song plays");
-        d.e().fake_at = Some(14.06);
+        d.e().sound.fake_at = Some(14.06);
         d.key(Key::E);
         let l = d.e().lines[0].clone();
         assert!(near(l.end, 14.0), "the playhead, less the key's lateness: {:?}", l.end);
@@ -2487,7 +2371,7 @@ mod tests {
         assert_eq!(l.check, None, "set by hand: its mark goes");
         let lines = d.e().lines.clone();
         assert_eq!((lit(&lines, 15.4), lit(&lines, 15.6)), (Some(0), None), "on screen until 1.5 s after it has been sung");
-        d.e().fake_at = Some(25.0);
+        d.e().sound.fake_at = Some(25.0);
         d.click(pos2(498.0 + 52.0, drive::H - 18.0)); // the button does what E does
         assert_eq!(d.e().lines[0].end, Some(20.0), "not past the next line's start");
         d.key_with(Key::Z, Modifiers::COMMAND);
@@ -2630,21 +2514,6 @@ mod tests {
         d.click(Drive::row(6));
         d.key(Key::ArrowRight);
         assert_eq!(d.starts()[6], Some(400.1));
-    }
-
-    #[test]
-    fn a_whole_song_cut_for_a_song_gone_is_deleted() {
-        let mut d = Drive::new(&six(), Some("auto"));
-        let dir = std::env::temp_dir().join(format!("waveform-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join(format!("Other{WHOLE}1.wav"));
-        std::fs::write(&file, b"RIFF").unwrap();
-        let ctx = egui::Context::default();
-        assert!(d.app.lyric_audio_arrived(&file, &Ok((file.clone(), 0.0)), &ctx));
-        assert!(!file.exists());
-        let clip = dir.join("drop-clip.wav");
-        assert!(!d.app.lyric_audio_arrived(&clip, &Ok((clip.clone(), 0.0)), &ctx), "the Drops sheet's clips are not the editor's");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn show(d: &mut Drive, what: &str) {

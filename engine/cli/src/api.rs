@@ -32,7 +32,8 @@
 //!
 //! Events (render), in order: plan, then per song: song, look, progress..., done | failed; and end, always last. To stop a
 //! render, kill the process and its children (ffmpeg): the unfinished video is a .part.mp4 that the next render of that song
-//! deletes. The settings that can be changed are SETTINGS below; the rest of config.toml is the engine's and stays in that file.
+//! deletes. To pause it, leave stdin open after the job and send a line {"pause": true}: it stops between two frames, says {"event":
+//! "paused"} and leaves the graphics card alone; {"pause": false}: {"event": "resumed"}, and it goes on. The settings that can be changed are SETTINGS below; the rest of config.toml is the engine's and stays in that file.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
@@ -43,15 +44,16 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 use waveform_core::analysis::RATE;
-use waveform_core::analysis::drops::{Kept, NextStart, last_start};
+use waveform_core::analysis::drops::{Kept, NextStart, last_start, pin_time};
 use waveform_core::analysis::project::project;
 use waveform_core::{cache, colors, config, looks, lyrics as lyr, py, scenes, timing};
 use waveform_image::pil::Filter;
 use waveform_image::{cover, file};
 use waveform_media::encode;
 
-use crate::pipeline::title_of;
-use crate::runner::{Job, MB_PER_S, Redo, World, preflight, run, saved_look};
+use crate::pipeline::{card_names, title_of};
+use crate::lines::{Hold, Lines};
+use crate::runner::{Front, Job, MB_PER_S, Redo, World, is_song, preflight, run, saved_look, side_look};
 use crate::stage::{cover_art, load_cover};
 use crate::{guarded, speech, stills, win};
 
@@ -64,11 +66,12 @@ enum Kind {
     OneOf(&'static [&'static str]),
     Files,
     Rings,
+    Looks,
 }
 
 /// What a front end may set (user.json, and a job's "settings"). Everything else in config.toml is left to that file: the drop
 /// list, the pins, the quality tables.
-const SETTINGS: [(&[&str], Kind); 25] = [
+const SETTINGS: [(&[&str], Kind); 28] = [
     (&["songs_dir"], Kind::Text),
     (&["output_dir"], Kind::Text),
     (&["added_songs"], Kind::Files), // song files from anywhere, only read (dropped on the app)
@@ -88,12 +91,15 @@ const SETTINGS: [(&[&str], Kind); 25] = [
     (&["look", "cover_recolor"], Kind::Switch), // the cover in the middle in each look's colours (false: as it is)
     (&["look", "circle"], Kind::Switch),
     (&["look", "rings"], Kind::Rings), // {visual id: ring style}: the ring that look is made with; a look not in it gets the one that suits each song
+    (&["look", "favourites"], Kind::Looks), // visual ids the app shows first
+    (&["look", "hidden"], Kind::Looks),     // visual ids the app puts away: "Fits each song" does not choose them
     (&["look", "lyrics"], Kind::Switch), // lyrics in the video, when a song has them
     (&["look", "lyrics_style"], Kind::OneOf(&lyr::STYLES)),
     (&["look", "lyrics_room"], Kind::Switch), // the figure moves up a little in a song with lyrics
     (&["look", "title_pairing"], Kind::Switch),
     (&["title", "show"], Kind::OneOf(&["intro", "always", "off"])),
-    (&["title", "artist"], Kind::Text),
+    (&["title", "artist"], Kind::Text), // every song's; "": each song's own, from its tags
+    (&["title", "tags"], Kind::Switch), // a song's title and artist are read from its file's tags (false: the file's name, no artist)
 ];
 
 /// Rough cost of a song per second of music, by quality, for the app's "about 1.6 GB, 14 min" before a render: render seconds.
@@ -131,6 +137,7 @@ fn number(v: &Value) -> Result<f64, String> {
 fn checked(name: &str, kind: &Kind, v: &Value) -> Result<Value, String> {
     let wrong = match kind {
         Kind::Files if !v.as_array().is_some_and(|a| a.iter().all(Value::is_string)) => "a list of file paths",
+        Kind::Looks if !v.as_array().is_some_and(|a| a.iter().all(Value::is_string)) => "a list of looks",
         Kind::Rings if !v.as_object().is_some_and(|o| o.values().all(Value::is_string)) => "a table of look: ring style",
         Kind::Text | Kind::OneOf(_) if !v.is_string() => "text",
         Kind::Switch if !v.is_boolean() => "true or false",
@@ -248,7 +255,11 @@ fn info(root: &Path) -> Result<i32, String> {
     if win::which("ffprobe").is_some() {
         // without it the preflight below says so in words
         secs = per_song(root, "durations.json", songs, |s| json!(py::round_to(encode::duration(&s.to_string_lossy()), 2)));
-        tagged = per_song(root, "lyric_tags.json", songs, |s| json!(waveform_media::tag_text(&s.to_string_lossy()).is_some()));
+        tagged = per_song(root, "tags.json", songs, |s| {
+            let tags = waveform_media::tags(&s.to_string_lossy());
+            json!({"lyrics": waveform_media::lyrics_in(&tags).is_some(), "title": tags.get("title"), "artist": tags.get("artist")})
+        });
+        let _ = std::fs::remove_file(root.join(".cache").join("lyric_tags.json")); // an older version's
     }
     let quality = cfg["video"]["quality"].as_str().unwrap_or("");
     let mut problems = preflight(root, &cfg, world.songs_dir.as_deref(), quality, world.has_added())?;
@@ -294,7 +305,8 @@ fn info(root: &Path) -> Result<i32, String> {
 /// One song of info's list.
 fn song_row(root: &Path, cfg: &Value, world: &World, s: &Path, secs: &HashMap<PathBuf, Value>, tagged: &HashMap<PathBuf, Value>) -> Value {
     let title = title_of(s);
-    let video = world.done.get(s); // its video: its own, else another of it
+    let videos = world.done.get(s).map(Vec::as_slice).unwrap_or_default();
+    let video = videos.first(); // its video: its own, else another of it
     let look = saved_look(root, video.unwrap_or(&world.out_dir.join(format!("{title}.mp4"))));
     let lrc = lyr::path_for(root, &title);
     let at = std::fs::metadata(&lrc).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok());
@@ -305,18 +317,21 @@ fn song_row(root: &Path, cfg: &Value, world: &World, s: &Path, secs: &HashMap<Pa
         checks = lyr::checks_of(&body).keys().filter(|k| !gone.contains(k)).count();
         unmarked = timing::is_auto(&body) && timing::rules_of(&body).unwrap_or(0) < 3;
     }
-    let written = || tagged.get(s) == Some(&Value::Bool(true)) || timing::text_path(root, &title).is_file();
+    let tag = |k: &str| tagged.get(s).map_or(&Value::Null, |t| &t[k]);
+    let (name, artist) = card_names(cfg, s, tag("title").as_str(), tag("artist").as_str());
+    let written = || tag("lyrics") == &Value::Bool(true) || timing::text_path(root, &title).is_file();
     let lyrics = if stamp > 0 { Some("timed") } else { written().then_some("written") };
     let off = cfg["lyrics_off"].as_array().is_some_and(|a| a.iter().any(|t| *t == title));
-    json!({"title": title, "file": s.to_string_lossy(), "added": s.parent() != world.songs_dir.as_deref(), "done": video.is_some(),
+    json!({"title": title, "name": name, "artist": artist, "file": s.to_string_lossy(), "added": s.parent() != world.songs_dir.as_deref(), "done": video.is_some(),
            "video": video.map(|v| v.to_string_lossy()),
+           "videos": videos.iter().map(|v| json!({"path": v.to_string_lossy(), "look": side_look(v).map(|l| l.main)})).collect::<Vec<_>>(),
            "look": look.map(|l| json!({"main": l.main, "circle": l.circle, "palette": l.palette, "seed": l.seed})),
            "drops": cfg["drops"][&title], "kept": kept_list(s, cfg), "seconds": secs.get(s).cloned().unwrap_or(json!(180.0)),
            "lyrics": lyrics, "lyrics_stamp": stamp, "lyrics_checks": checks, "lyrics_unmarked": unmarked, "lyrics_on": !off,
            "lyrics_style": cfg["lyrics_styles"][&title], "colors": cfg["colors"][&title]})
 }
 
-fn render(root: &Path, job: &Value) -> Result<i32, String> {
+fn render(root: &Path, job: &Value, rest: Lines) -> Result<i32, String> {
     let over = given(job.get("settings")).map_or_else(|| Ok(json!({})), clean)?;
     let mut cfg = config::load(root, Some(&over), true)?;
     if let Some(rings) = config::get(&over, &["look", "rings"]) {
@@ -360,7 +375,9 @@ fn render(root: &Path, job: &Value) -> Result<i32, String> {
         Some(_) => return Err("\"redo\" must be skip, new or keep".into()),
     };
     let seed = seed_of(job.get("seed"))?;
-    run(root, &Job { songs, look, redo, quality, seed }, &mut cfg, &world, false, Some(&|e| say(&e)))
+    let hear = |e: Value| say(&e);
+    let hold = Hold::new(rest, &hear);
+    run(root, &Job { songs, look, redo, quality, seed }, &mut cfg, &world, false, Some(&Front { hear: &hear, hold: &|| hold.wait() }))
 }
 
 /// A look's variation as a request gives it: 0..1, kept to the four decimals a look has; None: none given.
@@ -530,6 +547,12 @@ fn settings(root: &Path, all: &Value) -> Result<i32, String> {
     if !folder("songs_dir").is_empty() && config::inside(&root.join(folder("output_dir")), Path::new(folder("songs_dir"))) {
         return Err("The videos folder cannot be the songs folder or inside it: the songs folder is only read.".into());
     }
+    // A song added whose name another one in the list has gets a title of its own, and keeps it while it is on the list
+    let before = old.get("added_songs").and_then(Value::as_array).cloned().unwrap_or_default();
+    let titles = song_titles(root, &merged, old.get("song_titles"), &before);
+    if !titles.is_empty() {
+        new.insert("song_titles".into(), Value::Object(titles));
+    }
     // What the app keeps per song (drops and the finder's they keep as found, lyrics off, their styles, ( ) left out, colours)
     // stays
     for kept in ["drops", "found_drops", "lyrics_off", "lyrics_styles", "lyrics_no_parens", "colors"] {
@@ -544,6 +567,49 @@ fn settings(root: &Path, all: &Value) -> Result<i32, String> {
     write_user(root, new)?;
     say(&json!({"saved": user_file(root).to_string_lossy(), "settings": in_force(&config::load(root, None, true)?)}));
     Ok(0)
+}
+
+/// The titles of songs added whose file's name another, different song has already ({path: title}, user.json "song_titles"): the
+/// name with its folder's, "01 Intro - Night Drive". Everything of a song is kept by its title, so two songs of one name were one, and
+/// the second was never listed. Of two, the one that was there first keeps the plain name. Not another song: one in the same folder, or as
+/// long to a second (another format, or a copy, of the same one): the better file is read, as before. `kept`: the titles given
+/// before, which stay with their songs while those are on the list; `before`: the songs added before this save.
+fn song_titles(root: &Path, cfg: &Value, kept: Option<&Value>, before: &[Value]) -> Map<String, Value> {
+    let path_of = |s: &str| PathBuf::from(config::expand(s));
+    let same = |a: &Path, b: &Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
+    let added: Vec<PathBuf> = cfg["added_songs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(path_of).collect();
+    let old: Vec<PathBuf> = before.iter().filter_map(Value::as_str).map(path_of).collect();
+    let mut titles = Map::new();
+    for (path, title) in kept.and_then(Value::as_object).into_iter().flatten() {
+        if added.iter().any(|p| same(p, &path_of(path))) {
+            titles.insert(path.clone(), title.clone());
+        }
+    }
+    let given = |titles: &Map<String, Value>, p: &Path| titles.iter().find(|t| same(&path_of(t.0), p)).and_then(|t| t.1.as_str().map(str::to_owned));
+    let out_dir = root.join(cfg["output_dir"].as_str().unwrap_or("output"));
+    let folder = cfg["songs_dir"].as_str().filter(|d| !d.is_empty()).map(|d| config::songs_in(Path::new(d))).unwrap_or_default();
+    // the folder's songs first, then those added before, then the new ones, in their order
+    let there = added.iter().filter(|p| is_song(p) && !config::inside(p, &out_dir));
+    let (first, then): (Vec<_>, Vec<_>) = there.partition(|p| old.iter().any(|o| same(o, p)));
+    let mut have: Vec<(String, PathBuf)> = folder.iter().map(|p| (title_of(p).to_lowercase(), p.clone())).collect();
+    for p in first.into_iter().chain(then) {
+        let title = given(&titles, p).unwrap_or_else(|| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+        let other = have.iter().find(|h| h.0 == title.to_lowercase()).map(|h| h.1.clone());
+        let another = other.is_some_and(|o| {
+            let length = |p: &Path| encode::duration(&p.to_string_lossy());
+            !same(&o, p) && o.parent() != p.parent() && (length(&o) - length(p)).abs() > 1.0
+        });
+        if !another {
+            have.push((title.to_lowercase(), p.clone()));
+            continue;
+        }
+        let album = p.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "2".into());
+        let name = |n: usize| if n == 1 { format!("{title} - {album}") } else { format!("{title} - {album} {n}") };
+        let own = (1..).map(name).find(|t| !have.iter().any(|h| h.0 == t.to_lowercase())).unwrap();
+        have.push((own.to_lowercase(), p.clone()));
+        titles.insert(p.to_string_lossy().into_owned(), json!(own));
+    }
+    titles
 }
 
 /// Seconds as the settings write a soft drop's: two decimals (113.00), three when the millisecond is not 0.
@@ -562,7 +628,7 @@ fn drop_entry(x: &Value, seconds: f64, last: Option<f64>) -> Result<(f64, Value)
     let said = py::show(x);
     let small = said.to_lowercase();
     let soft = x.is_string() && py::strip(&small).ends_with("soft");
-    let t = py::to_float(py::strip(&small.replace("soft", ""))).ok_or_else(|| format!("\"{said}\" is not a drop: a time in seconds, or \"<seconds> soft\""))?;
+    let t = py::to_float(py::strip(&small.replace("soft", ""))).or_else(|| pin_time(&said).map(|p| p.0)).ok_or_else(|| format!("\"{said}\" is not a drop: a time in seconds, or \"<seconds> soft\""))?;
     let ms = if t.is_finite() { (t * 1000.0).round_ties_even() } else { 0.0 }; // kept to the millisecond, and judged so
     if ms <= 0.0 || t >= seconds {
         return Err(format!("a drop at {t:.3} s is outside the song (0 to {seconds:.1} s)"));
@@ -582,7 +648,7 @@ fn kept_json(kept: &Kept) -> Value {
 /// The drops of the song's list that are still the finder's as it found them, as the engine uses them now: [{"t", "tick",
 /// "end", "next"}], or null.
 fn kept_list(song: &Path, cfg: &Value) -> Value {
-    let pins = cache::pins_of(&cfg["drops"][title_of(song)]);
+    let pins = cache::pins_of(&cfg["drops"][title_of(song)]).ok().flatten();
     cache::kept_drops(song, cfg, pins.as_deref()).map_or(Value::Null, |k| kept_json(&k))
 }
 
@@ -632,6 +698,7 @@ fn timeline(root: &Path, req: &Value) -> Result<i32, String> {
         .collect();
     let mine = user(root)?.get("drops").is_some_and(|d| !d[&title].is_null());
     let pinned = &cfg["drops"][&title];
+    cache::pins_of(pinned).map_err(|e| format!("The drops of \"{title}\" in config.toml: {e}"))?;
     say(&json!({"title": title, "seconds": py::round_to(f.duration, 3), "last": last_start(&heard),
                 "level": peaks.iter().map(|p| py::round_to(p / top, 3)).collect::<Vec<_>>(), "hits": hits, "found": found, "pinned": pinned,
                 "kept": kept_list(&song, &cfg), "file": cache::file_id(&song).map_err(|e| e.to_string())?, "source": source(mine, pinned)}));
@@ -649,7 +716,7 @@ fn found_snapshot(song: &Path, saved: &Value, kept: Option<&Value>, file: Option
         return None;
     }
     let mut snap = json!({"file": now, "rate": RATE, "drops": kept.iter().filter(|e| e.is_object()).collect::<Vec<_>>()});
-    let good = cache::kept_drops(song, &json!({"found_drops": {title_of(song): snap}}), cache::pins_of(saved).as_deref())?;
+    let good = cache::kept_drops(song, &json!({"found_drops": {title_of(song): snap}}), cache::pins_of(saved).ok()?.as_deref())?;
     snap["drops"] = kept_json(&good);
     Some(snap)
 }
@@ -789,20 +856,26 @@ fn command(root: &Path, args: &[String]) -> Result<i32, String> {
         "render" | "still" | "covers" | "settings" | "timeline" | "drops" | "audio" | "lyrics" | "speech" | "colors" | "encoders" => {}
         _ => return Err(format!("say what to do: {COMMANDS} (waveform-engine api)")),
     }
-    let mut src = Vec::new();
-    match args.get(1) {
-        Some(path) => src = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?,
-        None => {
-            std::io::stdin().lock().read_to_end(&mut src).map_err(|e| e.to_string())?;
+    let mut rest = Lines::default();
+    let req: Value = match args.get(1) {
+        None if cmd == "render" => rest.first_json()?.unwrap_or_else(|| json!({})), // stdin stays open: it can be paused
+        from => {
+            let mut src = Vec::new();
+            match from {
+                Some(path) => src = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?,
+                None => {
+                    std::io::stdin().lock().read_to_end(&mut src).map_err(|e| e.to_string())?;
+                }
+            }
+            let src = src.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&src);
+            if src.is_empty() { json!({}) } else { serde_json::from_slice(src).map_err(|e| format!("the request is not JSON: {e}"))? }
         }
-    }
-    let src = src.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&src);
-    let req: Value = if src.is_empty() { json!({}) } else { serde_json::from_slice(src).map_err(|e| format!("the request is not JSON: {e}"))? };
+    };
     if !req.is_object() {
         return Err("the request must be a JSON object".into());
     }
     match cmd {
-        "render" => render(root, &req),
+        "render" => render(root, &req, rest),
         "still" => stills::still(root, &req),
         "covers" => covers(root, &req),
         "settings" => settings(root, &req),
@@ -839,6 +912,7 @@ mod tests {
             (json!({"react": {"camera": true}}), "\"react.camera\" must be a number"),
             (json!({"look": {"rings": {"emblem": 3}}}), "\"look.rings\" must be a table of look: ring style"),
             (json!({"video": {"encoder": "fast"}}), "\"video.encoder\" must be one of: cpu, gpu"),
+            (json!({"look": {"hidden": "ocean"}}), "\"look.hidden\" must be a list of looks"),
             (json!({"look": {"lyrics": 1}}), "\"look.lyrics\" must be true or false"),
             (json!({"added_songs": "x"}), "\"added_songs\" must be a list of file paths"),
             (json!({"quality": {"draft": {}}}), "\"quality\" is not a setting a front end may change"),
@@ -866,6 +940,7 @@ mod tests {
         assert_eq!(entry(json!(31.2344)), Ok(json!(31.234)));
         assert_eq!(entry(json!("45 soft")), Ok(json!("45.00 soft")));
         assert_eq!(entry(json!("30.0834 Soft ")), Ok(json!("30.083 soft")));
+        assert_eq!((entry(json!("0:20.5")), entry(json!("0:45 soft"))), (Ok(json!(20.5)), Ok(json!("45.00 soft"))));
         assert_eq!(entry(json!(0.0004)).unwrap_err(), "a drop at 0.000 s is outside the song (0 to 60.0 s)");
         assert_eq!(entry(json!(50.5)).unwrap_err(), "a drop at 50.500 s is after the music ends: the last place a drop can start is 50.000 s");
         assert_eq!(entry(json!("soon")).unwrap_err(), "\"soon\" is not a drop: a time in seconds, or \"<seconds> soft\"");

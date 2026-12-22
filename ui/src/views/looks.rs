@@ -33,14 +33,27 @@ impl App {
         }
         let no_selection = self.selected.is_empty();
         let default = self.default_look(&info);
-        let shown: Vec<&Visual> = match self.mode {
+        // The gallery in the owner's order: their favourites first, the ones they put away at the end under a line of their own (Pick), or
+        // not at all (Fits each song: the engine does not choose those).
+        let (favourites, hidden) = (self.looks_marked("favourites"), self.looks_marked("hidden"));
+        let away = |v: &&Visual| hidden.contains(&v.id);
+        let mut shown: Vec<&Visual> = match self.mode {
             LookMode::Default => channel_looks(&info),
             // What "Fits each song" can choose from: not the retired ones, nor new ones not approved yet ("pick").
-            LookMode::Fits => info.visuals.iter().filter(|v| v.kind != "legacy" && v.kind != "pick").collect(),
+            LookMode::Fits => info.visuals.iter().filter(|v| v.kind != "legacy" && v.kind != "pick" && !away(v)).collect(),
             LookMode::Pick => info.visuals.iter().collect(),
         };
-        if self.mode == LookMode::Pick && !info.visuals.iter().any(|v| v.id == self.picked) {
-            self.picked = info.visuals.first().map(|v| v.id.clone()).unwrap_or_default();
+        if self.mode != LookMode::Default {
+            shown.sort_by_key(|v| (hidden.contains(&v.id), v.kind == "legacy", !favourites.contains(&v.id))); // (stable: the engine's order within)
+        }
+        let put_away = if self.mode == LookMode::Pick { shown.iter().filter(|v| away(v)).count() } else { 0 };
+        let see_hidden_id = egui::Id::unique("looks put away shown");
+        let see_hidden = ui.data(|d| d.get_temp::<bool>(see_hidden_id)).unwrap_or(false);
+        if put_away > 0 && !see_hidden {
+            shown.retain(|v| !away(v));
+        }
+        if self.mode == LookMode::Pick && !shown.iter().any(|v| v.id == self.picked) {
+            self.picked = shown.first().map(|v| v.id.clone()).unwrap_or_default();
         }
         let chosen: Option<String> = match self.mode {
             LookMode::Pick => Some(self.picked.clone()),
@@ -74,7 +87,7 @@ impl App {
             (_, true) => "No song selected: the pictures are of the last one shown.",
             (LookMode::Fits, _) => "Each song gets the world that suits its mood. Songs with a saved look keep it.",
             (LookMode::Default, _) => "The channel look. Click a version to make it the default.",
-            (LookMode::Pick, _) => "Every song selected gets the look picked here.",
+            (LookMode::Pick, _) => "Every song selected gets the look picked here. Point at one to star it or put it away.",
         };
         views::quiet(ui, hint);
         // Default puts a logo in the middle: say whose, and where to change it.
@@ -115,21 +128,33 @@ impl App {
         let columns = ((width + 8.0) / cell_width).floor().max(2.0) as usize;
         let tile_w = ((width - 8.0 * (columns as f32 - 1.0) - 14.0) / columns as f32).floor();
         let mut picked_now: Option<String> = None;
+        let mut marked: Option<(&str, String)> = None;
+        let mut see_hidden_now = see_hidden;
         egui::ScrollArea::vertical().id_salt("gallery").max_height(gallery_h).auto_shrink([false, true]).show(ui, |ui| {
-            let mut legacy_heading = false;
-            let groups: Vec<Vec<&Visual>> = {
-                let (main, legacy): (Vec<&Visual>, Vec<&Visual>) = shown.iter().partition(|v| v.kind != "legacy");
-                vec![main, legacy]
+            let of = |legacy: bool, hidden: bool| -> Vec<&Visual> {
+                shown.iter().copied().filter(|v| (away(v) && put_away > 0) == hidden && (hidden || (v.kind == "legacy") == legacy)).collect()
             };
-            for group in groups.iter().filter(|g| !g.is_empty()) {
-                if group[0].kind == "legacy" && !legacy_heading {
-                    legacy_heading = true;
+            let heading = |ui: &mut egui::Ui, words: &str| {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    views::quiet(ui, words);
+                    let rect = ui.available_rect_before_wrap();
+                    ui.painter().hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0, theme::HAIRLINE));
+                });
+            };
+            for (words, group) in [("", of(false, false)), ("Legacy", of(true, false)), ("Put away", of(false, true))] {
+                if words == "Put away" && put_away > 0 {
+                    // One line for them, whether they show or not: the way back.
                     ui.add_space(4.0);
+                    let count = if put_away == 1 { "1 look put away".to_string() } else { format!("{put_away} looks put away") };
                     ui.horizontal(|ui| {
-                        views::quiet(ui, "Legacy");
-                        let rect = ui.available_rect_before_wrap();
-                        ui.painter().hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0, theme::HAIRLINE));
+                        views::quiet(ui, count);
+                        if views::button(ui, if see_hidden { "Close" } else { "Show" }).clicked() {
+                            see_hidden_now = !see_hidden;
+                        }
                     });
+                } else if !words.is_empty() && !group.is_empty() {
+                    heading(ui, words);
                 }
                 for row in group.chunks(columns) {
                     ui.horizontal(|ui| {
@@ -151,7 +176,39 @@ impl App {
                             };
                             let failed = path.as_ref().is_some_and(|p| self.failed.contains(p));
                             let waiting = song.is_some() && !failed; // no song: no picture is coming
+                            let (starred, gone) = (favourites.contains(&visual.id), hidden.contains(&visual.id));
+                            let dim = if gone { 0.55 } else { dim };
                             let response = views::tile(ui, tile_w, ready.map(|p| p.as_path()), &name, selected, dim, enabled, waiting);
+                            // The star and the way out, on the picture's corner: on the tile pointed at (or with the keyboard on one of
+                            // them), the star of a favourite always.
+                            if self.mode != LookMode::Default {
+                                let corner = egui::pos2(response.rect.right() - 15.0, response.rect.top() + 15.0);
+                                let (star_id, away_id) = (response.id.with("star"), response.id.with("away"));
+                                let near = ui.rect_contains_pointer(response.rect) || ui.memory(|m| m.has_focus(star_id) || m.has_focus(away_id));
+                                if near {
+                                    let tip = if starred { "A favourite: shown first. Click to take the star back" } else { "Make it a favourite: it is shown first" };
+                                    let star = views::corner_button(ui, star_id, corner, &format!("Favourite: {}", visual.title), starred, |p, c, color| {
+                                        views::star(p, c, 7.0, color, starred)
+                                    });
+                                    if star.on_hover_text(tip).clicked() {
+                                        marked = Some(("favourites", visual.id.clone()));
+                                    }
+                                    let tip = if gone { "Bring it back" } else { "Put it away: not shown here, and not chosen by \"Fits each song\"" };
+                                    let out = views::corner_button(ui, away_id, corner - Vec2::new(26.0, 0.0), &format!("Put away: {}", visual.title), gone, |p, c, color| {
+                                        let line = egui::Stroke::new(1.6, color);
+                                        p.hline(c.x - 5.0..=c.x + 5.0, c.y, line);
+                                        if gone {
+                                            p.vline(c.x, c.y - 5.0..=c.y + 5.0, line); // + : back
+                                        }
+                                    });
+                                    if out.on_hover_text(tip).clicked() {
+                                        marked = Some(("hidden", visual.id.clone()));
+                                    }
+                                } else if starred {
+                                    ui.painter().circle_filled(corner, 9.0, theme::BG.gamma_multiply(0.7));
+                                    views::star(ui.painter(), corner, 6.0, theme::TEXT, true);
+                                }
+                            }
                             let response =
                                 if failed { response.on_hover_text("This picture could not be made") } else { response.on_hover_text(&visual.title) };
                             if response.clicked() {
@@ -162,6 +219,12 @@ impl App {
                 }
             }
         });
+        if see_hidden_now != see_hidden {
+            ui.data_mut(|d| d.insert_temp(see_hidden_id, see_hidden_now));
+        }
+        if let Some((list, id)) = marked {
+            self.mark_look(list, &id);
+        }
         if let Some(id) = picked_now {
             match self.mode {
                 LookMode::Pick => self.picked = id,
@@ -303,6 +366,29 @@ impl App {
         }
     }
 
+    /// The looks on one of the owner's lists (Settings' look.favourites, look.hidden).
+    fn looks_marked(&self, list: &str) -> Vec<String> {
+        let held = self.settings.pointer(&format!("/look/{list}")).and_then(serde_json::Value::as_array);
+        held.into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect()
+    }
+
+    /// Puts a look on one of the lists, or takes it off. A favourite is not put away, and one put away is no favourite.
+    fn mark_look(&mut self, list: &str, id: &str) {
+        let mut held = self.looks_marked(list);
+        let on = !held.iter().any(|v| v == id);
+        held.retain(|v| v != id);
+        if on {
+            held.push(id.to_string());
+            let other = if list == "hidden" { "favourites" } else { "hidden" };
+            let mut rest = self.looks_marked(other);
+            if rest.iter().any(|v| v == id) {
+                rest.retain(|v| v != id);
+                self.set_setting(&["look", other], json!(rest));
+            }
+        }
+        self.set_setting(&["look", list], json!(held));
+    }
+
     /// The version "Default" means: the one just chosen here, before the engine has answered.
     pub fn default_look(&self, info: &crate::model::Info) -> String {
         self.settings.pointer("/look/default").and_then(|v| v.as_str()).unwrap_or(&info.default).to_string()
@@ -333,7 +419,7 @@ impl App {
             }
             ui.label(egui::RichText::new("Drops").color(theme::TEXT));
             // The finder's drops, never checked by ear: it gets about one in ten wrong (waveform-engine dev drop-score).
-            let unchecked = drops_on && song.drops.is_none() && self.settings.pointer("/timing/drops") != Some(&serde_json::Value::Bool(false));
+            let unchecked = drops_on && self.drops_unchecked(&song);
             let edit = views::button(ui, "Edit…");
             if unchecked {
                 views::alert_mark(ui, edit.rect);
@@ -575,4 +661,21 @@ pub fn channel_looks(info: &crate::model::Info) -> Vec<&Visual> {
     let mut looks: Vec<&Visual> = info.visuals.iter().filter(|v| v.kind == "default" || v.kind == "channel").collect();
     looks.sort_by_key(|v| if v.id == "emblem" { String::new() } else { v.id.clone() });
     looks
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::App;
+
+    #[test]
+    fn a_look_is_a_favourite_or_put_away_not_both() {
+        let mut app = App::for_test();
+        app.mark_look("favourites", "ocean");
+        app.mark_look("favourites", "nebula");
+        assert_eq!((app.looks_marked("favourites"), app.looks_marked("hidden").len()), (vec!["ocean".to_string(), "nebula".to_string()], 0));
+        app.mark_look("hidden", "ocean");
+        assert_eq!((app.looks_marked("favourites"), app.looks_marked("hidden")), (vec!["nebula".to_string()], vec!["ocean".to_string()]));
+        app.mark_look("hidden", "ocean");
+        assert!(app.looks_marked("hidden").is_empty(), "a second time brings it back");
+    }
 }

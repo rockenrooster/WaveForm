@@ -49,6 +49,33 @@ pub fn luminance_cells(px: &[[u8; 3]]) -> [f32; CELLS] {
     cells(&light(px).into_iter().map(weigh).collect::<Vec<f32>>())
 }
 
+/// One row of flash_rate()'s input for saturated red, which the guideline limits on its own: the mean of each cell's red over its
+/// green and blue, x320 on a 0..1 scale, where red is saturated (R / (R + G + B) of 0.8 or more). It has no ceiling.
+pub fn red_cells(light: &[[f32; 3]]) -> [f32; CELLS] {
+    cells(&light.iter().map(|&[r, g, b]| if r >= 0.8 * (r + g + b) { (r - g - b).max(0.0) * 1.6 } else { 0.0 }).collect::<Vec<f32>>())
+}
+
+/// What the flash check keeps of a video, a row a frame, and what it says at the end.
+#[derive(Default)]
+pub struct Flashes {
+    /// luminance of a 16 x 9 grid, cd/m2
+    pub lum: Vec<[f32; CELLS]>,
+    red: Vec<[f32; CELLS]>,
+}
+
+impl Flashes {
+    pub fn add(&mut self, px: &[[u8; 3]]) {
+        let light = light(px);
+        self.lum.push(cells(&weighed(&light)));
+        self.red.push(red_cells(&light));
+    }
+
+    /// Per frame, in the second that starts there: wide flashes, and wide flashes of saturated red. More than 3 of either fails.
+    pub fn rates(&self, fps: usize) -> (Vec<f64>, Vec<f64>) {
+        (flash_rate(&self.lum, fps, 160.0), flash_rate(&self.red, fps, f32::INFINITY))
+    }
+}
+
 /// The luminance of light, cd/m2.
 pub fn weighed(light: &[[f32; 3]]) -> Vec<f32> {
     light.iter().map(|&p| weigh(p)).collect()
@@ -90,4 +117,28 @@ pub fn flash_rate(rows: &[[f32; CELLS]], fps: usize, ceiling: f32) -> Vec<f64> {
         c.push(c[c.len() - 1] + f64::from(u8::from(*u || *d)));
     }
     (0..n).map(|i| (c[(i + fps).min(n)] - c[i]) / 2.0).collect() // two opposing swings make one flash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Five flashes a second of a red too dark to count as light (11 cd/m2) are red flashes all the same; the same swing of a grey is
+    /// none, and a steady red is none.
+    #[test]
+    fn red_flashes_count_on_their_own() {
+        let rates = |on: [u8; 3], off: [u8; 3]| {
+            let mut f = Flashes::default();
+            for i in 0..90 {
+                f.add(&vec![if i / 3 % 2 == 0 { on } else { off }; W * H]);
+            }
+            let (light, red) = f.rates(30);
+            let most = |v: Vec<f64>| v.into_iter().fold(0.0, f64::max);
+            (most(light), most(red))
+        };
+        assert_eq!(rates([140, 0, 0], [0, 0, 0]), (0.0, 5.0));
+        assert_eq!(rates([68, 68, 68], [0, 0, 0]), (0.0, 0.0));
+        assert_eq!(rates([140, 0, 0], [140, 0, 0]), (0.0, 0.0));
+        assert_eq!(rates([255, 255, 255], [0, 0, 0]), (5.0, 0.0));
+    }
 }

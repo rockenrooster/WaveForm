@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -163,6 +163,18 @@ impl Location {
     /// Runs one engine command to the end. Each JSON line goes to `on_line`; a line that is not
     /// JSON is logged and skipped. Returns the exit code and the end of stderr.
     fn run(&self, api_command: &str, request: Option<&Value>, job: &Job, on_line: &mut dyn FnMut(Value)) -> Result<(Option<i32>, String), String> {
+        self.run_told(api_command, request, job, on_line, None)
+    }
+
+    /// run(), its stdin left open in `more` while it runs: a render is told there to pause and to go on (Engine::pause).
+    fn run_told(
+        &self,
+        api_command: &str,
+        request: Option<&Value>,
+        job: &Job,
+        on_line: &mut dyn FnMut(Value),
+        more: Option<&Mutex<Option<ChildStdin>>>,
+    ) -> Result<(Option<i32>, String), String> {
         if job.killed() {
             return Ok((None, "Stopped.".into()));
         }
@@ -173,7 +185,10 @@ impl Location {
         }
         if let Some(mut stdin) = child.stdin.take() {
             let body = request.map(Value::to_string).unwrap_or_default();
-            let _ = stdin.write_all(body.as_bytes());
+            let _ = stdin.write_all(format!("{body}\n").as_bytes());
+            if let Some(mut slot) = more.and_then(|m| m.lock().ok()) {
+                *slot = Some(stdin);
+            }
         }
         let stderr = child.stderr.take().map(|mut pipe| std::thread::spawn(move || read_tail(&mut pipe, STDERR_KEPT)));
         if let Some(stdout) = child.stdout.take() {
@@ -191,6 +206,9 @@ impl Location {
             }
         }
         let code = child.wait().ok().and_then(|status| status.code());
+        if let Some(mut slot) = more.and_then(|m| m.lock().ok()) {
+            *slot = None;
+        }
         let err = stderr.and_then(|t| t.join().ok()).unwrap_or_default();
         if !err.trim().is_empty() {
             log(&format!("engine {api_command} stderr:\n{err}"));
@@ -308,6 +326,8 @@ pub struct Engine {
     tx: Sender<Msg>,
     ctx: egui::Context,
     render_job: Arc<Mutex<Option<Arc<Job>>>>,
+    /// The render's stdin, for pause().
+    render_told: Arc<Mutex<Option<ChildStdin>>>,
     /// The timing by listening under way (`time_lyrics`), for its Stop.
     listen_job: Arc<Mutex<Option<Arc<Job>>>>,
     lane: Arc<Lane>,
@@ -325,7 +345,7 @@ impl Engine {
                 task();
             }
         });
-        let engine = Engine { location, tx, ctx, render_job: Arc::default(), listen_job: Arc::default(), lane, writer };
+        let engine = Engine { location, tx, ctx, render_job: Arc::default(), render_told: Arc::default(), listen_job: Arc::default(), lane, writer };
         engine.start_lane();
         engine
     }
@@ -681,6 +701,7 @@ impl Engine {
             *slot = Some(job.clone());
         }
         let (send, location, slot, writer) = (self.sender(), self.location.clone(), self.render_job.clone(), self.writer.clone());
+        let told = self.render_told.clone();
         std::thread::spawn(move || {
             wait_for(&writer, Duration::from_secs(30));
             let mut on_line = |line: Value| match serde_json::from_value::<Event>(line.clone()) {
@@ -693,7 +714,7 @@ impl Engine {
                 }
                 Err(_) => log(&format!("render: unknown line {line}")),
             };
-            let outcome = location.run("render", Some(&job_request), &job, &mut on_line);
+            let outcome = location.run_told("render", Some(&job_request), &job, &mut on_line, Some(&told));
             if let Ok(mut slot) = slot.lock()
                 && slot.as_ref().is_some_and(|held| Arc::ptr_eq(held, &job))
             {
@@ -702,6 +723,13 @@ impl Engine {
             let (code, log) = outcome.unwrap_or_else(|message| (None, message));
             send(Msg::RenderExited { run, code, log });
         });
+    }
+
+    /// Holds the render between two frames, or lets it go on. It says when it does (Event::Paused, Event::Resumed): not before its first
+    /// frame. False when there is none to tell.
+    pub fn pause(&self, on: bool) -> bool {
+        let Ok(mut slot) = self.render_told.lock() else { return false };
+        slot.as_mut().is_some_and(|stdin| writeln!(stdin, "{}", json!({"pause": on})).and_then(|()| stdin.flush()).is_ok())
     }
 
     /// Ends the render: the engine, ffmpeg and anything else in its job. The unfinished video stays

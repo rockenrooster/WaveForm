@@ -3,7 +3,6 @@
 //! and wins over config.toml's list and the drop finder for that song. Listen round a drop to place
 //! it by ear.
 
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2};
@@ -11,12 +10,13 @@ use serde_json::{Value, json};
 
 use crate::model::{Found, Kept, Timeline};
 use crate::theme::{self, CYAN, HAIRLINE, QUIET, TEXT, VIOLET};
+use crate::App;
+use crate::sound::{SongSound, TAP_LEAD_S};
 use crate::views;
-use crate::{App, win};
 
 /// How close to a hard hit a drop snaps while placed or dragged (Alt: no snapping).
 const SNAP_S: f64 = 0.12;
-/// What Play plays: from this long before the drop, for this long.
+/// What Listen plays round a drop: from this long before it, for this long. From a point on the timeline it plays on.
 const LEAD_S: f64 = 3.0;
 const PLAY_S: f64 = 8.0;
 /// What an amber mark means, on hover.
@@ -61,13 +61,13 @@ impl Mark {
     }
 }
 
-/// The list in the settings' form (`73.4`, `"113.0 soft"`) as marks.
+/// The list in the settings' form (`73.4`, `"113.0 soft"`, `"1:13.4"`) as marks.
 pub fn parse(list: &[Value]) -> Vec<Mark> {
     let mut marks: Vec<Mark> = list
         .iter()
         .filter_map(|v| match v {
             Value::Number(n) => n.as_f64().map(|t| Mark::at(t, true)),
-            Value::String(s) => s.to_lowercase().replace("soft", "").trim().parse::<f64>().ok().map(|t| Mark::at(t, !s.to_lowercase().contains("soft"))),
+            Value::String(s) => waveform_core::analysis::drops::pin_time(s).map(|(t, main)| Mark::at(t, main)),
             _ => None,
         })
         .collect();
@@ -107,10 +107,14 @@ pub struct Editor {
     pub dirty: Option<Instant>,
     view: Option<(f64, f64)>,
     dragging: Option<usize>,
-    pub playing: Option<(f64, Instant)>,
-    pub fetching_audio: bool,
-    /// The clip Listen waits for.
-    awaiting: Option<PathBuf>,
+    /// The whole song, played by the sound's own clock: where a drop placed while listening goes.
+    pub sound: SongSound,
+    /// Listen was pressed while the song was still being cut: from here, until there (none: until it is stopped).
+    wanted: Option<(f64, Option<f64>)>,
+    /// Where the listening stops by itself (round a drop).
+    until: Option<f64>,
+    /// The playhead was in view a frame ago: the view turns the page with it.
+    playhead_seen: bool,
     /// The lists saved before, for Ctrl+Z; `saved` is the last one sent.
     history: Vec<Vec<Mark>>,
     saved: Vec<Mark>,
@@ -233,9 +237,15 @@ impl Editor {
         self.changed();
     }
 
-    /// Where a new drop goes: where the song is while it plays, else the listening point.
+    /// Where a new drop goes: where the song is while it plays (a moment before the press was seen, TAP_LEAD_S), else the
+    /// listening point.
     fn add_point(&self) -> Option<f64> {
-        self.playing.map(|(start, since)| start + since.elapsed().as_secs_f64().min(PLAY_S)).or(self.cursor)
+        self.sound.now().filter(|_| self.sound.playing()).map(|t| (t - TAP_LEAD_S).max(0.0)).or(self.cursor)
+    }
+
+    /// Playing, or about to (the song is still being cut).
+    pub fn listening(&self) -> bool {
+        self.sound.playing() || self.wanted.is_some()
     }
 
     fn changed(&mut self) {
@@ -274,6 +284,7 @@ impl App {
             return;
         }
         self.drops.song = Some(song.to_string());
+        self.drops.sound.clear();
         self.drops.timeline = None;
         self.drops.error = None;
         self.drops.marks.clear();
@@ -292,6 +303,9 @@ impl App {
         match result {
             Ok(timeline) => {
                 self.drops.set_timeline(*timeline);
+                if self.drops.open {
+                    self.drops.sound.fetch(self.engine.as_ref(), &song); // here by the time Listen is pressed
+                }
                 // A development aid for screenshots: WAVEFORM_DROP=n selects the song's n-th drop (from 0).
                 if let Some(i) = std::env::var("WAVEFORM_DROP").ok().and_then(|v| v.parse::<usize>().ok()) {
                     self.drops.selected = Some(i).filter(|&i| i < self.drops.marks.len());
@@ -335,20 +349,22 @@ impl App {
         }
     }
 
-    pub fn audio_arrived(&mut self, asked: PathBuf, result: Result<(PathBuf, f64), String>) {
-        // Only the clip still waited for plays: not one asked for before Stop, another drop or song, or a closed sheet.
-        if self.drops.awaiting.as_ref() != Some(&asked) {
+    /// What happens with time: the song read, the listening asked for meanwhile, and its end round a drop. Called from
+    /// `logic` too, so it goes on while the window is minimized.
+    pub(crate) fn drops_tick(&mut self, ctx: &egui::Context) {
+        let d = &mut self.drops;
+        if d.sound.tick(ctx)
+            && let Some((start, until)) = d.wanted.take()
+        {
+            self.play_at(start, until);
             return;
         }
-        self.drops.awaiting = None;
-        self.drops.fetching_audio = false;
-        match result {
-            Ok((path, start)) if self.drops.open => {
-                win::play_wav(&path);
-                self.drops.playing = Some((start, Instant::now()));
-            }
-            Ok(_) => {}
-            Err(message) => self.drops.error = Some(message),
+        if d.wanted.is_some() && !d.sound.coming() {
+            d.wanted = None;
+            d.error = d.sound.failed().map(|why| format!("The song cannot be played: {why}"));
+        }
+        if d.sound.playing() && d.until.zip(d.sound.now()).is_some_and(|(until, now)| now >= until) {
+            self.stop_playing();
         }
     }
 
@@ -381,48 +397,42 @@ impl App {
         self.save_drops_now();
     }
 
-    /// Plays round a drop: from a little before it.
-    fn play_from(&mut self, t: f64) {
-        self.play_clip((t - LEAD_S).max(0.0));
+    /// Plays round a drop: from a little before it, for a few seconds.
+    fn play_round(&mut self, t: f64) {
+        let start = (t - LEAD_S).max(0.0);
+        self.play_at(start, Some(start + PLAY_S));
     }
 
-    /// Plays from `start`, exactly (the listening point).
-    fn play_clip(&mut self, start: f64) {
-        let (Some(engine), Some(song)) = (&self.engine, &self.drops.song) else { return };
-        win::stop_sound();
-        let start = start.max(0.0);
-        // The song file's age is in the name: a replaced master is not heard through an old clip.
-        let age = self.info.as_ref().and_then(|i| i.songs.iter().find(|s| &s.title == song)).map_or(0, |s| crate::cache::file_age(&s.file));
-        // The title's hash too: two titles that differ only in marks ("A B", "A/B") give two names.
-        let key = format!("{song}-{:08x}-{age}-{:.2}", crate::cache::fnv(song) as u32, start).replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
-        let out = crate::cache::data_dir().join("audio").join(format!("{key}.wav"));
-        if out.is_file() {
-            win::play_wav(&out);
-            self.drops.playing = Some((start, Instant::now()));
-        } else {
-            self.drops.fetching_audio = true;
-            self.drops.awaiting = Some(out.clone());
-            engine.audio(song, start, PLAY_S, &out);
+    /// Plays from `start` (the listening point, exactly) to `until`, or on until it is stopped.
+    fn play_at(&mut self, start: f64, until: Option<f64>) {
+        let Some(song) = self.drops.song.clone() else { return };
+        let d = &mut self.drops;
+        d.error = None;
+        if !d.sound.ready() {
+            d.wanted = Some((start.max(0.0), until));
+            d.sound.fetch(self.engine.as_ref(), &song);
+            return;
         }
+        (d.wanted, d.until, d.playhead_seen) = (None, until, true);
+        d.sound.play(start.max(0.0));
+        d.error = d.sound.failed().map(|why| format!("The song cannot be played: {why}"));
     }
 
     /// Listen or Space: round the selected drop, else from the listening point, else the middle of what is shown.
     fn listen(&mut self) {
         match (self.drops.selected.and_then(|i| self.drops.marks.get(i)), self.drops.cursor) {
-            (Some(m), _) => self.play_from(m.t),
-            (None, Some(t)) => self.play_clip(t),
+            (Some(m), _) => self.play_round(m.t),
+            (None, Some(t)) => self.play_at(t, None),
             (None, None) => {
                 let at = self.drops.view.map_or(0.0, |(a, b)| (a + b) / 2.0);
-                self.play_from(at);
+                self.play_at(at, None);
             }
         }
     }
 
     fn stop_playing(&mut self) {
-        win::stop_sound();
-        self.drops.playing = None;
-        self.drops.fetching_audio = false;
-        self.drops.awaiting = None;
+        self.drops.sound.pause();
+        (self.drops.wanted, self.drops.until) = (None, None);
     }
 
     pub fn drops_sheet(&mut self, ui: &mut egui::Ui, area: Rect) {
@@ -548,7 +558,7 @@ impl App {
             ui.add_space(10.0);
             views::quiet(
                 ui,
-                "Click the timeline to choose where to listen from; Space or Listen plays from there. Double-click, D or Add drop places a main drop there; while the song plays, D places it where the song is. Drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Up and Down: the drop before or after. Space with a drop selected: listen round it. Delete: remove it. Ctrl+Z: undo. An amber mark: the finder is not sure of that drop.",
+                "Click the timeline to choose where to listen from; Space or Listen plays from there until you stop it. Double-click, D or Add drop places a main drop there; while the song plays, D places it where the song is. Drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Up and Down: the drop before or after. Space with a drop selected: listen round it. Delete: remove it. Ctrl+Z: undo. An amber mark: the finder is not sure of that drop.",
             );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
@@ -610,20 +620,23 @@ impl App {
     pub fn close_drops(&mut self) {
         self.save_drops_now();
         self.stop_playing();
+        self.drops.sound.clear(); // a whole song in memory
         self.drops.open = false;
     }
 
     fn drop_controls(&mut self, ui: &mut egui::Ui) {
         let sel = self.drops.selected.filter(|&i| i < self.drops.marks.len());
         ui.horizontal(|ui| {
-            let playing = self.drops.playing.is_some() || self.drops.fetching_audio;
+            let playing = self.drops.listening();
             let label = if playing { "Stop" } else { "Listen" };
-            let tip = if sel.is_some() {
-                "Plays from 3 s before the selected drop (Space)"
+            let tip = if playing {
+                "Stops (Space)"
+            } else if sel.is_some() {
+                "Plays round the selected drop, from 3 s before it to 5 s after (Space)"
             } else if self.drops.cursor.is_some() {
-                "Plays from the point you clicked on the timeline (Space)"
+                "Plays from the point you clicked on the timeline, until you stop it (Space)"
             } else {
-                "Plays the middle of what is shown. Click the timeline to choose where (Space)"
+                "Plays from the middle of what is shown, until you stop it. Click the timeline to choose where (Space)"
             };
             if ui.add(egui::Button::new(label).min_size(Vec2::new(84.0, 30.0))).on_hover_text(tip).clicked() {
                 if playing { self.stop_playing() } else { self.listen() }
@@ -887,16 +900,16 @@ impl App {
         }
 
         // The playhead, and the time under the pointer.
-        if let Some((start, since)) = self.drops.playing {
-            let t = start + since.elapsed().as_secs_f64();
-            if t > start + PLAY_S {
-                self.drops.playing = None;
-            } else {
-                if t >= v0 && t <= v1 {
-                    painter.vline(x_of(t, v0, v1), lane.top()..=lane.bottom(), Stroke::new(1.5, Color32::WHITE));
-                }
-                ui.ctx().request_repaint();
+        let mut next_page = None;
+        if let Some(t) = self.drops.sound.now().filter(|_| self.drops.sound.playing()) {
+            if t >= v0 && t <= v1 {
+                painter.vline(x_of(t, v0, v1), lane.top()..=lane.bottom(), Stroke::new(1.5, Color32::WHITE));
+            } else if t > v1 && self.drops.playhead_seen && self.drops.dragging.is_none() {
+                // It ran out of the part shown: the next part, unless the view was moved away from it by hand.
+                next_page = Some((t - 0.05 * (v1 - v0)).clamp(0.0, total - (v1 - v0)));
             }
+            self.drops.playhead_seen = next_page.is_some() || (t >= v0 && t <= v1);
+            ui.ctx().request_repaint();
         }
         if let Some(p) = pointer.filter(|p| lane.contains(*p)) {
             if self.drops.dragging.is_none() && hovered_mark.is_none() {
@@ -939,8 +952,8 @@ impl App {
                     let t = t_of(p.x, v0, v1).clamp(0.0, total);
                     self.drops.cursor = Some(t);
                     self.drops.selected = None;
-                    if self.drops.playing.is_some() || self.drops.fetching_audio {
-                        self.play_clip(t);
+                    if self.drops.listening() {
+                        self.play_at(t, None);
                     }
                 }
                 None => {}
@@ -990,7 +1003,7 @@ impl App {
             v1 = v0 + span;
         }
         strip_response.on_hover_text("The whole song; the light box is the part shown. Drag it to move.");
-        self.drops.view = Some((v0, v1));
+        self.drops.view = Some(next_page.map_or((v0, v1), |a| (a, a + v1 - v0)));
 
         // Keys, while the sheet is open, no text is being typed and no button or list has the keyboard (Space would
         // press it and play as well).
@@ -1023,7 +1036,7 @@ impl App {
                 self.drops.undo();
             }
             if space {
-                if self.drops.playing.is_some() || self.drops.fetching_audio {
+                if self.drops.listening() {
                     self.stop_playing();
                 } else {
                     self.listen();
@@ -1172,10 +1185,65 @@ mod tests {
         assert_eq!(app.drops.marks, vec![Mark::at(50.02, true)], "a double-click places one, on the hard hit");
         assert!(app.drops.dirty.is_some());
         // D places one where the song is while it plays.
-        app.drops.playing = Some((70.0, Instant::now()));
-        frame(&mut app, vec![Event::Key { key: egui::Key::D, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+        app.drops.sound.fake_at = Some(70.06);
+        let key = |key| vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+        frame(&mut app, key(egui::Key::D));
         assert_eq!(app.drops.marks.len(), 2);
-        assert!((70.0..70.5).contains(&app.drops.marks[1].t), "{:?}", app.drops.marks);
+        assert!((app.drops.marks[1].t - 70.0).abs() < 1e-6, "by the sound's own clock, less the press's delay: {:?}", app.drops.marks);
+        // Space stops it; then D places one at the listening point again.
+        frame(&mut app, key(egui::Key::Space));
+        assert!(!app.drops.listening());
+        assert_eq!(app.drops.add_point(), app.drops.cursor);
+    }
+
+    /// The part shown turns its page with the playhead, but not when it was moved away from it by hand; round a drop the
+    /// listening ends by itself, from a point it goes on.
+    #[test]
+    fn the_view_follows_the_playhead_and_listening_round_a_drop_ends() {
+        let mut app = crate::App::for_test();
+        app.drops.open = true;
+        app.drops.song = Some("A".into());
+        app.drops.set_timeline(Timeline { seconds: 100.0, level: vec![0.5; 100], ..Default::default() });
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let frame = |app: &mut crate::App| {
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))), ..Default::default() };
+            let mut out = ctx.run_ui(raw, |ui| app.timeline_canvas(ui));
+            out.textures_delta.clear();
+            app.drops.view.unwrap()
+        };
+        app.drops.view = Some((10.0, 20.0));
+        app.drops.sound.fake_at = Some(19.9);
+        assert_eq!(frame(&mut app), (10.0, 20.0));
+        app.drops.sound.fake_at = Some(20.1);
+        let (v0, v1) = frame(&mut app);
+        assert!(v0 < 20.1 && v0 > 19.0 && (v1 - v0 - 10.0).abs() < 1e-9, "the next page: {v0} {v1}");
+        app.drops.view = Some((60.0, 70.0)); // moved away by hand
+        app.drops.sound.fake_at = Some(75.0);
+        app.drops.playhead_seen = false;
+        assert_eq!(frame(&mut app), (60.0, 70.0), "it stays where it was put");
+        // Round a drop: over after its few seconds.
+        app.drops.until = Some(75.0);
+        app.drops_tick(&ctx);
+        assert!(!app.drops.listening());
+        app.drops.sound.fake_at = Some(75.0);
+        app.drops_tick(&ctx);
+        assert!(app.drops.listening(), "from a point it plays on");
+    }
+
+    /// Listen before the song is here: it plays once it is; when it cannot come, the sheet says why.
+    #[test]
+    fn listening_waits_for_the_song() {
+        let mut app = crate::App::for_test();
+        app.drops.open = true;
+        app.drops.song = Some("A".into());
+        app.drops.set_timeline(Timeline { seconds: 100.0, ..Default::default() });
+        app.drops.cursor = Some(12.0);
+        app.listen(); // no engine here: the sound cannot come
+        assert_eq!(app.drops.wanted, Some((12.0, None)));
+        app.drops_tick(&egui::Context::default());
+        assert!(!app.drops.listening());
+        assert_eq!(app.drops.error.as_deref(), Some("The song cannot be played: the engine is not running"));
     }
 
     /// A timeline from an engine before 0.1.0.60 has no `last` and no confidence: it reads, and nothing is doubted.

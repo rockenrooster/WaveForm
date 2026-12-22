@@ -90,7 +90,7 @@ impl Song {
     }
 
     pub fn name(&self) -> String {
-        self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+        config::title_of(&self.path)
     }
 
     /// The song's place on the mood map, as a render finds it, worked out once.
@@ -154,8 +154,7 @@ pub fn find_song(cfg: &Value, arg: Option<&str>, key: &str) -> Result<PathBuf, S
         return Ok(p);
     }
     let songs = config::songs_in(Path::new(cfg["songs_dir"].as_str().unwrap_or("")));
-    let title = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let titles: Vec<String> = songs.iter().map(title).collect();
+    let titles: Vec<String> = songs.iter().map(|p| config::title_of(p)).collect();
     let want = arg.or(cfg[key].as_str().filter(|k| !k.is_empty())).or(titles.first().map(String::as_str)).ok_or("No songs.")?;
     if let Some(i) = titles.iter().position(|t| t.to_lowercase() == want.to_lowercase()) {
         return Ok(songs[i].clone());

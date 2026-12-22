@@ -15,10 +15,10 @@ use waveform_gpu::{Scene, Shot};
 use waveform_image::file;
 use waveform_image::pil::{Filter, Img};
 use waveform_image::text::Face;
-use waveform_media::encode::{Encoder, Job};
+use waveform_media::encode::{Encoder, Frames, Job};
 
 use crate::stage::{Ask, PREROLL, Song, Stage, find_song, frame_index, load_song, moments};
-use crate::stats::{self, H, W, cells, flash_rate, light, luma, thumb};
+use crate::stats::{Flashes, H, W, luma, thumb};
 
 const HELP: &str = "\
 Look-dev tool: what a video will show (world + ring + cover, colours from the song's cover), as stills, review sheets,
@@ -321,12 +321,15 @@ impl Preview {
             w: stage.eng.w,
             h: stage.eng.h,
             fps: song.f.fps,
+            frames: Frames::Rgb,
             audio: &song.path.to_string_lossy(),
             duration,
             start,
             crf: self.num("crf", 16)?,
             preset: "medium",
             gpu: None,
+            title: "",
+            artist: "",
             qp: 0,
         })
     }
@@ -463,7 +466,7 @@ impl Preview {
             let (pal, ring) = self.dressed(&mut stage, &mut song, &world)?;
             let mut ring = ring.as_ref().map(|r| r.borrow_mut());
             let (mut y, mut fog, mut title) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
-            let (mut lum, mut red) = (Vec::with_capacity(n), Vec::with_capacity(n));
+            let mut flashes = Flashes::default();
             for i in 0..n {
                 let shot = Shot { mix: 0.0, pal: &pal, seed: self.ask.seed, fade: 1.0, overlay: 0.0 };
                 let px = thumb(&stage.eng.frame(&song.f, i, &mut world, None, ring.as_deref_mut(), &shot), stage.eng.w, stage.eng.h);
@@ -472,14 +475,10 @@ impl Preview {
                 fog.push(l.iter().filter(|v| **v > 200.0).count() as f64 / l.len() as f64);
                 let corner = (H - 16..H).fold(0f32, |sum, r| sum + np::pairwise_sum(&l[r * W..][..56]));
                 title.push(f64::from(corner / (16.0 * 56.0)));
-                let rgb = light(&px);
-                lum.push(cells(&stats::weighed(&rgb)));
-                // saturated red: R / (R + G + B) >= 0.8; x320 on a 0..1 scale
-                let reds: Vec<f32> = rgb.iter().map(|&[r, g, b]| if r >= 0.8 * (r + g + b) { (r - g - b).max(0.0) * 1.6 } else { 0.0 }).collect();
-                red.push(cells(&reds));
+                flashes.add(&px);
             }
-            let (fl, rf) = (flash_rate(&lum, FPS, 160.0), flash_rate(&red, FPS, f32::INFINITY));
-            let means: Vec<f32> = lum.iter().map(|r| np::mean_f32(r)).collect();
+            let (fl, rf) = flashes.rates(FPS);
+            let means: Vec<f32> = flashes.lum.iter().map(|r| np::mean_f32(r)).collect();
             let step: Vec<f32> = (1..n).map(|i| if calm[i] && calm[i - 1] { (means[i] - means[i - 1]).abs() } else { 0.0 }).collect();
             let of = |v: &[f64], keep: &dyn Fn(usize) -> bool| -> Vec<f64> { (0..n).filter(|&i| keep(i)).map(|i| v[i]).collect() };
             let ya = of(&y, &|i| audible[i]);

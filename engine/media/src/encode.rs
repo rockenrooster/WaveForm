@@ -1,10 +1,11 @@
-//! ffmpeg sink: raw RGB frames in, YouTube-ready MP4 out. Encoded on the CPU (x264), or, when Settings ask for it ([video]
+//! ffmpeg sink: raw frames in, RGB or already the encoder's own NV12, YouTube-ready MP4 out. Encoded on the CPU (x264), or, when Settings ask for it ([video]
 //! encoder = "gpu"), by the graphics card's own H.264 encoder: NVIDIA NVENC, AMD AMF or Intel Quick Sync, the first one
 //! gpu_encoder() finds working.
 
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 use std::time::{Duration, Instant};
 
 /// Everything a child writes to a pipe, read with `read`, never `read_to_end`: std reads a child's pipe to its end with a
@@ -224,6 +225,15 @@ pub fn describe(gpu: Option<&Gpu>, crf: i64, qp: i64) -> String {
     gpu.map_or_else(|| format!("CPU (x264, CRF {crf})"), |g| format!("{} graphics card ({}, QP {qp})", g.maker, g.codec))
 }
 
+/// How the frames come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frames {
+    /// w x h x 3 bytes: ffmpeg makes the encoder's of them
+    Rgb,
+    /// w x h x 3 / 2 bytes, BT.709, 16 to 235: the graphics card made them (waveform_gpu::Handover)
+    Nv12,
+}
+
 /// What a video is made with.
 #[derive(Clone, Copy, Debug)]
 pub struct Job<'a> {
@@ -231,6 +241,8 @@ pub struct Job<'a> {
     pub w: usize,
     pub h: usize,
     pub fps: usize,
+    /// what a frame is given as
+    pub frames: Frames,
     pub audio: &'a str,
     /// always passed on: it also trims the silence the old pipeline padded on
     pub duration: f64,
@@ -239,9 +251,12 @@ pub struct Job<'a> {
     pub preset: &'a str,
     pub gpu: Option<&'a Gpu>,
     pub qp: i64,
+    /// the video file's own title and artist tags; "": none
+    pub title: &'a str,
+    pub artist: &'a str,
 }
 
-/// ffmpeg at work: takes w x h x 3 bytes per frame (RGB, top row first). Killed when dropped before its end.
+/// ffmpeg at work: takes a frame's bytes at a time, as the job says they come, the top row first. Killed when dropped before its end.
 pub struct Encoder {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -257,17 +272,26 @@ impl Encoder {
     pub fn open(j: &Job) -> Result<Encoder, String> {
         let audio: &[&str] = if audio_codec(j.audio) == "aac" { &["copy"] } else { &["aac", "-b:a", "384k"] };
         let (video, pix) = video_args(j.fps, j.crf, j.preset, j.gpu, j.qp);
+        let (given, made): (&[&str], &str) = match j.frames {
+            Frames::Rgb => (&["rgb24"], "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,"),
+            Frames::Nv12 => (&["nv12", "-color_range", "tv", "-colorspace", "bt709"], ""),
+        };
         let mut cmd = Command::new("ffmpeg");
-        cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24"])
+        cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt"])
+            .args(given)
             .args(["-s", &format!("{}x{}", j.w, j.h), "-r", &j.fps.to_string(), "-i", "-"])
             .args(["-ss", &format!("{:.3}", j.start), "-i", j.audio, "-map", "0:v:0", "-map", "1:a:0", "-vf"])
-            .arg(format!(
-                "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format={pix},setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
-            ))
+            .arg(format!("{made}format={pix},setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"))
             .args(video)
             .arg("-c:a")
             .args(audio)
-            .args(["-t", &format!("{:.3}", j.duration), "-movflags", "+faststart", j.out]);
+            .args(["-t", &format!("{:.3}", j.duration), "-map_metadata", "-1"]); // the names below, and nothing else of the song file's
+        for (key, value) in [("title", j.title), ("artist", j.artist)] {
+            if !value.is_empty() {
+                cmd.args(["-metadata", &format!("{key}={value}")]);
+            }
+        }
+        cmd.args(["-movflags", "+faststart", j.out]);
         #[cfg(windows)]
         {
             // Own process group: Ctrl+C in the console reaches only this program, which then kills ffmpeg and deletes the partial
@@ -299,6 +323,62 @@ impl Drop for Encoder {
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
+    }
+}
+
+/// An encoder on a thread of its own: the next frame is drawn while this one is written. A few frames wait at most. Dropped before
+/// its end, it ends ffmpeg first.
+pub struct Writer {
+    tx: Option<SyncSender<Vec<u8>>>,
+    /// buffers written, to be filled again
+    spare: Receiver<Vec<u8>>,
+    thread: Option<std::thread::JoinHandle<(Encoder, Option<usize>)>>,
+}
+
+impl Writer {
+    pub fn new(mut enc: Encoder) -> Writer {
+        let (tx, frames) = sync_channel::<Vec<u8>>(3);
+        let (back, spare) = channel();
+        let thread = std::thread::spawn(move || {
+            for (i, px) in frames.iter().enumerate() {
+                if enc.write(&px).is_err() {
+                    return (enc, Some(i));
+                }
+                let _ = back.send(px);
+            }
+            (enc, None)
+        });
+        Writer { tx: Some(tx), spare, thread: Some(thread) }
+    }
+
+    /// A buffer for the next frame: one written before, or a new one.
+    pub fn buffer(&self) -> Vec<u8> {
+        self.spare.try_recv().unwrap_or_default()
+    }
+
+    /// One more frame. Err: ffmpeg has gone, at this frame.
+    pub fn write(&mut self, px: Vec<u8>) -> Result<(), usize> {
+        if self.tx.as_ref().is_some_and(|tx| tx.send(px).is_ok()) { Ok(()) } else { Err(self.end().1.unwrap_or(0)) }
+    }
+
+    fn end(&mut self) -> (Option<Encoder>, Option<usize>) {
+        self.tx = None;
+        self.thread.take().and_then(|t| t.join().ok()).map_or((None, None), |(enc, stopped)| (Some(enc), stopped))
+    }
+
+    /// No more frames: waits for the file to be whole. ffmpeg's exit code (0: made), or the frame it had gone at.
+    pub fn finish(mut self) -> Result<std::io::Result<i32>, usize> {
+        match self.end() {
+            (_, Some(i)) => Err(i),
+            (Some(mut enc), None) => Ok(enc.finish()),
+            (None, None) => Err(0),
+        }
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 

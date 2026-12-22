@@ -33,11 +33,11 @@
 // never drops to nothing, so the sides of the frame always hold glowing walls.
 
 vec2 path(float z){ return vec2(0.6 * sin(0.175 * z), 0.4 * cos(0.142 * z)); }
+float walls(vec3 q){ return smoothstep(0.9, 3.4, length(q.xy - path(q.z))); }      // 0 in the clear corridor .. 1 in the gas round it
 
-// gas emits, dust only absorbs. Dust wraps the gas, which is what gives depth.
+// gas emits, dust only absorbs. Dust wraps the gas, which is what gives depth. open: walls(q).
 // detail: 0..1 ridge value, used to draw filaments into the glow.
-void medium(vec3 q, out float gas, out float dust, out float tint, out float detail){
-    float open = smoothstep(0.9, 3.4, length(q.xy - path(q.z)));      // the clear corridor
+void medium(vec3 q, float open, out float gas, out float dust, out float tint, out float detail){
     q += 30.0 * u_seed;
     vec3 w = q + 0.7 * vec3(tnoise(q * 0.45 + 3.1), tnoise(q * 0.45 + 7.7), tnoise(q * 0.45 + 1.3));   // wispy warp
     float n = fbm3(w * 0.5);
@@ -136,8 +136,12 @@ vec4 scene(vec2 p, vec2 uv){
     float T = 1.0, s = 0.3 + 0.25 * fract(hash31(vec3(gl_FragCoord.xy, floor(u_time / u_dt + 0.5))) + u_jitter.x + 0.5);
     for (int i = 0; i < 40; i++){
         float ds = 0.14 + 0.035 * s;                                   // longer steps further out
-        float gas, dust, tint, detail;
-        medium(ro + rd * s, gas, dust, tint, detail);
+        vec3 at = ro + rd * s;
+        float open = walls(at), gas, dust, tint, detail;
+        // a fifth of the steps are in the corridor, where there is nothing to see (gas and dust together are 2.8 times
+        // `open` at most, and under 0.002 they are not drawn): their dozen noises are not read
+        if (open < 0.0007){ s += ds; continue; }
+        medium(at, open, gas, dust, tint, detail);
         gas *= smoothstep(1.2, 6.0, s) * (1.0 - 0.90 * hole);          // near gas is thin: no fog wall in your face. And none over the cover
         dust *= 1.0 - 0.90 * hole;
         if (gas + dust > 0.002){

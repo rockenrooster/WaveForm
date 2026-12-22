@@ -130,7 +130,8 @@ flash      = 1.0                   # the white flash, bloom and colour fringe wh
 
 [title]
 show   = "intro"                   # intro (first ~9 s) | always | off
-artist = "StaticTrapeze"
+artist = "StaticTrapeze"           # every video's. Empty = each song's own, from its tags
+tags   = true                      # a song's title and artist are read from its file's tags. false = the file's name, no artist
 font   = ""                        # path to a .ttf / .otf. Empty = Bahnschrift, which ships with Windows
 
 [timing]

@@ -190,6 +190,22 @@ fn info_and_settings() {
     assert!(titles == [(&json!("Elsewhere Song"), &json!(true))] && i["problems"] == json!([]), "{titles:?} {}", i["problems"]);
     e.refused("settings", json!({"added_songs": "not a list"}));
     e.refused("settings", json!({"songs_dir": e.path("out"), "output_dir": e.path("out/videos")}));
+    // two songs of one name from two folders are two songs: the second is called by its folder too, everything of it is kept under
+    // that name, and it keeps it when the first is taken off the list; the same song again (as long) stays one song
+    let [a, b, c] = ["A", "B", "C"].map(|album| e.path(&format!("{album}/01 Intro.wav")));
+    for (path, seconds) in [(&a, 4), (&b, 8), (&c, 4)] {
+        write_song(Path::new(path), seconds);
+    }
+    let listed = |added: Value| -> Vec<String> {
+        e.ok("settings", json!({"songs_dir": "", "added_songs": added, "output_dir": e.path("out")}));
+        e.ok("info", Value::Null)["songs"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(listed(json!([a])), ["01 Intro"]);
+    assert_eq!(listed(json!([a, b, c])), ["01 Intro", "01 Intro - B"]);
+    e.ok("drops", json!({"song": "01 Intro - B", "drops": [3.0]}));
+    assert_eq!(listed(json!([b])), ["01 Intro - B"]);
+    assert_eq!((e.user()["drops"].clone(), e.listed("01 Intro - B")["drops"].clone()), (json!({"01 Intro - B": [3.0]}), json!([3.0])));
+    e.ok("drops", json!({"song": "01 Intro - B", "drops": null}));
     // cleared in the app: no folder and no songs is an empty list, not a problem
     e.ok("settings", json!({"songs_dir": "", "added_songs": [], "output_dir": e.path("out")}));
     let i = e.ok("info", Value::Null);
@@ -209,8 +225,13 @@ fn info_and_settings() {
 fn a_render() {
     let e = Engine::new("render");
     write_song(&e.dir.join("songs").join("Test & Song (x).wav"), 26); // awkward characters on purpose
+    let named = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(e.dir.join("songs").join("Test & Song (x).wav"))
+        .args(["-metadata", "title=A \"Name\" = its own", "-metadata", "artist=Nobody", "-metadata", "comment=private"]).arg(e.path("songs/Test & Song (x).flac")).status();
+    assert!(named.unwrap().success());
+    std::fs::remove_file(e.path("songs/Test & Song (x).wav")).unwrap();
     let settings =
         |encoder: &str| json!({"songs_dir": e.path("songs"), "output_dir": e.path("out"), "timing": {"drops": false}, "video": {"encoder": encoder}});
+    e.ok("settings", json!({"title": {"artist": ""}})); // (the channel's own name is set in this folder's config.toml)
     let job = |encoder: &str| json!({"songs": "all", "look": "default_v3", "quality": "draft", "settings": settings(encoder)});
     let render = |encoder: &str| {
         let (code, out) = e.call("render", job(encoder));
@@ -230,6 +251,10 @@ fn a_render() {
         "color_space": "bt709", "color_transfer": "bt709", "color_primaries": "bt709", "r_frame_rate": "30/1", "nb_frames": last["frames"].to_string()});
     assert_eq!(v, shown);
     assert_eq!(probe(&first, "a:0", "codec_name,channels"), json!({"codec_name": "aac", "channels": 2}));
+    // the video has the song's own names, from its tags, and nothing else of them
+    let mut tags = waveform_media::tags(&first);
+    tags.retain(|k, _| ["title", "artist", "comment"].contains(&k.as_str()));
+    assert_eq!(tags.into_iter().collect::<Vec<_>>(), [("artist".to_owned(), "Nobody".to_owned()), ("title".to_owned(), "A \"Name\" = its own".to_owned())]);
     let side: Value = serde_json::from_str(&std::fs::read_to_string(e.path("out/Test & Song (x).look.json")).unwrap()).unwrap();
     assert_eq!((&side["main"], &side["drop"], &side["quality"], &side["drops"]), (&json!("default_v3"), &Value::Null, &json!("draft"), &json!([])));
     assert_eq!((side["duration"].as_f64(), side["colors"].as_array().unwrap().len()), (Some(26.0), 5));
@@ -253,6 +278,39 @@ fn a_render() {
     );
     let left = std::fs::read_dir(e.dir.join("out")).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().contains(".part")).count();
     assert_eq!(left, 0, "a temp file left behind");
+}
+
+/// Paused between two frames, a render does nothing until it is told to go on; then the video is whole, and the pause is no time it took.
+#[test]
+#[ignore = "needs a graphics card and ffmpeg"]
+fn a_render_can_be_paused() {
+    let e = Engine::new("paused");
+    let job = json!({"songs": "all", "look": "ocean", "quality": "draft", "settings": {"output_dir": e.path("held"), "timing": {"drops": false}}});
+    let mut child = Command::new(EXE).args(["api", "render"]).current_dir(&e.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut to = child.stdin.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel::<Value>();
+    let out = child.stdout.take().unwrap();
+    std::thread::spawn(move || std::io::BufRead::lines(std::io::BufReader::new(out)).map_while(Result::ok).all(|l| tx.send(serde_json::from_str(&l).unwrap()).is_ok()));
+    let next = || rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the render says nothing");
+    let until = |event: &str| std::iter::repeat_with(next).find(|v| v["event"] == event).unwrap();
+    writeln!(to, "{job}").unwrap();
+    until("progress");
+    writeln!(to, "{}", json!({"pause": true})).unwrap();
+    until("paused");
+    let quiet = rx.recv_timeout(std::time::Duration::from_secs(3));
+    assert!(quiet.is_err(), "it goes on while paused: {quiet:?}");
+    writeln!(to, "{}", json!({"pause": false})).unwrap();
+    until("resumed");
+    let started = std::time::Instant::now();
+    let mut frames = Value::Null;
+    let done = std::iter::repeat_with(next).inspect(|v| if v["event"] == "progress" { frames = v["frames"].clone() }).find(|v| v["event"] == "done").unwrap();
+    drop(to);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(probe(done["path"].as_str().unwrap(), "v:0", "nb_frames")["nb_frames"], json!(frames.to_string()));
+    // (from the start of the picture to its end without the 3 s: the part after the pause, and a little before it)
+    let (took, after) = (done["seconds"].as_f64().unwrap(), started.elapsed().as_secs_f64());
+    eprintln!("took {took:.1} s as said, {after:.1} s after the pause");
+    assert!(took > 0.3 * after, "{took} {after}");
 }
 
 /// A picture is the video: with the same look and seed, the still and the render have the same ring and the same picture.
@@ -415,6 +473,23 @@ fn drops_by_ear_and_as_found() {
     assert!(save(json!({})).is_null(), "an edit by hand: none kept");
     put(Value::Null);
     assert!(e.user().get("found_drops").is_none(), "forgetting the list forgets its snapshot");
+
+    // written by hand in config.toml as minutes and seconds ("0:20.5" was a drop at 0:00); what is no time is refused in words
+    let toml = std::fs::read_to_string(e.root.join("config.toml")).unwrap();
+    let write = |list: &str| std::fs::write(e.root.join("config.toml"), toml.replace("[drops]", &format!("[drops]\n\"{song}\" = {list}\n"))).unwrap();
+    let still = |at: &str| json!({"song": e.song(), "look": "emblem", "at": at, "width": 160, "height": 90, "out": e.path("hand.png")});
+    write("[\"0:30.5\", \"0:45 soft\"]");
+    let (byhand, seconds) = (e.ok("timeline", json!({"song": song})), [30.5, 45.0]);
+    assert_eq!((&byhand["pinned"], &byhand["source"]), (&json!(["0:30.5", "0:45 soft"]), &json!("config")));
+    e.ok("still", still("drop"));
+    let drops: Vec<Value> = std::fs::read_dir(e.root.join(".cache/analysis-rs")).unwrap().flatten().filter(|d| d.path().is_dir())
+        .flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten()).filter(|f| f.file_name().to_string_lossy().starts_with("drops-"))
+        .map(|f| serde_json::from_slice::<Value>(&std::fs::read(f.path()).unwrap()).unwrap()["events"].clone()).collect();
+    assert!(drops.iter().any(|d| d[0][0] == seconds[0] && d[0][2] == true && d[1][0] == seconds[1] && d[1][2] == false), "{drops:?}");
+    write("[\"soon\"]");
+    for said in [e.refused("still", still("drop")), e.refused("timeline", json!({"song": song}))] {
+        assert!(said.contains(song) && said.contains("\"soon\" is not a drop"), "{said}");
+    }
 }
 
 #[test]

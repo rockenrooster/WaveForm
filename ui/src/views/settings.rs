@@ -300,12 +300,21 @@ impl App {
                     self.set_setting(&["title", "show"], json!(show));
                 }
             });
+            let mut tags = self.get_bool(&["title", "tags"], true);
             let mut artist = self.get_str(&["title", "artist"], "");
-            Self::row(ui, "Artist name", "Under the song's title on the title card", |ui| {
-                let field = egui::TextEdit::singleline(&mut artist).hint_text("None: the title alone").desired_width(ui.available_width().min(220.0));
+            Self::row(ui, "Artist name", "Under the song's title on the title card, and in the video file's own tags. One set here is every song's", |ui| {
+                let hint = if tags { "Each song's own" } else { "None: the title alone" };
+                let field = egui::TextEdit::singleline(&mut artist).hint_text(hint).desired_width(ui.available_width().min(220.0));
                 if ui.add(field).changed() {
                     self.set_setting(&["title", "artist"], json!(artist));
                 }
+            });
+            Self::row(ui, "Song names", "Where the title on the card is from, and the artist when none is set above", |ui| {
+                if views::toggle(ui, &mut tags, "Names from the songs' tags").changed() {
+                    self.set_setting(&["title", "tags"], json!(tags));
+                }
+                ui.label(RichText::new(if tags { "From the songs' tags" } else { "The file's name" }).color(TEXT))
+                    .on_hover_text("On: the title and the artist in the song file's tags, its name where it has no title. Off: the file's name, and no artist");
             });
         });
 

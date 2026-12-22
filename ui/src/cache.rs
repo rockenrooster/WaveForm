@@ -71,7 +71,7 @@ pub fn still_path(engine_root: &Path, song_title: &str, song_file: &str, visual:
 
 /// Deletes stills nobody looked at for 60 days (a still's file is touched when it is made).
 pub fn prune() {
-    // Stills after 60 days unseen; Listen's clips (1.5 MB each, quick to cut again) after 7.
+    // Stills after 60 days unseen; the songs cut to listen to (read and deleted at once, unless WaveForm ended meanwhile) after 7.
     for (dir, days) in [(stills_dir(), 60), (data_dir().join("audio"), 7)] {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
         let old = SystemTime::now() - Duration::from_secs(days * 24 * 3600);
@@ -81,11 +81,6 @@ pub fn prune() {
             }
         }
     }
-}
-
-/// A file's modified time in seconds (remembered like the stills' keys).
-pub fn file_age(path: &str) -> u64 {
-    modified(Path::new(path))
 }
 
 #[cfg(test)]

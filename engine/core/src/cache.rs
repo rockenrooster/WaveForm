@@ -8,7 +8,7 @@ use std::sync::Arc;
 use half::f16;
 use serde_json::{Value, json};
 
-use crate::analysis::drops::{Kept, NextStart, Part, Pin, Rules, Sure, drop_part};
+use crate::analysis::drops::{Kept, NextStart, Part, Pin, Rules, Sure, drop_part, pin_time};
 use crate::analysis::listen::{Continuous, DropCurves, Heard, listen};
 use crate::analysis::project::{Features, project};
 use crate::analysis::{RATE, ms_of};
@@ -179,10 +179,20 @@ pub fn pin_text(p: &Pin) -> String {
     }
 }
 
-/// A song's drop list from the settings' JSON (numbers and "61.735 soft").
-pub fn pins_of(v: &Value) -> Option<Vec<Pin>> {
-    let a = v.as_array()?;
-    Some(a.iter().filter_map(|x| x.as_f64().map(Pin::Seconds).or_else(|| x.as_str().map(|s| Pin::Text(s.to_owned())))).collect())
+/// A song's drop list from the settings' JSON (numbers, "61.735 soft", "1:01.7"), None when it has none. An entry that is no time
+/// is an error, in words: read as a drop at 0:00 it went unseen.
+pub fn pins_of(v: &Value) -> Result<Option<Vec<Pin>>, String> {
+    let list = match v {
+        Value::Null => return Ok(None),
+        Value::Array(list) => list,
+        other => return Err(format!("{other} must be a list: [{other}]")),
+    };
+    let pin = |x: &Value| {
+        let pin = x.as_f64().map(Pin::Seconds).or_else(|| x.as_str().map(|s| Pin::Text(s.to_owned())));
+        pin.filter(|p| pin_time(&pin_text(p)).is_some())
+            .ok_or_else(|| format!("{x} is not a drop: write its time in seconds (73.4) or as \"1:13.4\", with \"soft\" after it for a soft drop"))
+    };
+    list.iter().map(pin).collect::<Result<_, _>>().map(Some)
 }
 
 fn part_json(p: &Part) -> Value {
@@ -377,16 +387,14 @@ fn waveform_decode(song: &Path) -> Result<Vec<f32>, String> {
 /// settings' "found_drops" snapshot), when it was taken of this file at this rate.
 pub fn kept_drops(song: &Path, cfg: &Value, pins: Option<&[Pin]>) -> Option<Kept> {
     let pins = pins.filter(|p| !p.is_empty())?;
-    let stem = song.file_stem()?.to_string_lossy().into_owned();
-    let snap = cfg.get("found_drops").and_then(|f| f.get(&stem)).filter(|s| s.is_object())?;
+    let snap = cfg.get("found_drops").and_then(|f| f.get(config::title_of(song))).filter(|s| s.is_object())?;
     if snap.get("rate").and_then(Value::as_i64) != Some(RATE as i64) {
         return None;
     }
     if snap.get("file").and_then(Value::as_str) != Some(file_id(song).ok()?.as_str()) {
         return None;
     }
-    let listed: std::collections::HashSet<i64> =
-        pins.iter().filter_map(|p| pin_text(p).to_lowercase().replace("soft", "").trim().parse::<f64>().ok()).map(ms_of).collect();
+    let listed: std::collections::HashSet<i64> = pins.iter().filter_map(|p| pin_time(&pin_text(p))).map(|p| ms_of(p.0)).collect();
     let mut out = Kept::new();
     for e in snap.get("drops").and_then(Value::as_array).into_iter().flatten() {
         let (Some(t), Some(tick), Some(end)) =
@@ -417,7 +425,7 @@ pub fn features(root: &Path, song: &Path, fps: usize) -> Result<Features, String
 
 /// The analysis with these settings: the song's drop list in them, its kept snapshot, drop finding on or off, trim.
 pub fn features_with(root: &Path, song: &Path, fps: usize, cfg: &Value) -> Result<Features, String> {
-    let a = Asked::of(song, cfg);
+    let a = Asked::of(song, cfg)?;
     Cache::new(root).analysis(song, fps, a.pins.as_deref(), a.find, a.trim, a.kept.as_ref())
 }
 
@@ -431,15 +439,15 @@ pub struct Asked {
 }
 
 impl Asked {
-    pub fn of(song: &Path, cfg: &Value) -> Asked {
-        let stem = song.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let pins = cfg.get("drops").and_then(|d| d.get(&stem)).and_then(pins_of);
-        Asked {
+    pub fn of(song: &Path, cfg: &Value) -> Result<Asked, String> {
+        let title = config::title_of(song);
+        let pins = pins_of(&cfg["drops"][&title]).map_err(|e| format!("The drops of \"{title}\" in config.toml: {e}"))?;
+        Ok(Asked {
             kept: kept_drops(song, cfg, pins.as_deref()),
             pins,
             find: cfg["timing"].get("drops").and_then(Value::as_bool).unwrap_or(true),
             trim: cfg["timing"]["trim_silence"].as_bool().unwrap_or(true),
-        }
+        })
     }
 
     /// While it is the same, so is the analysis (not the frame rate's: every rate is projected from one analysis).

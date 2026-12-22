@@ -520,7 +520,7 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         }
         row.insert("source".into(), source);
         let auto = drop_part(&h, None, true, None, Rules::default());
-        let pins = labels["combined"].get(title).and_then(pins_of);
+        let pins = labels["combined"].get(title).and_then(|v| pins_of(v).ok().flatten());
         let pinned = if a.no_pinned { None } else { Some(drop_part(&h, pins.as_deref(), true, None, Rules::default())) };
         for &fps in &a.fps {
             let f = project(&h, &auto, fps);

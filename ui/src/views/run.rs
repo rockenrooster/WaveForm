@@ -30,31 +30,37 @@ impl App {
         let n = to_make.len();
         let songs = |n: usize| if n == 1 { "1 song".to_string() } else { format!("{n} songs") };
         let title = |text: String| RichText::new(text).font(theme::semibold(16.0)).color(TEXT);
-        // What a list of songs takes, each at its own quality.
-        let estimate = |list: &[(&str, &str)]| {
-            let (mut minutes, mut need) = (0.0, 0.0);
-            for (song, quality) in list {
+        // What a list of songs takes, each at its own quality, encoder and look (none: the engine picks it).
+        let estimate = |list: &[(&str, &str, bool, Option<&str>)]| {
+            let (mut time, mut need) = (0.0, 0.0);
+            for (song, quality, gpu, look) in list {
                 let seconds = info.songs.iter().find(|s| s.title == *song).map_or(180.0, |s| s.seconds);
-                let est = info.estimate.get(*quality).copied().unwrap_or_default();
-                minutes += seconds * est.render_x + 15.0;
-                need += seconds * est.mb_per_s;
+                time += self.speeds.seconds(&info, seconds, quality, *gpu, *look);
+                need += seconds * info.estimate.get(*quality).copied().unwrap_or_default().mb_per_s;
             }
-            (minutes, need)
+            (time, need)
         };
         match self.run.as_ref().filter(|_| rendering) {
             Some(run) => {
                 let (at, of) = self.place_in_run(run);
-                ui.label(title(format!("Making {at} of {of}")));
+                ui.label(title(if run.paused { format!("Paused at {at} of {of}") } else { format!("Making {at} of {of}") }));
                 views::quiet(
                     ui,
                     if self.queue.is_empty() { "Add songs as you go: they are made after this one." } else { "Add more as you go: they are made in turn." },
                 );
             }
             None => {
-                let list: Vec<(&str, &str)> = if self.queue.is_empty() {
-                    to_make.iter().map(|t| (t.as_str(), quality.as_str())).collect()
+                let gpu = self.get_str(&["video", "encoder"], "cpu") == "gpu";
+                let default = self.default_look(&info);
+                let look = match self.mode {
+                    LookMode::Fits => None,
+                    LookMode::Default => Some(default.as_str()),
+                    LookMode::Pick => Some(self.picked.as_str()),
+                };
+                let list: Vec<(&str, &str, bool, Option<&str>)> = if self.queue.is_empty() {
+                    to_make.iter().map(|t| (t.as_str(), quality.as_str(), gpu, look)).collect()
                 } else {
-                    self.queue.iter().map(|q| (q.title.as_str(), q.quality.as_str())).collect()
+                    self.queue.iter().map(|q| (q.title.as_str(), q.quality.as_str(), q.gpu(), q.look_id())).collect()
                 };
                 if list.is_empty() {
                     ui.label(title("Nothing to make".into()));
@@ -62,8 +68,9 @@ impl App {
                 } else {
                     let words = if self.queue.is_empty() { format!("{}, {quality} quality", songs(n)) } else { format!("Queue: {}", songs(list.len())) };
                     ui.label(title(words));
-                    let (minutes, need) = estimate(&list);
-                    views::quiet(ui, format!("about {}, {}", size_words(need), duration_words(minutes)));
+                    let (time, need) = estimate(&list);
+                    views::quiet(ui, format!("about {}, {}", size_words(need), duration_words(time)))
+                        .on_hover_text("The time follows how long the songs made here before took, at this quality and with this look");
                     if info.free_bytes > 0.0 && need * 1_048_576.0 > info.free_bytes {
                         ui.label(
                             RichText::new(format!("Only {} free on that drive: not all of them will fit.", size_words(info.free_bytes / 1_048_576.0)))
@@ -136,11 +143,39 @@ impl App {
                 self.start_render(&info);
             }
         } else {
-            let label = if self.stop_asked { "Stop the render?" } else { "Stop" };
-            if views::primary_button(ui, label, true, true)
-                .on_hover_text("Stop after asking once; the song in progress is not saved and waits at the front of the queue")
-                .clicked()
-            {
+            // Pause keeps the song in progress and leaves the graphics card alone meanwhile; Stop lets go of it.
+            let half = egui::Vec2::new((ui.available_width() - ui.spacing().item_spacing.x) / 2.0, 44.0);
+            let (paused, asked) = self.run.as_ref().map_or((false, false), |r| (r.paused, r.pause_asked));
+            let mut stop = false;
+            ui.horizontal(|ui| {
+                let (label, tip) = match (paused, asked) {
+                    (true, true) => ("Go on", "Goes on with the song where it was"),
+                    (false, true) => ("Pausing…", "After the frame it is at (a song being listened to first). Click to go on instead"),
+                    (_, false) => ("Pause", "Holds the render where it is and leaves the graphics card alone: nothing is lost, and Go on takes it up again"),
+                };
+                let pause = ui
+                    .allocate_ui(half, |ui| {
+                        if paused && asked {
+                            views::primary_button(ui, label, true, false)
+                        } else {
+                            ui.add_sized(half, egui::Button::new(RichText::new(label).font(theme::semibold(16.0)).color(TEXT)).corner_radius(theme::R_PANEL))
+                        }
+                    })
+                    .inner;
+                if pause.on_hover_text(tip).clicked()
+                    && let (Some(run), Some(engine)) = (self.run.as_mut(), &self.engine)
+                {
+                    run.pause_asked = !asked;
+                    engine.pause(!asked);
+                }
+                let label = if self.stop_asked { "Stop it?" } else { "Stop" };
+                stop = ui
+                    .allocate_ui(half, |ui| views::primary_button(ui, label, true, true))
+                    .inner
+                    .on_hover_text("Stop after asking once; the song in progress is not saved and waits at the front of the queue")
+                    .clicked();
+            });
+            if stop {
                 // The second click of a double-click is not the answer to the question it raised.
                 let considered = self.stop_asked_at.is_some_and(|at| at.elapsed() > std::time::Duration::from_millis(500));
                 if self.stop_asked && !considered {
@@ -242,32 +277,119 @@ impl App {
             self.queue.clear();
             return;
         }
-        let mut remove = None;
+        // Each row by its grip: dragged to another place, or moved a step with Up and Down while it has the keyboard; the rest is in the
+        // row's own menu.
+        let n = self.queue.len();
+        let (mut take, mut go, mut rows) = (None, None, Vec::with_capacity(n));
+        let mut dragged = None;
         for (i, item) in self.queue.iter().enumerate() {
-            egui::Sides::new().shrink_left().show(
-                ui,
-                |ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
-                        let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
-                        let again = if (made || self.second_video(&item.title, i)) && item.redo != Redo::Skip { " · a new video beside its own" } else { "" };
-                        let detail = format!("{} · {}{again}", item.look_words, item.quality);
-                        ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
-                    });
-                },
-                |ui| {
-                    if views::button(ui, "×").on_hover_text("Take it out of the queue").clicked() {
-                        remove = Some(i);
+            // Named by the song and which of its videos this is, not by its place: a row moved keeps the keyboard.
+            let nth = self.queue[..i].iter().filter(|q| q.title == item.title).count();
+            let row = ui.push_id(("queued", &item.title, nth), |ui| {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(14.0, 34.0), egui::Sense::hover());
+                    let grip = ui.interact(rect, egui::Id::unique(("queue grip", &item.title, nth)), egui::Sense::click_and_drag());
+                    grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Move {}", item.title)));
+                    let hot = grip.hovered() || grip.dragged() || grip.has_focus();
+                    for (x, y) in [(-3.0, -7.0), (3.0, -7.0), (-3.0, 0.0), (3.0, 0.0), (-3.0, 7.0), (3.0, 7.0)] {
+                        ui.painter().circle_filled(rect.center() + egui::Vec2::new(x, y), 1.6, if hot { TEXT } else { theme::QUIET });
                     }
-                },
-            );
+                    if grip.has_focus() {
+                        ui.painter().rect_stroke(rect.expand(2.0), 4, egui::Stroke::new(1.5, theme::VIOLET), egui::StrokeKind::Outside);
+                        ui.memory_mut(|m| m.set_focus_lock_filter(grip.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
+                        let (up, down) = ui.input(|inp| (inp.key_pressed(egui::Key::ArrowUp), inp.key_pressed(egui::Key::ArrowDown)));
+                        if up && i > 0 {
+                            go = Some((i, i - 1));
+                        } else if down && i + 1 < n {
+                            go = Some((i, i + 1));
+                        }
+                    }
+                    if hot {
+                        ui.ctx().set_cursor_icon(if grip.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                    }
+                    if grip.dragged() || grip.drag_stopped() {
+                        dragged = Some((i, grip.drag_stopped()));
+                    }
+                    if !grip.dragged() {
+                        grip.on_hover_text("Drag to change what is made first (or click it and press Up or Down)");
+                    }
+                    egui::Sides::new().shrink_left().show(
+                        ui,
+                        |ui| {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.add(egui::Label::new(RichText::new(&item.title).color(TEXT)).truncate()).on_hover_text(&item.title);
+                                let made = self.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == item.title && s.done));
+                                let again = if (made || self.second_video(&item.title, i)) && item.redo != Redo::Skip { " · a new video beside its own" } else { "" };
+                                let detail = format!("{} · {}{again}", item.look_words, item.quality);
+                                ui.add(egui::Label::new(RichText::new(&detail).font(theme::small()).color(theme::QUIET)).truncate()).on_hover_text(&detail);
+                            });
+                        },
+                        |ui| {
+                            if views::button(ui, "×").on_hover_text("Take it out of the queue").clicked() {
+                                take = Some(i);
+                            }
+                        },
+                    );
+                })
+                .response
+            });
+            let row = row.inner;
+            row.interact(egui::Sense::click()).context_menu(|ui| {
+                for (label, to) in [("Make it first", 0), ("Move up", i.saturating_sub(1)), ("Move down", (i + 1).min(n - 1)), ("Make it last", n - 1)] {
+                    if ui.add_enabled(to != i, egui::Button::new(label)).clicked() {
+                        go = Some((i, to));
+                        ui.close();
+                    }
+                }
+                if ui.button("Take it out of the queue").clicked() {
+                    take = Some(i);
+                    ui.close();
+                }
+            });
+            rows.push(row.rect);
             ui.add_space(2.0);
         }
-        if let Some(i) = remove {
+        // Where a dragged row would go: a line between two others.
+        if let Some((from, dropped)) = dragged
+            && let Some(pointer) = ui.input(|inp| inp.pointer.interact_pos().or(inp.pointer.latest_pos()))
+        {
+            let gap = rows.iter().filter(|r| r.center().y < pointer.y).count(); // before row `gap` as they lie now
+            let to = if gap > from { gap - 1 } else { gap };
+            if dropped {
+                go = Some((from, to));
+            } else if to != from {
+                let y = if gap == 0 { rows[0].top() - 2.0 } else { rows[gap - 1].bottom() + 2.0 };
+                ui.painter().hline(rows[0].x_range(), y, egui::Stroke::new(2.0, theme::CYAN));
+            }
+        }
+        if let Some(i) = take {
             self.queue.remove(i);
+            self.settle_queue();
+        } else if let Some((from, to)) = go {
+            self.move_queued(from, to);
         }
         ui.add_space(10.0);
+    }
+
+    /// Song `from` of the queue goes to place `to`.
+    fn move_queued(&mut self, from: usize, to: usize) {
+        if from < self.queue.len() && to < self.queue.len() && from != to {
+            let item = self.queue.remove(from);
+            self.queue.insert(to, item);
+            self.settle_queue();
+        }
+    }
+
+    /// What each waiting song does about a video of it that is there: as it was chosen for it, but a new one beside it when another video
+    /// of the same song is made before it (add_to_queue). Worked out again after the order changes: the first of two would find the
+    /// second's video there, and make nothing.
+    fn settle_queue(&mut self) {
+        for i in 0..self.queue.len() {
+            if let Some(asked) = self.queue[i].asked {
+                self.queue[i].redo = if self.second_video(&self.queue[i].title, i) { Redo::New } else { asked };
+            }
+        }
     }
 
     /// Puts songs in the queue with the look, "already made" choice, quality and settings chosen now. `update`: a song
@@ -301,6 +423,7 @@ impl App {
             let at = if update { self.queue.iter().rposition(|q| &q.title == title) } else { None };
             // Another video of a song made before it in this queue: made beside that one, with its look picked again.
             // "Skip" would find the first one's video and make nothing, "same look" would make the first one again.
+            let chosen = Some(redo);
             let redo = if self.second_video(title, at.unwrap_or(self.queue.len())) { Redo::New } else { redo };
             let look_words = match self.mode {
                 // A saved look is kept unless a made song is made again with a new one.
@@ -317,7 +440,7 @@ impl App {
             };
             let seed = asked.as_ref().zip(song).map(|(look, song)| self.variation(song, look).seed);
             let item =
-                crate::model::Queued { title: title.clone(), look: look.clone(), look_words, redo, quality: quality.clone(), settings: settings.clone(), seed };
+                crate::model::Queued { title: title.clone(), look: look.clone(), look_words, redo, asked: chosen, quality: quality.clone(), settings: settings.clone(), seed };
             match at {
                 Some(i) => self.queue[i] = item,
                 None => self.queue.push(item),
@@ -327,9 +450,10 @@ impl App {
         }
     }
 
-    /// The song is made before place `at` of the queue: being made now, or waiting ahead of it.
+    /// The song is made before place `at` of the queue: made in this run, being made now, or waiting ahead of it.
     fn second_video(&self, title: &str, at: usize) -> bool {
-        self.in_progress.as_ref().is_some_and(|q| q.title == title) || self.queue[..at.min(self.queue.len())].iter().any(|q| q.title == title)
+        let made = self.run.as_ref().filter(|r| !r.ended).is_some_and(|r| r.finished.iter().any(|f| f.title == title && f.path.is_some()));
+        made || self.in_progress.as_ref().is_some_and(|q| q.title == title) || self.queue[..at.min(self.queue.len())].iter().any(|q| q.title == title)
     }
 
     /// The settings a render is usually started with: the quality and where the videos go. The rest is in Settings.
@@ -440,6 +564,8 @@ impl App {
             ended: false,
             job_done: false,
             stopped: false,
+            paused: false,
+            pause_asked: false,
             error: None,
             lengths: info.songs.iter().map(|s| (s.title.clone(), s.seconds)).collect(),
             video_fps: 60.0,
@@ -474,15 +600,7 @@ impl App {
         });
         if let Some(message) = why {
             if let Some(run) = self.run.as_mut() {
-                run.finished.push(crate::model::Finished {
-                    title: item.title,
-                    path: None,
-                    seconds: 0.0,
-                    flash: 0.0,
-                    flash_over_s: 0.0,
-                    message: Some(message),
-                    note: None,
-                });
+                run.finished.push(crate::model::Finished::not_made(item.title, message));
                 run.failed += 1;
             }
             return self.start_next();
@@ -496,6 +614,7 @@ impl App {
         let fps = self.info.as_ref().and_then(|i| i.qualities.get(&item.quality)).map_or(60.0, |q| q.fps as f64);
         if let Some(run) = self.run.as_mut() {
             (run.id, run.job_done, run.current, run.video_fps) = (self.runs, false, None, fps);
+            (run.paused, run.pause_asked) = (false, false);
         }
         self.in_progress = Some(item);
         true
@@ -505,6 +624,17 @@ impl App {
     pub fn place_in_run(&self, run: &Run) -> (usize, usize) {
         let at = run.finished.len() + 1;
         (at, (run.finished.len() + usize::from(self.in_progress.is_some()) + self.queue.len()).max(at))
+    }
+
+    /// Seconds the waiting songs take, each at its own quality, encoder and look; and what the song in progress was expected to
+    /// take for a second of music.
+    fn expected(&self, run: &Run) -> (f64, f64) {
+        let Some(info) = &self.info else { return (0.0, 1.0) };
+        let length = |title: &str| run.lengths.get(title).copied().or_else(|| info.songs.iter().find(|s| s.title == title).map(|s| s.seconds)).unwrap_or(180.0);
+        let waiting = self.queue.iter().map(|q| self.speeds.seconds(info, length(&q.title), &q.quality, q.gpu(), q.look_id())).sum();
+        let look = run.current.as_ref().map(|c| c.look_id.as_str()).filter(|id| !id.is_empty());
+        let now = self.in_progress.as_ref().map_or(1.0, |q| self.speeds.x(info, &q.quality, q.gpu(), look));
+        (waiting, now)
     }
 
     /// The song being made: its look, how far it is, the time left.
@@ -538,12 +668,13 @@ impl App {
                         ui.allocate_ui(egui::Vec2::new(w, 12.0), |ui| views::progress_bar(ui, shown));
                         ui.label(RichText::new(pct).font(theme::small()).color(TEXT));
                     });
-                    let waiting: Vec<&str> = self.queue.iter().map(|q| q.title.as_str()).collect();
-                    match run.time_left(&waiting) {
-                        Some((song, all)) if !waiting.is_empty() => {
-                            views::quiet(ui, format!("{:.0} fps · {} left · all: {}", current.fps, clock(song), clock(all)))
+                    let (waiting_s, expected) = self.expected(run);
+                    let speed = if run.paused { "paused".to_string() } else { format!("{:.0} fps", current.fps) };
+                    match run.time_left(waiting_s, expected) {
+                        Some((song, all)) if !self.queue.is_empty() => {
+                            views::quiet(ui, format!("{speed} · {} left · all: {}", clock(song), clock(all)))
                         }
-                        Some((song, _)) => views::quiet(ui, format!("{:.0} fps · {} left", current.fps, clock(song))),
+                        Some((song, _)) => views::quiet(ui, format!("{speed} · {} left", clock(song))),
                         None => views::quiet(ui, "Starting the picture"),
                     };
                 }
@@ -553,7 +684,7 @@ impl App {
             // Nothing from the engine for minutes (a frame is seconds at most; listening to a song well under a minute):
             // it may hang in the graphics driver. Say so, rather than show a bar that never moves.
             let quiet_for = current.at.elapsed().as_secs();
-            if quiet_for > 180 {
+            if quiet_for > 180 && !run.paused {
                 ui.label(
                     RichText::new(format!(
                         "No word from the engine for {} min: it may have stopped. Stop the render, then Save a report in Settings.",
@@ -610,8 +741,9 @@ impl App {
         let response = if !ok {
             response
         } else if done.flash_over_s > 0.0 {
+            let red = if done.flash_red > 3.0 { " red" } else { "" };
             response.on_hover_text(format!(
-                "Flashes up to {:.1} a second for {:.1} s; make it again with another look for a calmer one.",
+                "Flashes{red} up to {:.1} a second for {:.1} s; make it again with another look for a calmer one.",
                 done.flash, done.flash_over_s
             ))
         } else {
@@ -688,6 +820,99 @@ mod tests {
         app.in_progress = app.queue.pop();
         app.add_to_queue(&info, &a, true);
         assert_eq!(looks(&app), [("crystal".to_string(), Redo::New)]);
+    }
+
+    fn queue_of(app: &mut App, songs: &[(&str, &str)]) {
+        let info = crate::model::Info {
+            songs: ["A", "B", "C"].iter().map(|t| crate::model::Song { title: t.to_string(), ..Default::default() }).collect(),
+            visuals: ["opal", "ferro"].iter().map(|id| crate::model::Visual { id: id.to_string(), title: id.to_string(), ..Default::default() }).collect(),
+            ..Default::default()
+        };
+        app.mode = LookMode::Pick;
+        for (title, look) in songs {
+            app.picked = look.to_string();
+            app.add_to_queue(&info, &[title.to_string()], false);
+        }
+        app.info = Some(info);
+    }
+
+    fn order(app: &App) -> String {
+        app.queue.iter().map(|q| format!("{}{}{}", q.title, &q.look[..1], if q.redo == Redo::New { "+" } else { "" })).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Whatever the order, the first video of a song has its own name and the next ones go beside it.
+    #[test]
+    fn the_queue_can_be_put_in_another_order() {
+        let mut app = App::for_test();
+        queue_of(&mut app, &[("A", "opal"), ("B", "opal"), ("A", "ferro"), ("C", "opal")]);
+        assert_eq!(order(&app), "Ao Bo Af+ Co");
+        app.move_queued(2, 0);
+        assert_eq!(order(&app), "Af Ao+ Bo Co");
+        app.move_queued(0, 3);
+        assert_eq!(order(&app), "Ao Bo Co Af+");
+        app.queue.remove(0);
+        app.settle_queue();
+        assert_eq!(order(&app), "Bo Co Af");
+        app.move_queued(5, 0);
+        app.move_queued(1, 1);
+        assert_eq!(order(&app), "Bo Co Af", "nowhere to go");
+        // A song made in this run already: another video of it goes beside that one.
+        app.start_render(&app.info.clone().unwrap());
+        app.run.as_mut().unwrap().ended = false;
+        let done = crate::model::Finished { path: Some("A.mp4".into()), ..crate::model::Finished::not_made("A".into(), "") };
+        app.run.as_mut().unwrap().finished.push(done);
+        app.move_queued(2, 0);
+        assert_eq!(order(&app), "Af+ Bo Co");
+    }
+
+    /// The rows by hand: one dragged by its grip lands where the line is, one with the keyboard goes a step and keeps it, × takes one out.
+    #[test]
+    fn a_queued_song_is_dragged_and_stepped() {
+        use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
+        let mut app = App::for_test();
+        queue_of(&mut app, &[("A", "opal"), ("B", "opal"), ("C", "opal")]);
+        let ctx = eframe::egui::Context::default();
+        crate::theme::install(&ctx);
+        let frame = |app: &mut App, events: Vec<Event>| {
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(320.0, 500.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(raw, |ui| app.queue_list(ui));
+            out.textures_delta.clear();
+            let mut texts: Vec<(String, Rect)> = Vec::new();
+            fn walk(shape: &eframe::egui::Shape, out: &mut Vec<(String, Rect)>) {
+                match shape {
+                    eframe::egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()))),
+                    eframe::egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                    _ => {}
+                }
+            }
+            out.shapes.iter().for_each(|c| walk(&c.shape, &mut texts));
+            texts
+        };
+        frame(&mut app, vec![]);
+        let texts = frame(&mut app, vec![]);
+        let y = |title: &str| texts.iter().find(|t| t.0 == title).unwrap_or_else(|| panic!("no {title}: {texts:?}")).1.center().y + 8.0;
+        let press = |pos: Pos2, pressed: bool| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let (from, to) = (Pos2::new(7.0, y("A")), Pos2::new(7.0, y("C") + 14.0));
+        frame(&mut app, vec![Event::PointerMoved(from)]);
+        frame(&mut app, vec![press(from, true)]);
+        for k in 1..=6 {
+            frame(&mut app, vec![Event::PointerMoved(from + (to - from) * (k as f32 / 6.0))]);
+        }
+        assert_eq!(order(&app), "Ao Bo Co", "not before it is let go");
+        frame(&mut app, vec![press(to, false)]);
+        frame(&mut app, vec![]);
+        assert_eq!(order(&app), "Bo Co Ao", "dragged below the last");
+        // The keyboard: the first row's grip clicked, then Down twice. (A click gives a widget the keyboard on Tab only: it is asked for here.)
+        let key = |key: Key| vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+        frame(&mut app, key(Key::Tab)); // Clear…
+        frame(&mut app, key(Key::Tab)); // the first grip
+        frame(&mut app, vec![]);
+        frame(&mut app, key(Key::ArrowDown));
+        frame(&mut app, vec![]);
+        assert_eq!(order(&app), "Co Bo Ao");
+        frame(&mut app, key(Key::ArrowDown));
+        frame(&mut app, vec![]);
+        assert_eq!(order(&app), "Co Ao Bo", "it keeps the keyboard as it goes");
     }
 
     #[test]

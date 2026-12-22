@@ -17,7 +17,7 @@ use serde_json::Value;
 use waveform_core::config;
 use waveform_gpu::Shot;
 use waveform_image::pil::Img;
-use waveform_media::encode::{Encoder, Job};
+use waveform_media::encode::{Encoder, Frames, Job};
 
 use crate::pipeline::title_of;
 use crate::preview::write;
@@ -78,12 +78,15 @@ fn clips(root: &Path, cfg: &Value, song: &mut Song, tmp: &Path, out: &mut Vec<Cl
             w: W,
             h: H,
             fps: f.fps,
+            frames: Frames::Rgb,
             audio: &song.path.to_string_lossy(),
             duration: (to - from) as f64 / fps,
             start: from as f64 / fps,
             crf: 27,
             preset: "veryfast",
             gpu: None,
+            title: "",
+            artist: "",
             qp: 0,
         })?;
         let mut shown = None;
