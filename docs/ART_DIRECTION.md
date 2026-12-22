@@ -198,7 +198,8 @@ you can point at and say "that is the music".
 5. **Three planes.** A dark foreground shape, the hero, a far background, with haze between.
 6. **Light is precious.** About 70 % of the frame is dark or mid. HDR values above 1 are for
    small hot cores; bloom makes the glow. Colours come only from the palette (`pal`, `palc`,
-   `C_*`), because the palette is taken from the album cover.
+   `C_*`), because the palette is taken from the album cover. A gold, orange or red cover stays so: no
+   pink, purple or blue light that is not in it (the owner, 2026-12-21; `coppered`, `docs/SCENES.md`).
 7. **Finish.** No faceting, banding, stepping or shimmering lines. Thin lines are at least
    1.5 px wide and anti-aliased against `px = 2.0 / u_res.y`. A raymarch that shows its steps is
    a bug.

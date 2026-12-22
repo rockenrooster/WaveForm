@@ -71,6 +71,10 @@ Uniforms and helpers (in `common.glsl`, for the world and the ring layer alike):
 - `disc_sd(p)`: signed distance to the disc edge, negative inside.
 - `disc_art(p)`: the cover as it sits in the disc, linear rgb, darker toward the rim. Feed it a
   mirrored or rippled `p` for reflections, and mask it yourself (`disc_sd(q) < 0`). Safe in branches.
+- `coppered(c, a)`: a warm colour turned up to `a` radians towards copper, stopping short of red. A look must not add pink
+  or blue to a gold cover (the owner, 2026-12-21). Where a look opens a cool cover's hue up into its neighbours, a warm one
+  gets `coppered(C_MID, 0.2)` for the deep light and `C_HI`, its own second colour, beside it. Acceptance "5n" draws every
+  look in the app on a gold cover (not Voltage: its violet sparks are approved); add one that turns hues to its `TURN`.
 - `u_fx`, `u_fx2`: the lerped `ring_fx`, read by the ring layer only.
 
 The world's alpha is **disc visibility**: `return vec4(rgb, vis)`. 1 = cover and ring show,
@@ -402,7 +406,8 @@ Their colours come from the cover, but not flat: with `palc` alone a one-colour 
 one-colour picture, and the mockups are all several colours. Each file has one small function (`pearl`, `neon`, `hue`,
 `sweep`, `lamp`) that takes the cover's three colours in turn, brings them to one brightness and turns each a little
 round the hue circle, so the look is a family round the cover's hue: a blue cover gives aqua, blue, violet and rose; a
-warm one turns toward rose and hardly toward green (green beside a gold cover looked wrong). `crystal` mixes in a
+warm one turns toward rose and hardly toward green (green beside a gold cover looked wrong). The owner does not want rose
+beside gold either (2026-12-21): before one of these leaves `test`, give it `coppered` and `C_HI`. `crystal` mixes in a
 prism's rainbow (that is what glass does to light), and `screenprint` prints three inks from the cover beside two
 fixed warm ones (a red and a mustard) and a cream, as a print carries an accent. A new look after a multi-colour
 mockup can copy one of these functions; `u_seed` also changes a count in each (fans, petals, lobes, bursts, facets).

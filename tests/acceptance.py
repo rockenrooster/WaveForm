@@ -418,25 +418,47 @@ def test_selection():
     assert [G.soft_drop_start(f, i) for i in (7817, 7818, 8691, 8692, 9599, 9600)] == [None, 7818, 7818, 8692, 8692, None]
 
 
-# ------------------------------------------------------------------------------ 5n. Glasswing on a warm cover
+# ------------------------------------------------------------------------------ 5n. warm covers
 
-def test_glasswing_warm():
-    """Glasswing keeps a warm cover's colours (the owner, of a gold one: "that look always adds pink and blue"): nothing
-    round the badge is pink or blue, early in the song or late, unless the cover's own second colour is; a cool cover
-    still gets its violet and its one warm reflection."""
+# The looks that turn the cover's hue into others, and how much of their light on a blue cover is another hue at the least
+# (Cymatics' fringes are too fine to count).
+TURN = {"astrolux": 0.08, "cymatics": 0.0, "default_v4": 0.02, "magnetar": 0.2, "mandala_ii": 0.2}
+
+def test_warm_covers():
+    """A look keeps a warm cover's colours (the owner, of Glasswing on a gold one: "that look always adds pink and blue"):
+    on a gold cover, with none of its picture behind, no look in the app has any light bluer than it is green. Voltage's
+    sparks are violet, as real ones are; the owner approved them on an orange cover. The looks that turn the cover's hue
+    keep to it from red-orange to yellow, and still open a blue cover up into violet or teal."""
+    C = importlib.import_module("stviz.cover")
     f = A.analyze_pcm(A.synth_song(), 30)
-    eng = gl.Engine(480, 270, samples=1)
-    glass, ring = eng.load("default_v4"), eng.load("circle_none")
-    def shares(cols, at):                              # of the lit pixels: how many are pink or blue, how many warm
-        px = np.frombuffer(eng.frame(f, at * 30, glass, pal=gl.hex_to_linear(cols), seed=0.37, circle=ring), np.uint8).reshape(-1, 3).astype(int)
-        r, g, b = px[(px.max(1) > 40) & (np.ptp(px, axis=1) > 25)].T
-        assert len(r) > 2000, "too little to judge by"
-        return float((b > g + 12).mean()), float((r > b + 25).mean())
-    for name, cols in (("gold", ["#04121c", "#0f5560", "#ee9a3e", "#ffc987", "#fff0d8"]), ("red", ["#140404", "#5a1a10", "#e0503c", "#ffb08a", "#ffe6d8"])):
-        for at in (22, 38, 46):
-            assert shares(cols, at)[0] < 0.02, f"a {name} cover at {at} s: {100 * shares(cols, at)[0]:.0f} % of the light is pink or blue"
-    cool, warm = shares(["#030a0e", "#064761", "#3aaadb", "#81cef5", "#dbf2fe"], 38)
-    assert cool > 0.5 and warm > 0.001, f"a cool cover keeps its violet ({cool:.2f}) and its warm reflection ({warm:.4f})"
+    eng = gl.Engine(400, 225, samples=1)
+    ring = eng.load("circle_none")
+
+    def light(look, deg, at):                          # what is lit and coloured on a one-colour cover of this hue: its pixels, how coloured each is
+        cols = C._stops([np.radians(deg)] * 5)
+        px = np.frombuffer(eng.frame(f, at * 30, look, pal=gl.hex_to_linear(cols), seed=0.37, circle=ring), np.uint8).reshape(-1, 3).astype(int)
+        px = px[(px.max(1) > 60) & (np.ptp(px, axis=1) > 25)]
+        assert len(px) > 300, f"{look.id} at {at} s: too little light to judge by"
+        return px, np.ptp(px, axis=1)
+
+    def pink(look, deg, at):
+        px, w = light(look, deg, at)
+        return float(w[px[:, 2] > px[:, 1] + 4].sum() / w.sum())
+
+    man = gl.manifest()
+    looks = [k for k, m in man.items() if {"main", "pick", "optin"} & set(m["roles"]) and k != "voltage"]
+    assert set(TURN) <= set(looks), looks
+    for name in looks:
+        look = eng.load(name)
+        for deg, word in ((30, "red-orange"), (50, "orange"), (70, "gold"), (85, "yellow")) if name in TURN else ((70, "gold"),):
+            for at in (14, 38, 46):
+                share = pink(look, deg, at)
+                assert share < 0.03, f"{name} on a {word} cover at {at} s: {100 * share:.0f} % of its light is pink or blue"
+        if name in TURN:                               # a blue cover: some of its light is not its own blue
+            px, w = light(look, 235, 38)
+            r, g, b = px.T
+            away = float(w[(r > g + 12) | (g > b)].sum() / w.sum())
+            assert away >= TURN[name], f"{name} on a blue cover: only {100 * away:.0f} % of its light is another hue"
     eng.close()
 
 
@@ -1522,7 +1544,7 @@ def main():
              ("5b channel look", test_channel_look), ("5g a look's clock", test_clock), ("5h particles", test_particles), ("5j voltage", test_voltage), ("5k kintsugi", test_kintsugi), ("5i cover fit", test_cover_fit),
              ("6 pipeline", test_pipeline), ("6b GPU encoding", test_gpu_encoding),
              ("5l bass bars", test_bass_bars), ("5m analysis cache", test_analysis_cache),
-             ("5n glasswing, warm covers", test_glasswing_warm), ("7 a/v sync", test_sync)]
+             ("5n warm covers", test_warm_covers), ("7 a/v sync", test_sync)]
     if sys.argv[1:]:
         tests = [t for t in tests if t[0].split()[0] in sys.argv[1:]]
         assert len(tests) == len(set(sys.argv[1:])), f"no such part among {sys.argv[1:]}"

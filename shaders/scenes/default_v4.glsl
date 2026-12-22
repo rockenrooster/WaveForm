@@ -349,7 +349,7 @@ vec4 scene(vec2 p, vec2 uv){
     float warm = smoothstep(0.0, 0.52, C_MID.r - C_MID.b);
     vec3 ink = tint(C_MID, -0.04);
     vec3 rim = tint(C_MID + 0.14 * C_HI, mix(-0.42, 0.10, warm));
-    vec3 deep = mix(tint(C_MID + 0.48 * C_LOW, 0.77 + 0.32 * late), tint(C_MID, -0.22 - 0.05 * late), warm);
+    vec3 deep = mix(tint(C_MID + 0.48 * C_LOW, 0.77 + 0.32 * late), tint(coppered(C_MID, 0.22 + 0.05 * late), 0.0), warm);
     vec3 fire = mix(tint(C_MID, 3.04), tint(C_HI + 0.60 * C_HOT, 0.0), warm);
     vec3 c = backdrop(p, r, lift);
     vec3 wing = wings(d, px, lift, spread, late, ink, rim, deep, fire);
