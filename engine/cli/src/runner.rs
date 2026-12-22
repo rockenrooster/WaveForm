@@ -44,18 +44,12 @@ impl World {
         let songs_dir = cfg["songs_dir"].as_str().filter(|d| !d.is_empty()).map(PathBuf::from);
         let out_dir = root.join(cfg["output_dir"].as_str().unwrap_or("output"));
         let listed = songs_dir.as_ref().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path());
-        let mut songs: Vec<PathBuf> = listed.filter(|p| is_song(p)).collect();
+        let mut songs = config::one_a_title(listed.filter(|p| is_song(p)));
         // Songs added from anywhere (dropped on the app), only read like the folder's. A title the folder has already stays
         // the folder's; a file in the videos folder is left out (its video would be written over it).
-        let mut have: Vec<String> = songs.iter().map(|s| title_of(s).to_lowercase()).collect();
-        for name in cfg["added_songs"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            let p = PathBuf::from(config::expand(name));
-            let title = title_of(&p).to_lowercase();
-            if is_song(&p) && !have.contains(&title) && !config::inside(&p, &out_dir) {
-                songs.push(p);
-                have.push(title);
-            }
-        }
+        let have: Vec<String> = songs.iter().map(|s| title_of(s).to_lowercase()).collect();
+        let added = cfg["added_songs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|name| PathBuf::from(config::expand(name)));
+        songs.extend(config::one_a_title(added.filter(|p| is_song(p) && !have.contains(&title_of(p).to_lowercase()) && !config::inside(p, &out_dir))));
         songs.sort_by_key(|p| name_of(p).to_lowercase());
         let done = config::made(root, &out_dir, &songs);
         World { songs_dir, out_dir, songs, done }
@@ -151,6 +145,8 @@ pub struct Job {
     pub redo: Redo,
     /// a key of config.toml [quality]
     pub quality: String,
+    /// the variation of the look asked for, 0..1 (the app: the one its picture shows); None: each song draws one
+    pub seed: Option<f64>,
 }
 
 pub fn fmt(seconds: f64) -> String {
@@ -291,7 +287,7 @@ pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool
                     if keeps {
                         say!("      no usable saved look: picking a new one");
                     }
-                    picker.choose(&title, !f.drops.is_empty(), &mut state, &mut rng, Some(feel()?), job.look.as_deref())?
+                    picker.choose(&title, !f.drops.is_empty(), &mut state, &mut rng, Some(feel()?), job.look.as_deref(), job.seed)?
                 }
                 Some(saved) => {
                     // same scene and seed, today's settings for the rest

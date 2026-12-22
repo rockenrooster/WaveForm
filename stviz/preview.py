@@ -29,6 +29,7 @@ flash_rate() to check every video, and analysis() to analyse its song.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import difflib
 import hashlib
@@ -36,6 +37,7 @@ import io
 import json
 import os
 import pickle
+import re
 import tempfile
 import time
 import tomllib
@@ -56,7 +58,7 @@ PREROLL = 150          # frames simulated before a still of a feedback scene
 REVIEW_OTHERS = "Before We Fall,Fragments of Forever,Unstoppable"
 COVER_SONGS = ("Aurora Pulse", "Aetheric Horizon", "Before We Fall", "Feather Light", "Fragments of Forever",
                "Gold to Silver", "Unstoppable", "Above the Clouds")
-_CACHE_V = 19           # bump when analyze.py changes what it computes (ui/src/cache.rs ANALYSIS_V follows it)
+_CACHE_V = 20           # bump when analyze.py changes what it computes (ui/src/cache.rs ANALYSIS_V follows it)
 
 
 def _cfg() -> dict:
@@ -70,7 +72,7 @@ def _song(arg: str | None, key: str = "preview_song") -> str:
     if arg and Path(arg).is_file():
         return arg
     cfg = _cfg()
-    songs = sorted(p for p in Path(cfg["songs_dir"]).iterdir() if p.suffix.lower() in (".mp4", ".m4a", ".flac", ".mp3", ".wav"))
+    songs = sorted(config.one_a_title(p for p in Path(cfg["songs_dir"]).iterdir() if p.suffix.lower() in config.EXTS))
     want = arg or cfg.get(key) or songs[0].stem
     hit = next((p for p in songs if p.stem.lower() == want.lower()), None)
     if hit is None:
@@ -81,8 +83,14 @@ def _song(arg: str | None, key: str = "preview_song") -> str:
 
 def _key(path: str, *extra) -> str:
     st = Path(path).stat()
-    raw = "|".join(map(str, (Path(path).resolve(), st.st_size, st.st_mtime_ns, _CACHE_V, *extra)))
+    raw = "|".join(map(str, (Path(path).resolve(), st.st_size, st.st_mtime_ns, *extra)))
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
+
+
+def _analyses() -> Path:
+    """The folder this version of the analysis keeps its files in: one of its own, so that _prune can tell the files of
+    the versions before it, which nothing reads any more."""
+    return CACHE / "analysis" / f"v{_CACHE_V}"
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
@@ -114,8 +122,8 @@ def heard(song: str, trim: bool) -> Heard:
     """analyze.listen() of the song, kept on disk: one per song file (its path, size and age), analysis version and trim,
     for every frame rate and every drop list. Its PCM is kept for the waveform as float16, and it is handed out as kept,
     also the first time: a song's pictures are the same whether its analysis was just made or read."""
-    path = CACHE / "analysis" / f"heard-{_key(song, 'heard', bool(trim))}.pkl"
-    _prune(path.parent)
+    path = _analyses() / f"heard-{_key(song, 'heard', _CACHE_V, bool(trim))}.pkl"
+    _prune()
     h = _cached(path)
     if not isinstance(h, Heard):                        # missing, or written by an older version: listen again
         fresh = listen(decode(song), bool(trim))
@@ -132,7 +140,7 @@ def analysis(song: str, fps: int, drops_at, find: bool, trim: bool, kept=None) -
     drops_at: the song's drops by ear (None: the finder's own); find: drop finding on or off; kept: the drops of the
     list that are still the finder's as it found them (kept_drops)."""
     h = heard(song, trim)
-    path = CACHE / "analysis" / f"drops-{_drops_key(song, drops_at, find, trim, kept)}.pkl"
+    path = _analyses() / f"drops-{_drops_key(song, drops_at, find, trim, kept)}.pkl"
     part = _cached(path)
     if not (isinstance(part, dict) and "exact" in part):
         part = drop_part(h, drops_at, find, kept=kept)
@@ -142,7 +150,7 @@ def analysis(song: str, fps: int, drops_at, find: bool, trim: bool, kept=None) -
 
 def _drops_key(song: str, drops_at, find: bool, trim: bool, kept=None) -> str:
     pins_key = None if drops_at is None else tuple(str(x) for x in drops_at)   # [] (no drops) is not None (the finder's)
-    return _key(song, bool(trim), bool(find), pins_key, *([tuple(sorted(kept.items()))] if kept else []))
+    return _key(song, _CACHE_V, bool(trim), bool(find), pins_key, *([tuple(sorted(kept.items()))] if kept else []))
 
 
 def file_id(song: str) -> str:
@@ -227,32 +235,53 @@ _PRUNED = False
 UNUSED_DAYS = 60
 
 
-def _prune(folder: Path) -> None:
-    """Once a run: the analyses no picture has read for UNUSED_DAYS days go (a song file replaced, a drop list left
-    behind: each was the whole song again, 50 MB and more), and the half-written files of a run that was stopped."""
+def _prune() -> None:
+    """Once a run. The analyses of the versions before this one go at once: nothing reads them again, and each new version
+    left every song's behind, 50 MB and more a song, for UNUSED_DAYS days (18 GB in one folder after two weeks of work on
+    the analysis). Those of a later version stay: an older WaveForm run beside it must not take them. Of this version's,
+    and of the covers, the ones no picture has read for UNUSED_DAYS days (a song file replaced, a drop list left behind),
+    and the half-written files of a run that was stopped."""
     global _PRUNED
     if _PRUNED:
         return
     _PRUNED = True
     now = time.time()
-    try:
-        entries = list(os.scandir(folder))
-    except OSError:
-        return
-    for e in entries:
+
+    def files(folder) -> list:
         try:
-            age = now - e.stat().st_mtime
-            if (e.name.endswith(".pkl") and age > UNUSED_DAYS * 86400) or (e.name.endswith(".tmp") and age > 86400):
+            return list(os.scandir(folder))
+        except OSError:
+            return []
+
+    def drop(e, days: float) -> None:
+        try:
+            half = e.name.endswith(".tmp")
+            if (half or e.name.endswith((".pkl", ".png"))) and now - e.stat().st_mtime > (1.0 if half else days) * 86400:
                 os.unlink(e.path)
         except OSError:                                 # being read or written just now: another time
             pass
+    for e in files(CACHE / "analysis"):
+        version = re.fullmatch(r"v(\d+)", e.name)
+        if version is None:
+            drop(e, -1.0)                               # from before each version had a folder: all older than this one
+        elif int(version[1]) < _CACHE_V:
+            for old in files(e.path):
+                drop(old, -1.0)
+            with contextlib.suppress(OSError):          # not empty yet: another time
+                os.rmdir(e.path)
+    for folder in (_analyses(), CACHE / "covers"):
+        for e in files(folder):
+            drop(e, UNUSED_DAYS)
 
 
 def cover_art(song: str) -> Image.Image:
     """cover.load() with a disk cache."""
     path = CACHE / "covers" / f"{_key(song)}.png"
     try:
-        return Image.open(path).convert("RGB")
+        img = Image.open(path).convert("RGB")
+        with contextlib.suppress(OSError):
+            os.utime(path)                              # used: _prune leaves it
+        return img
     except OSError:
         pass
     img = cover.load(song)
@@ -353,18 +382,21 @@ def dress(eng: Engine, song: Song, a, *worlds) -> None:
     _show(eng, back, None if a.no_disc else spr)
 
 
-def song_size(song: Song) -> tuple[float, float]:
-    """(song_gain, song_soft) of the song's mood, worked out once a Song."""
-    if not hasattr(song, "_gain"):
+def song_mood(song: Song) -> tuple[float, float] | None:
+    """The song's place on the mood map (mood.place), as a render finds it, worked out once a Song; None when it cannot be."""
+    if not hasattr(song, "_mood"):
         from . import mood
         try:
             m = mood.place(mood.measure(song.f, song.art))
-            gain, soft = song_gain(m), song_soft(m)
         except Exception:                                  # e.g. a cached analysis without the samples mood needs
-            gain, soft = 1.0, 0.0
-        object.__setattr__(song, "_gain", gain)
-        object.__setattr__(song, "_soft", soft)
-    return song._gain, song._soft
+            m = None
+        object.__setattr__(song, "_mood", m)
+    return song._mood
+
+
+def song_size(song: Song) -> tuple[float, float]:
+    """(song_gain, song_soft) of the song's mood."""
+    return song_gain(song_mood(song)), song_soft(song_mood(song))
 
 
 def pictures(song: Song, a, h: int, *worlds, memo: dict | None = None):

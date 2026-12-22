@@ -5,7 +5,7 @@
 
 use super::curves::{self, env_f32};
 use super::hits;
-use super::spectrum::{self, band_db, band_matrix, stft};
+use super::spectrum::{self, band_matrix, stft};
 use super::{FINE, HOP, N_BANDS, RATE, frames_at, mono};
 use crate::np::{self, Mode};
 
@@ -56,6 +56,8 @@ pub struct Heard {
     pub n_out: usize,
     /// [n_out, N_BANDS] 0..1, smoothed, per-song normalised
     pub spec: Vec<f32>,
+    /// its first bands as one window reads them, before spectrum::bass_apart: what the drop finder was tuned on (plain)
+    pub lows: Vec<f32>,
     pub s: Continuous,
     /// the picture's drum hits: (time in FINE frames, strength, punch, kick, attack, decay)
     pub hits: Vec<[f32; 6]>,
@@ -71,6 +73,18 @@ pub struct Heard {
     /// the low-passed mono, padded the same way
     pub lp: Vec<f32>,
     pub peak: f64,
+}
+
+impl Heard {
+    /// The spectrum as the drop finder reads it: one window for every band. What the picture's bass bars show never moves a drop.
+    pub fn plain(&self) -> Vec<f32> {
+        let k = self.lows.len() / self.n_out.max(1);
+        let mut spec = self.spec.clone();
+        for (row, low) in spec.chunks_exact_mut(N_BANDS).zip(self.lows.chunks_exact(k.max(1))) {
+            row[..k].copy_from_slice(low);
+        }
+        spec
+    }
 }
 
 /// The intermediates of `_listened` the parity harness compares (tools\parity\heard.py), kept when asked for.
@@ -92,7 +106,28 @@ impl Trace {
 
 pub const PAD: usize = 4096;
 
-/// `listen(pcm, trim)`: pcm is interleaved stereo float32 at SR.
+/// Band levels in dB ([ticks, cols]) as the spectrum picture shows them, 0..1: each band against its own loud level (mostly) and the
+/// song's (ref_g), up at once and down over 0.14 s, a little of its neighbours in each.
+fn picture(db: &[f64], cols: usize, ref_g: f64) -> Vec<f64> {
+    let reference: Vec<f64> = np::percentile_axis0(db, cols, 98.0)
+        .into_iter()
+        .map(|k| {
+            let k = if k > ref_g - 25.0 || k.is_nan() { k } else { ref_g - 25.0 }; // np.maximum: the boost of an empty band is capped
+            0.6 * k + 0.4 * ref_g // mostly its own, so every band dances, some of the true balance kept
+        })
+        .collect();
+    let mut spec: Vec<f64> = db.iter().enumerate().map(|(i, &d)| (((d - reference[i % cols]) + 40.0) / 40.0).clamp(0.0, 1.0).powf(1.5)).collect();
+    curves::env_rows(&mut spec, cols, 0.0, 0.14, RATE);
+    for row in spec.chunks_exact_mut(cols) {
+        let old = row.to_vec();
+        for k in 1..cols - 1 {
+            row[k] = 0.2 * old[k - 1] + 0.6 * old[k] + 0.2 * old[k + 1];
+        }
+    }
+    spec
+}
+
+/// pcm: interleaved stereo float32 at SR. trim: the video ends 2 s after the last audible sound instead of at the end of the file.
 pub fn listen(pcm: &[f32], trim: bool) -> Heard {
     listen_traced(pcm, trim, None)
 }
@@ -102,9 +137,10 @@ pub fn listen_traced(pcm: &[f32], trim: bool, mut trace: Option<&mut Trace>) -> 
     let fps = RATE;
     let mono = mono(pcm);
     let n = mono.len().div_ceil(HOP);
-    // The picture's drum hits, the short window's spectrum and the low-passed signal need nothing of the long window's
-    let ((beat, ms), (lp, pw)) = rayon::join(
-        || rayon::join(|| hits::hits(&mono), || stft(&mono, 2048, HOP, n)),
+    // The picture's drum hits, the short window's spectrum, the low-passed signal and the bass's own spectrum need nothing of the
+    // long window's
+    let (((beat, ms), low), (lp, pw)) = rayon::join(
+        || rayon::join(|| rayon::join(|| hits::hits(&mono), || stft(&mono, 2048, HOP, n)), || spectrum::low_spectrum(&mono, n)),
         || rayon::join(|| np::convolve(&mono, &[1.0f32 / 96.0; 96], Mode::Same), || stft(&mono, 4096, HOP, n).into_iter().map(|m| m * m).collect::<Vec<f32>>()),
     );
     if let Some(t) = trace.as_deref_mut() {
@@ -113,28 +149,27 @@ pub fn listen_traced(pcm: &[f32], trim: bool, mut trace: Option<&mut Trace>) -> 
     }
     // --- long window: spectrum picture and band levels
     let (w, centres) = band_matrix(4096);
-    let db = band_db(&pw, 2049, &w, &centres);
+    let (bands, tilt) = (spectrum::band_power(&pw, 2049, &w), spectrum::tilt(&centres));
+    let db = spectrum::band_db(&bands, &tilt);
     let ref_g = np::percentile(&db, 98.0);
-    let ref_k = np::percentile_axis0(&db, N_BANDS, 98.0);
-    let reference: Vec<f64> = ref_k
-        .iter()
-        .map(|&k| {
-            let k = if k > ref_g - 25.0 || k.is_nan() { k } else { ref_g - 25.0 }; // np.maximum
-            0.6 * k + 0.4 * ref_g
-        })
+    let mut spec = picture(&db, N_BANDS, ref_g);
+    // The bass bars told apart: the bands under LOW_TOP, and the one after them, which has some of the last of them in it (picture()
+    // needs the band after that to work it out). Every band above is as it was, to the bit.
+    let apart = spectrum::bass_apart(&bands, &centres, &low);
+    let k = apart.len() / n.max(1);
+    let lows: Vec<f32> = spec.chunks_exact(N_BANDS).flat_map(|row| row[..=k].iter().map(|v| *v as f32)).collect();
+    let near: Vec<f64> = apart
+        .chunks_exact(k.max(1))
+        .zip(db.chunks_exact(N_BANDS))
+        .flat_map(|(a, d)| a.iter().zip(&tilt).map(|(a, t)| a + t).chain(d[k..k + 2].iter().copied()).collect::<Vec<f64>>())
         .collect();
-    let mut spec: Vec<f64> = db.iter().enumerate().map(|(i, &d)| (((d - reference[i % N_BANDS]) + 40.0) / 40.0).clamp(0.0, 1.0).powf(1.5)).collect();
-    curves::env_rows(&mut spec, N_BANDS, 0.0, 0.14, fps);
+    for (row, told) in spec.chunks_exact_mut(N_BANDS).zip(picture(&near, k + 2, ref_g).chunks_exact(k + 2)) {
+        row[..=k].copy_from_slice(&told[..=k]);
+    }
     if let Some(t) = trace.as_deref_mut() {
         t.f64("db", &db, &[n, N_BANDS]);
-        t.f64("ref", &reference, &[N_BANDS]);
-        t.f64("spec_env", &spec, &[n, N_BANDS]);
-    }
-    for row in spec.chunks_exact_mut(N_BANDS) {
-        let old = row.to_vec();
-        for k in 1..N_BANDS - 1 {
-            row[k] = 0.2 * old[k - 1] + 0.6 * old[k] + 0.2 * old[k + 1];
-        }
+        t.f64("apart", &apart, &[n, k]);
+        t.f64("spec_full", &spec, &[n, N_BANDS]);
     }
     let level = |lo, hi, rng| spectrum::level(&pw, 2049, 4096, lo, hi, rng);
     let (bass_raw, _) = level(30.0, 150.0, 24.0);
@@ -241,5 +276,6 @@ pub fn listen_traced(pcm: &[f32], trim: bool, mut trace: Option<&mut Trace>) -> 
     let abs: Vec<f32> = pcm.iter().map(|v| v.abs()).collect();
     let peak = f64::from(np::percentile(&abs, 99.9) * 1.1f32 + 1e-9f32);
     let spec: Vec<f32> = spec[..n_out * N_BANDS].iter().map(|&v| v as f32).collect();
-    Heard { n, n_out, spec, s, hits: heard_hits, onsets, secs, drums, curves: DropCurves { pl, bs, sub, air }, pcm: padded, lp: lp_padded, peak }
+    let lows = lows[..n_out * (k + 1)].to_vec();
+    Heard { n, n_out, spec, lows, s, hits: heard_hits, onsets, secs, drums, curves: DropCurves { pl, bs, sub, air }, pcm: padded, lp: lp_padded, peak }
 }

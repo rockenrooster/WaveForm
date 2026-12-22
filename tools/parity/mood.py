@@ -1,7 +1,7 @@
 r"""Phase 2's last row: each song's mood measures and its place on the catalogue's scale, Python's against waveform-engine
 dev mood's.
 
-  python tools\parity\mood.py --songs "D:\Music\Music\Static Trapeze" [--songs ...] [--only "Song"] [--exe ..]
+  python tools\parity\mood.py --songs <songs folder> [--songs ...] [--only "Song"] [--exe ..]
 """
 from __future__ import annotations
 

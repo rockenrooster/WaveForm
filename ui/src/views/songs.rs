@@ -318,8 +318,10 @@ impl App {
             }
         }
         let is_song = |p: &Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTS.contains(&e.to_lowercase().as_str()));
-        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+        // Folder by folder, as paths: "WaveForm Songs" is not in "WaveForm", though its name starts with it.
+        let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
         let videos = lower(Path::new(&info.output_dir));
+        let in_the_videos = |p: &Path| !videos.as_os_str().is_empty() && lower(p).starts_with(&videos);
         let mut list: Vec<String> = self
             .settings
             .get("added_songs")
@@ -331,15 +333,19 @@ impl App {
             let title = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             if !is_song(&file) {
                 not_songs += 1;
-            } else if lower(&file).starts_with(&videos) {
+            } else if in_the_videos(&file) {
                 in_videos += 1; // its video would be written over it
             } else if let Some(song) = info.songs.iter().find(|s| s.title.to_lowercase() == title.to_lowercase()) {
                 listed += 1;
                 select.push(song.title.clone());
             } else {
-                added += 1;
+                // The same song in two formats is one song: the engine lists the better file of the two.
+                let again = select.iter().any(|t: &String| t.to_lowercase() == title.to_lowercase());
+                added += usize::from(!again);
                 list.push(file.display().to_string());
-                select.push(title);
+                if !again {
+                    select.push(title);
+                }
             }
         }
         let mut words = Vec::new();
@@ -397,6 +403,30 @@ impl App {
         }
         self.set_setting(&["added_songs"], json!(list));
         self.save_settings_now();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use serde_json::Value;
+
+    use crate::App;
+
+    /// A folder whose name starts with the videos folder's ("WaveForm Songs" beside "WaveForm") is not in it, and a song
+    /// dropped in two formats is one song.
+    #[test]
+    fn dropped_songs_are_refused_only_from_the_videos_folder_itself() {
+        let mut app = App::for_test();
+        app.info = Some(crate::model::Info { output_dir: r"C:\Videos\WaveForm".into(), ..Default::default() });
+        let paths = [r"C:\Videos\WaveForm Songs\A.flac", r"C:\Videos\WaveForm Songs\a.mp3", r"c:\videos\waveform\B.mp4", r"C:\Videos\WaveForm\old\C.mp4", r"D:\D.wav"];
+        app.add_dropped(paths.iter().map(PathBuf::from).collect());
+        let listed: Vec<&str> = app.settings.get("added_songs").and_then(Value::as_array).unwrap().iter().filter_map(Value::as_str).collect();
+        assert_eq!(listed, [paths[0], paths[1], paths[4]]);
+        assert_eq!(app.select_when_listed, ["A", "D"]);
+        let words = app.notice.as_ref().unwrap().0.clone();
+        assert!(words.contains("2 songs added") && words.contains("2 left out: in the videos folder"), "{words}");
     }
 }
 

@@ -28,9 +28,9 @@ pub fn load_cover(root: &Path, cfg: &Value, song: &Path) -> Result<Img, String> 
     Ok(cover::crop(&img))
 }
 
-/// load_cover() kept on disk (.cache\analysis-rs\cover-*.png): ffmpeg takes 0.3 s.
+/// load_cover() kept on disk (cache::Cache::cover): ffmpeg takes 0.3 s.
 pub fn cover_art(root: &Path, cfg: &Value, song: &Path) -> Result<Img, String> {
-    let path = cache::Cache::new(root).dir().join(format!("cover-{}.png", cache::key(song, &["cover".into()])?));
+    let path = cache::Cache::new(root).cover(song)?;
     if let Ok(img) = file::open(&path) {
         cache::touch(&path);
         return Ok(img.to_rgb());
@@ -56,7 +56,7 @@ pub struct Song {
     pub memo: Memo,
     /// the look's colours asked for last: working them out of the cover takes a while
     palettes: Vec<(String, (String, Vec<String>))>,
-    size: Option<(f64, f64)>,
+    mood: Option<(f64, f64)>,
 }
 
 /// What a picture is asked for with, besides the world and the moment (preview's options, an app request's item).
@@ -81,24 +81,27 @@ impl Default for Ask {
 
 impl Song {
     pub fn new(path: PathBuf, f: Features, art: Arc<Img>) -> Song {
-        Song { path, f, art, memo: Memo::default(), palettes: Vec::new(), size: None }
+        Song { path, f, art, memo: Memo::default(), palettes: Vec::new(), mood: None }
     }
 
     /// Its analysis is another (its drops, a setting): the cover and the pictures made of it stay.
     pub fn heard_again(&mut self, f: Features) {
-        (self.f, self.size) = (f, None);
+        (self.f, self.mood) = (f, None);
     }
 
     pub fn name(&self) -> String {
         self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
-    /// (song_gain, song_soft) of the song's mood, worked out once.
+    /// The song's place on the mood map, as a render finds it, worked out once.
+    pub fn mood(&mut self) -> (f64, f64) {
+        *self.mood.get_or_insert_with(|| mood::place(&mood::measure(&self.f, cover::lightness(&self.art))))
+    }
+
+    /// (song_gain, song_soft) of the song's mood.
     pub fn size(&mut self) -> (f64, f64) {
-        *self.size.get_or_insert_with(|| {
-            let m = Some(mood::place(&mood::measure(&self.f, cover::lightness(&self.art))));
-            (motion::song_gain(m), motion::song_soft(m))
-        })
+        let m = Some(self.mood());
+        (motion::song_gain(m), motion::song_soft(m))
     }
 
     /// (the palette in force, its five colours): the one asked for, with the song's own colours when the asking holds them.

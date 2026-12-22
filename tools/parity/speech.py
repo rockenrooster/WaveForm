@@ -1,7 +1,7 @@
 """The lyric timing of both engines (docs/RUST_PORT_PLAN.md, phase 6): faster-whisper in Python against waveform-speech.exe, on the
 model already downloaded.
 
-    python tools/parity/speech.py --exe speech/target/release/waveform-speech.exe --songs "D:/Music/..." [--songs ...]
+    python tools/parity/speech.py --exe speech/target/release/waveform-speech.exe --songs <songs folder> [--songs ...]
            [--hear 3] [--only "Title,Title"] [--skip "Title,Title"] [--threads 4]
 
 First, quick: the tokens of every written line in the songs' tags and of made-up ones, and the spectrogram of two songs. Then

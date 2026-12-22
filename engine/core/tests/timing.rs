@@ -10,7 +10,8 @@ use waveform_core::analysis::beats::{Beats, beat_map};
 use waveform_core::analysis::drops::{Kept, NextStart, Part, Pin, Rules, drop_part, last_start};
 use waveform_core::analysis::listen::{Heard, listen};
 use waveform_core::analysis::project::{Features, drop_mix, project};
-use waveform_core::analysis::{EXACT, FINE, RATE, SR, frame_at, frame_of, frames_at, ms_of, synth_song};
+use waveform_core::analysis::spectrum::band_matrix;
+use waveform_core::analysis::{EXACT, FINE, LOW_TOP, N_BANDS, RATE, SR, frame_at, frame_of, frames_at, ms_of, synth_song};
 use waveform_core::motion::{Row, hit_table, hits_at, soft_drop_start};
 use waveform_core::rng::Pcg64;
 use waveform_core::{badge, cache, config};
@@ -353,7 +354,7 @@ fn the_cache_keeps_a_song_once() {
     let (dir, song) = kept_song("cache");
     let kept = cache::Cache::new(&dir);
     let first = kept.analysis(&song, 60, None, true, true, None).unwrap();
-    let files = |end: &str| std::fs::read_dir(kept.dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(end)).count();
+    let files = |end: &str| std::fs::read_dir(kept.analyses()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(end)).count();
     let other = kept.analysis(&song, 30, Some(&pins(&["21.0", "25.5 soft"])), true, true, None).unwrap();
     assert_eq!((files(".bin"), files(".json"), other.events[0].0), (1, 2, 630), "listened to once, a small file per list");
     assert_eq!(kept.analysis(&song, 60, None, true, true, None).unwrap().events, first.events);
@@ -444,4 +445,42 @@ fn the_qualities_are_the_owners() {
     let q = &config::load(&root, None, false).unwrap()["quality"];
     assert_eq!((&q["draft"]["width"], &q["draft"]["height"], &q["draft"]["fps"]), (&1280.into(), &720.into(), &30.into()));
     assert!(["standard", "high", "4k"].iter().all(|k| q[k]["fps"] == 60));
+}
+
+/// The bass end of the spectrum picture (spectrum::bass_apart): two bass notes are two bars with a dip between them, where one
+/// window read a lump; a kick still lights them on its own frame; nothing above LOW_TOP changes; and the drop finder reads the
+/// spectrum it always read.
+#[test]
+fn the_bass_bars_show_the_notes() {
+    let note = |f: f64, t: f64| if t > 1.0 { (2.0 * PI * f * t).sin() } else { 0.0 };
+    let pcm = stereo(12.0, |t| 0.25 * note(49.0, t) + 0.25 * note(65.4, t) + 0.05 * note(1000.0, t)); // G1 and C2
+    let (h, centres) = (listen(&pcm, true), band_matrix(4096).1);
+    let (k, plain) = (h.lows.len() / h.n_out, h.plain());
+    let above = |s: &[f32]| s.chunks_exact(N_BANDS).flat_map(|r| r[k..].to_vec()).collect::<Vec<f32>>();
+    assert!(plain.len() == h.spec.len() && above(&plain) == above(&h.spec) && centres[k - 2] < LOW_TOP.1 && LOW_TOP.1 <= centres[k - 1], "{k}");
+    let band = |f: f64| (0..N_BANDS).min_by(|a, b| (centres[*a] - f).abs().total_cmp(&(centres[*b] - f).abs())).unwrap();
+    let dip = |s: &[f32]| {
+        let (row, a, b) = (&s[6 * 60 * N_BANDS..][..N_BANDS], band(49.0), band(65.4));
+        1.0 - row[a + 1..b].iter().copied().fold(f32::INFINITY, f32::min) / row[a].min(row[b])
+    };
+    assert!(dip(&h.spec) > dip(&plain) + 0.10, "two notes must be two bars: the dip between them is {}, was {}", dip(&h.spec), dip(&plain));
+
+    // kicks on whole seconds, over a held bass note
+    let kick = |t: f64| if (1.0..8.0).contains(&t) && t.fract() < 0.25 { (2.0 * PI * 55.0 * t.fract()).sin() * (-t.fract() / 0.05).exp() } else { 0.0 };
+    let h = listen(&stereo(8.0, |t| kick(t) + 0.05 * (2.0 * PI * 41.0 * t).sin()), true);
+    let lows: Vec<usize> = (0..N_BANDS).filter(|b| centres[*b] < 235.0).collect();
+    let plain = h.plain();
+    for s in 2..7 {
+        // the lows' own rise: half of it on the same frame, give or take one
+        let half = |spec: &[f32]| {
+            let rise: Vec<f32> = (s * 60 - 12..s * 60 + 8).map(|i| lows.iter().map(|b| spec[i * N_BANDS + b]).sum::<f32>() / lows.len() as f32).collect();
+            let (lo, hi) = rise.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            rise.iter().position(|v| *v > 0.5 * (lo + hi)).unwrap()
+        };
+        assert!(half(&h.spec).abs_diff(half(&plain)) <= 1, "the kick at {s} s lights the bass bars on frame {} of 20, it was {}", half(&h.spec), half(&plain));
+    }
+    // silence, and a sound shorter than the long window
+    for quiet in [listen(&vec![0.0; 3 * SR * 2], true), listen(&pcm[..SR / 10 * 2], true)] {
+        assert!(quiet.spec.iter().all(|v| v.is_finite()));
+    }
 }

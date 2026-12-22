@@ -6,16 +6,17 @@ use std::ptr::null_mut;
 
 use serde_json::{Value, json};
 use waveform_core::cache::{self, Asked};
+use waveform_core::looks::{self, Picker};
 use waveform_core::lyrics::{Lyric, parse_lrc, path_for, read_text_any};
 use waveform_core::scenes::{self, Manifest};
-use waveform_core::{colors, config, looks, py, timing};
+use waveform_core::{colors, config, py, timing};
 use waveform_gpu::lyrics::{LAYOUT, Track};
 use waveform_image::file;
 use waveform_image::pil::Img;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE};
 use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 
-use crate::api::{given, need, say};
+use crate::api::{given, need, say, seed_of};
 use crate::guarded;
 use crate::stage::{Ask, Song, Stage, find_song, frame_index, load_song};
 
@@ -30,30 +31,50 @@ fn shaders_stamp(root: &Path) -> scenes::Stamp {
 }
 
 /// What the pictures of one request share.
-struct Request {
+struct Request<'a> {
+    root: &'a Path,
     cfg: Value,
     man: Manifest,
     palettes: Vec<String>,
     /// the palette asked for (for every picture), else each look's own
     palette: Option<String>,
-    /// "auto": each look's own ring ([look] rings), else its first
+    /// "auto": the one its video has
     ring: String,
     seed: f64,
     lines: Vec<Lyric>,
 }
 
-impl Request {
-    /// One of its pictures: `it` is its {"look", "at", "out", "colors"}, the look resolved.
-    fn picture(&self, it: &Value, look: &str, at: &str, song: &mut Song, stage: &mut Stage) -> Result<Img, String> {
+impl Request<'_> {
+    /// One of its pictures, with its ring and its seed: `it` is its {"look", "at", "out", "colors", "seed", "ring", "palette"}, the
+    /// look resolved.
+    fn picture(&self, it: &Value, look: &str, at: &str, song: &mut Song, stage: &mut Stage) -> Result<(Img, String, f64), String> {
         let world = stage.scene(look)?;
-        let meta = world.borrow().meta.clone();
-        let text = |key: &str, otherwise: &str| self.cfg["look"][key].as_str().unwrap_or(otherwise).to_owned();
-        let own_ring = self.cfg["look"]["rings"][look].as_str().filter(|r| self.ring == "auto" && world.borrow().rings.iter().any(|w| w == r));
+        let (meta, rings) = (world.borrow().meta.clone(), world.borrow().rings.clone());
+        // a kept channel look keeps the colours it was made with
+        let kept_colors = it.get("palette").and_then(Value::as_str).filter(|p| ["cover", "emblem"].contains(p));
+        let palette = match &self.palette {
+            Some(p) => p.clone(),
+            None if meta.is_emblem() => kept_colors.or(self.cfg["look"]["emblem_colors"].as_str()).unwrap_or("cover").to_owned(),
+            None => "cover".into(),
+        };
+        let seed = seed_of(it.get("seed"))?;
+        // the ring its video has: the kept look's own, the one chosen for this look, or the one that goes with the seed
+        let mut ring = self.ring.clone();
+        if ring == "auto" {
+            let kept = it.get("ring").and_then(Value::as_str).unwrap_or("");
+            let listed = |r: &str| rings.iter().any(|w| w == r).then(|| r.to_owned());
+            if let Some(r) = listed(kept.strip_prefix("circle_").unwrap_or(kept)).or_else(|| listed(self.cfg["look"]["rings"][look].as_str()?)) {
+                ring = r;
+            } else if let Some(seed) = seed {
+                let id = Picker::new(self.root, &self.cfg)?.ring_for(look, Some(song.mood()), seed)?;
+                ring = id.strip_prefix("circle_").unwrap_or(&id).to_owned();
+            }
+        }
         let ask = Ask {
-            palette: self.palette.clone().unwrap_or_else(|| if meta.is_emblem() { text("emblem_colors", "cover") } else { "cover".into() }),
-            ring: own_ring.unwrap_or(&self.ring).to_owned(), // the ring chosen for this look, as a render uses it
+            palette,
+            ring: ring.clone(),
             no_disc: false,
-            seed: self.seed,
+            seed: seed.unwrap_or(self.seed),
             tuning: colors::tuning(it.get("colors").unwrap_or(&self.cfg["colors"][song.name()]), &self.palettes)?,
         };
         (stage.eng.lyrics, stage.eng.layout) = (None, (0.0, 1.0));
@@ -67,7 +88,8 @@ impl Request {
             }
         }
         let i = frame_index(&song.f, at)?;
-        stage.shot(&self.cfg, song, &world, i, &ask)
+        let img = stage.shot(&self.cfg, song, &world, i, &ask)?;
+        Ok((img, if ring == "auto" { rings.first().cloned().unwrap_or_default() } else { ring }, ask.seed))
     }
 }
 
@@ -130,6 +152,7 @@ impl Kept {
             lines = parse_lrc(&read_text_any(&lrc).map_err(|e| format!("{}: {e}", lrc.display()))?, Some(song.f.duration));
         }
         let request = Request {
+            root,
             man: scenes::manifest(root)?,
             palettes: scenes::palette_names(root)?,
             palette: req.get("palette").map(py::show),
@@ -144,11 +167,12 @@ impl Kept {
             let done = guarded(|| {
                 look = looks::resolve(&look, &request.cfg, &request.man)?.unwrap_or_else(|| looks::default_look(&request.cfg).to_owned());
                 let out = py::show(need(it, "out")?);
-                file::save(Path::new(&out), &request.picture(it, &look, &at, song, stage)?)?;
-                Ok(out)
+                let (img, ring, seed) = request.picture(it, &look, &at, song, stage)?;
+                file::save(Path::new(&out), &img)?;
+                Ok((out, ring, seed))
             });
             say(&match done {
-                Ok(out) => json!({"path": out, "look": look, "at": at}),
+                Ok((out, ring, seed)) => json!({"path": out, "look": look, "at": at, "ring": ring, "seed": seed}),
                 Err(e) => json!({"path": null, "look": look, "at": at, "message": e}), // a scene that does not compile, a full disk
             });
         }
@@ -185,12 +209,15 @@ impl Kept {
 }
 
 /// {"song": title, "look": visual id | "default", "at": "calm" | "groove" | "drop" | seconds, "width": 960, "height": 540,
-/// "ring": "auto", "out": "file.png" | "file.jpg"} -> {"path", "look", "at"}
+/// "ring": "auto", "seed": 0.37, "out": "file.png" | "file.jpg"} -> {"path", "look", "at", "ring", "seed"}
 ///
 /// Several pictures of one song in one go (the app's gallery): "items": [{"look", "at", "out"}, ...] instead of look/at/out. The
 /// song is analysed and the GPU set up once; one {"path", "look", "at"} line per picture as it is written, in order. A picture
 /// that fails gives {"path": null, "look", "at", "message"} and the rest go on. An item's "colors" are the song's own colours
-/// for that picture (null: none), in place of the saved ones (the app's Colours sheet shows them before they are saved).
+/// for that picture (null: none), in place of the saved ones (the app's Colours sheet shows them before they are saved). Its "seed"
+/// is the variation of the look (0..1): the picture is then the video that a `render` with this look and seed makes, its ring too.
+/// Its "ring" (a style, "circle_spikes" or "spikes") and "palette" are those of a look the song keeps (`info`'s "look"), where the
+/// look still has them.
 pub fn still(root: &Path, req: &Value) -> Result<i32, String> {
     Kept::default().batch(root, req).map(|()| 0)
 }

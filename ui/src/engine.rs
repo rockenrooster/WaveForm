@@ -270,6 +270,17 @@ pub struct StillItem {
     pub out: PathBuf,
     /// The song's own colours to draw it with (null: none), whether saved yet or not.
     pub colors: Option<Value>,
+    /// The variation of the look, and, for the look the song keeps, its ring and colours: the picture is the video's.
+    pub with: Variation,
+}
+
+/// Which variation of a look a picture and its video show: the engine's seed (0..1); the ring and the colours it has
+/// already when it is the look a song keeps (none: the ones that go with the seed, the song and Settings).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Variation {
+    pub seed: f64,
+    pub ring: Option<String>,
+    pub palette: Option<String>,
 }
 
 #[derive(Default)]
@@ -809,7 +820,10 @@ impl Engine {
                 }
                 let request = json!({
                     "song": song, "width": 640, "height": 360,
-                    "items": items.iter().map(|i| json!({"look": i.look, "at": i.at, "out": i.out, "colors": i.colors})).collect::<Vec<_>>(),
+                    "items": items.iter().map(|i| json!({
+                        "look": i.look, "at": i.at, "out": i.out, "colors": i.colors,
+                        "seed": i.with.seed, "ring": i.with.ring, "palette": i.with.palette,
+                    })).collect::<Vec<_>>(),
                 });
                 let mut answered = Vec::new();
                 let mut whole = false;
@@ -1125,7 +1139,7 @@ mod tests {
         let _one = alone();
         let (engine, rx, dir) = setup("stills");
         let song = |name: &str| dir.join("songs").join(format!("{name}.wav")).to_string_lossy().to_string();
-        let item = |look: &str, at: &str, tag: &str| StillItem { look: look.into(), at: at.into(), out: dir.join(format!("{tag}.jpg")), colors: None };
+        let item = |look: &str, at: &str, tag: &str| StillItem { look: look.into(), at: at.into(), out: dir.join(format!("{tag}.jpg")), colors: None, with: Variation::default() };
         let engines = |most: usize| at_work(&engine.location.root, "api stills", &dir, most);
 
         // Two batches of one song: both answered, by one process that stays between them.

@@ -15,6 +15,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXTS = (".flac", ".m4a", ".mp3", ".mp4", ".wav")                 # the song files read (a songs folder, songs added)
+_BEST = (".flac", ".wav", ".m4a", ".mp3", ".mp4")                # of several files of one song, the one used: lossless first, a video last
+
+
+def one_a_title(paths) -> list:
+    """The song files with one for each title (the file's name without its ending, whatever its case): Song.flac beside
+    Song.mp3 is one song, read from the FLAC (_BEST; of two alike, the first given). A title is what everything of a
+    song is kept by (its video, look, drops, lyrics): listed twice, it was made twice, both times from the MP3."""
+    best: dict = {}
+    for p in paths:
+        key = p.stem.lower()
+        if key not in best or _BEST.index(p.suffix.lower()) < _BEST.index(best[key].suffix.lower()):
+            best[key] = p
+    return list(best.values())
 
 
 def _look_names() -> set[str]:

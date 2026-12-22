@@ -132,9 +132,13 @@ fn probe(video: &str, stream: &str, entries: &str) -> Value {
 #[ignore = "needs a graphics card and ffmpeg"]
 fn info_and_settings() {
     let e = Engine::new("settings");
+    // the same song as an MP3 beside it: one song, read from the WAV (listed twice, it was made twice, both from the MP3)
+    let mp3 = Command::new("ffmpeg").args(["-v", "error", "-i", &e.song()]).arg(e.root.join("songs").join("Api Song.mp3")).status();
+    assert!(mp3.unwrap().success());
     let i = e.ok("info", Value::Null);
     let songs = i["songs"].as_array().unwrap();
     assert!(songs.len() == 1 && songs[0]["seconds"].as_f64().unwrap() > 0.0 && i["problems"] == json!([]), "{i}");
+    assert_eq!(file_name(&songs[0]["file"]), "Api Song.wav");
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(keys(&i["estimate"]), keys(&i["qualities"]));
     // a logo with an equalizer printed round its name can play it, song by song: WaveForm's badge has none
@@ -251,6 +255,42 @@ fn a_render() {
     assert_eq!(left, 0, "a temp file left behind");
 }
 
+/// A picture is the video: with the same look and seed, the still and the render have the same ring and the same picture.
+#[test]
+#[ignore = "needs a graphics card and ffmpeg"]
+fn a_picture_is_its_video() {
+    let e = Engine::new("seen");
+    let info = e.ok("info", Value::Null);
+    let job = |seed: Value| json!({"songs": "all", "look": "clouds", "seed": seed, "quality": "draft", "settings": {"output_dir": e.path("seen")}});
+    let (code, out) = e.call("render", job(json!(0.8123)));
+    assert_eq!(code, 0, "{out:?}");
+    let (look, video) = (of(&out, "look")[0]["look"].clone(), of(&out, "done")[0]["path"].as_str().unwrap().to_owned());
+    let clouds = info["visuals"].as_array().unwrap().iter().find(|v| v["id"] == "clouds").unwrap();
+    let named = |r: &Value| json!(format!("circle_{}", r.as_str().unwrap()));
+    let other = clouds["rings"].as_array().unwrap().iter().find(|r| named(r) != look["circle"]).unwrap(); // another ring of the look
+    let item = |seed: f64, name: &str| json!({"look": "clouds", "at": 21.5, "seed": seed, "out": e.path(name)});
+    let mut kept = item(0.8123, "kept.png");
+    kept["ring"] = named(other);
+    let items = json!([item(0.8123, "same.png"), item(0.2, "another.png"), kept]);
+    let (code, out) = e.call("still", json!({"song": e.song(), "width": 1280, "height": 720, "samples": 1, "items": items}));
+    assert!(
+        code == 0 && look["seed"] == 0.8123 && out[0]["seed"] == 0.8123 && look["circle"] == named(&out[0]["ring"]) && &out[2]["ring"] == other,
+        "{look} {out:?}"
+    );
+    let shown = waveform_media::encode::frame_at(&video, 21.5, 1280 * 720 * 3).unwrap();
+    file::save(Path::new(&e.path("video.png")), &waveform_image::pil::Img { w: 1280, h: 720, c: 3, px: shown }).unwrap();
+    let off = |name: &str| apart(&e.path(name), &e.path("video.png"), |_, _| true);
+    let ring = |name: &str| apart(&e.path(name), &e.path("video.png"), |x, y| (460..820).contains(&x) && (130..390).contains(&y)); // a small part of it
+    let (same, another) = (off("same.png"), off("another.png"));
+    eprintln!(
+        "a still against its video's frame, of 255: {same:.2}, another seed {another:.2}; round the badge {:.2}, another ring {:.2}",
+        ring("same.png"),
+        ring("kept.png")
+    );
+    assert!(same < 5.0 && another > 3.0 * same && ring("kept.png") > 1.1 * ring("same.png"), "{same} {another}"); // encoded: never quite the same
+    assert!(e.refused("render", job(json!(2))).contains("seed"));
+}
+
 #[test]
 #[ignore = "needs a graphics card and ffmpeg"]
 fn pictures_alone_and_in_the_apps_lane() {
@@ -334,6 +374,14 @@ fn drops_by_ear_and_as_found() {
     assert_eq!((&d["pinned"], &d["source"]), (&json!([30.5, 31.234, "45.00 soft"]), &json!("app")));
     e.ok("settings", json!({"react": {"camera": 0.9}}));
     assert_eq!(e.user()["drops"][song], json!([30.5, 31.234, "45.00 soft"]), "settings dropped the drops");
+    let mine = e.user(); // songs pinned to a look, by hand in that file
+    let write = |user: &Value| std::fs::write(e.root.join("user.json"), user.to_string()).unwrap();
+    let mut pinned = mine.clone();
+    pinned["look"]["pin"] = json!({song: "ocean"});
+    write(&pinned);
+    e.ok("settings", json!({"look": {"circle": false}}));
+    assert_eq!(e.user()["look"], json!({"circle": false, "pin": {song: "ocean"}}), "settings dropped the pins");
+    write(&mine);
     let no = |drops: Value| e.refused("drops", json!({"song": song, "drops": drops}));
     assert!(no(json!([99999])).contains("outside") && no(json!([0.0004])).contains("outside"), "no millisecond at all is refused");
     assert_eq!(put(json!([0.001, "30.0834 soft"]))["pinned"], json!([0.001, "30.083 soft"]), "the first tick takes a drop");

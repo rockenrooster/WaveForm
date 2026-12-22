@@ -1,5 +1,5 @@
-//! The analysis kept on disk (.cache\analysis-rs): a song's listening once per file and trim, its PCM and low-passed copy
-//! rounded to float16 (also the first time), and a small file per drop list.
+//! The analysis kept on disk (.cache\analysis-rs, a folder a version): a song's listening once per file and trim, its PCM and
+//! low-passed copy rounded to float16 (also the first time), and a small file per drop list. The songs' covers beside them.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -15,9 +15,9 @@ use crate::analysis::{RATE, ms_of};
 use crate::config;
 
 /// The cache's own version: bump it when the analysis changes what it computes.
-pub const ANALYSIS_V: u32 = 1;
+pub const ANALYSIS_V: u32 = 2;
 const MAGIC: &[u8; 4] = b"WFH1";
-pub const UNUSED_DAYS: u64 = 60;
+const UNUSED_DAYS: u64 = 60;
 
 /// FNV-1a, 64 bits, as hex: the cache's file keys.
 fn fnv(s: &str) -> String {
@@ -36,7 +36,7 @@ pub fn file_id(song: &Path) -> std::io::Result<String> {
 pub fn key(song: &Path, extras: &[String]) -> Result<String, String> {
     let resolved = std::fs::canonicalize(song).unwrap_or_else(|_| song.to_path_buf());
     let id = file_id(song).map_err(|e| format!("{}: {e}", song.display()))?;
-    Ok(fnv(&format!("{}|{id}|{ANALYSIS_V}|{}", resolved.display(), extras.join("|"))))
+    Ok(fnv(&format!("{}|{id}|{}", resolved.display(), extras.join("|"))))
 }
 
 /// Where a project keeps its analyses.
@@ -116,6 +116,7 @@ fn encode_heard(h: &Heard) -> Vec<u8> {
     o.extend_from_slice(&(h.n_out as u64).to_le_bytes());
     o.extend_from_slice(&h.peak.to_le_bytes());
     put_f32(&mut o, &h.spec);
+    put_f32(&mut o, &h.lows);
     for k in Continuous::NAMES {
         put_f32(&mut o, h.s.get(k));
     }
@@ -139,7 +140,7 @@ fn decode_heard(b: &[u8]) -> Option<Heard> {
     }
     let mut r = Reader { b, at: 8 };
     let (n, n_out, peak) = (r.u64()? as usize, r.u64()? as usize, r.f64()?);
-    let spec = r.vf32()?;
+    let (spec, lows) = (r.vf32()?, r.vf32()?);
     let mut s = Continuous::default();
     for k in Continuous::NAMES {
         let v = r.vf32()?;
@@ -160,7 +161,7 @@ fn decode_heard(b: &[u8]) -> Option<Heard> {
     let drums = rows(r.vf32()?, 4).into_iter().map(|x| x.try_into().unwrap()).collect();
     let curves = DropCurves { pl: r.vf64()?, bs: r.vf32()?, sub: r.vf32()?, air: r.vf32()? };
     let (pcm, lp) = (r.vf16()?, r.vf16()?);
-    Some(Heard { n, n_out, spec, s, hits, onsets, secs, drums, curves, pcm, lp, peak })
+    Some(Heard { n, n_out, spec, lows, s, hits, onsets, secs, drums, curves, pcm, lp, peak })
 }
 
 fn pins_key(pins: Option<&[Pin]>) -> String {
@@ -254,14 +255,22 @@ impl Cache {
         Cache { dir: root.join(".cache").join("analysis-rs") }
     }
 
-    pub fn dir(&self) -> &Path {
-        &self.dir
+    /// The folder this version of the analysis keeps its files in: one of its own, so that prune can tell the files of the versions
+    /// before it, which nothing reads any more.
+    pub fn analyses(&self) -> PathBuf {
+        self.dir.join(format!("v{ANALYSIS_V}"))
+    }
+
+    /// Where a song's cover is kept.
+    pub fn cover(&self, song: &Path) -> Result<PathBuf, String> {
+        self.prune();
+        Ok(self.dir.join("covers").join(format!("{}.png", key(song, &["cover".into()])?)))
     }
 
     /// `heard(song, trim)`: listen() of the song, kept on disk, its PCM and low-passed copy as float16.
     pub fn heard(&self, song: &Path, trim: bool) -> Result<Arc<Heard>, String> {
         self.prune();
-        let path = self.dir.join(format!("heard-{}.bin", key(song, &["heard".into(), trim.to_string()])?));
+        let path = self.analyses().join(format!("heard-{}.bin", key(song, &["heard".into(), trim.to_string()])?));
         if let Some(h) = read(&path).and_then(|b| decode_heard(&b)) {
             touch(&path);
             return Ok(Arc::new(h));
@@ -277,7 +286,7 @@ impl Cache {
     /// The drop part of a song for one list (None: the finder's own), kept on disk.
     pub fn part(&self, song: &Path, h: &Heard, pins: Option<&[Pin]>, find: bool, trim: bool, kept: Option<&Kept>) -> Result<Part, String> {
         let kept_key = kept.map(|k| format!("{k:?}")).unwrap_or_default();
-        let path = self.dir.join(format!("drops-{}.json", key(song, &[trim.to_string(), find.to_string(), pins_key(pins), kept_key])?));
+        let path = self.analyses().join(format!("drops-{}.json", key(song, &[trim.to_string(), find.to_string(), pins_key(pins), kept_key])?));
         if let Some(p) = read(&path).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| part_of(&v)) {
             touch(&path);
             return Ok(p);
@@ -294,22 +303,43 @@ impl Cache {
         Ok(project(&h, &part, fps))
     }
 
-    /// Once a run: the analyses nothing has read for UNUSED_DAYS days go, and the half-written files of a run stopped.
-    pub fn prune(&self) {
+    /// Once a run: clear().
+    fn prune(&self) {
         static DONE: std::sync::Once = std::sync::Once::new();
-        DONE.call_once(|| {
-            let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
-            let now = std::time::SystemTime::now();
-            for e in entries.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).map_or(0, |d| d.as_secs());
-                if ((name.ends_with(".bin") || name.ends_with(".json") || name.ends_with(".png")) && age > UNUSED_DAYS * 86400)
-                    || (name.ends_with(".tmp") && age > 86400)
-                {
-                    let _ = std::fs::remove_file(e.path());
-                }
+        DONE.call_once(|| self.clear());
+    }
+
+    /// The analyses of the versions before this one go at once: nothing reads them again, and each new version left every song's
+    /// behind, 50 MB and more a song, for UNUSED_DAYS days (18 GB in one folder after two weeks of work on the analysis). Those of a
+    /// later version stay: an older WaveForm run beside it must not take them. Of this version's, and of the covers, the ones no
+    /// picture has read for UNUSED_DAYS days (a song file replaced, a drop list left behind), and the half-written files of a run
+    /// that was stopped.
+    fn clear(&self) {
+        let files = |dir: &Path| std::fs::read_dir(dir).map_or(Vec::new(), |d| d.flatten().collect::<Vec<_>>());
+        // 0 days: whatever its age
+        let drop = |e: &std::fs::DirEntry, days: u64| {
+            let (name, now) = (e.file_name().to_string_lossy().into_owned(), std::time::SystemTime::now());
+            let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).map_or(0, |d| d.as_secs());
+            let half = name.ends_with(".tmp");
+            let ours = half || [".bin", ".json", ".png"].iter().any(|x| name.ends_with(x));
+            if ours && (days == 0 || age > if half { 86400 } else { days * 86400 }) {
+                let _ = std::fs::remove_file(e.path()); // being read or written just now: another time
             }
-        });
+        };
+        for e in files(&self.dir) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            match name.strip_prefix('v').and_then(|v| v.parse::<u32>().ok()) {
+                Some(v) if v < ANALYSIS_V => {
+                    files(&e.path()).iter().for_each(|old| drop(old, 0));
+                    let _ = std::fs::remove_dir(e.path()); // not empty yet: another time
+                }
+                None if e.path().is_file() => drop(&e, 0), // from before each version had a folder
+                _ => {}
+            }
+        }
+        for dir in [self.analyses(), self.dir.join("covers")] {
+            files(&dir).iter().for_each(|e| drop(e, UNUSED_DAYS));
+        }
     }
 }
 
@@ -415,5 +445,52 @@ impl Asked {
     /// While it is the same, so is the analysis (not the frame rate's: every rate is projected from one analysis).
     pub fn key(&self, song: &Path) -> Result<String, String> {
         key(song, &[format!("{self:?}")])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The analyses of the versions before this one go at once (nothing reads them; they were 18 of 21 GB in one folder), a later
+    /// version's and anything that is not the cache's own stay, and this one's and the covers go when unused.
+    #[test]
+    fn old_analyses_are_cleared() {
+        let dir = std::env::temp_dir().join(format!("waveform-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let v = |n: u32| format!("v{n}");
+        let now = ANALYSIS_V;
+        let stay = [
+            format!("{}/heard-new.bin", v(now)),
+            format!("{}/heard-later.bin", v(now + 1)),
+            "covers/new.png".into(),
+            "notes.txt".into(),
+            format!("{}/mine.txt", v(now - 1)),
+            "other/heard-x.bin".into(),
+        ];
+        let go = [
+            "heard-flat.bin".into(),
+            "drops-flat.json".into(),
+            "cover-flat.png".into(),
+            format!("{}/heard-old.bin", v(now - 1)),
+            "v0/heard-older.bin".into(),
+            format!("{}/heard-unused.bin", v(now)),
+            "covers/unused.png".into(),
+            format!("{}/half.tmp", v(now)),
+        ];
+        for f in stay.iter().chain(&go) {
+            std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        for f in &go[5..] {
+            std::fs::File::options().append(true).open(dir.join(f)).unwrap().set_modified(long_ago).unwrap();
+        }
+        Cache { dir: dir.clone() }.clear();
+        let there = |f: &String| dir.join(f).exists();
+        let (kept, left) = (stay.iter().filter(|f| there(f)).count(), go.iter().filter(|f| there(f)).collect::<Vec<_>>());
+        let gone = !dir.join("v0").exists(); // an old version's folder goes with its files
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(kept == stay.len() && left.is_empty() && gone, "{kept} of {} stay; left: {left:?}", stay.len());
     }
 }

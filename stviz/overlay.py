@@ -23,7 +23,8 @@ def _smoothstep(a, b, x):
 
 
 def title_card(w: int, h: int, title: str, artist: str, font_path: str = "") -> Image.Image:
-    """RGBA, (w, h), premultiplied alpha, transparent except the bottom-left block."""
+    """RGBA, (w, h), premultiplied alpha, transparent except the bottom-left block. Without an artist (none is set until
+    Settings say one) the title stands alone at its foot, with no rule under it."""
     size = round(0.044 * h)
     while size > 8 and _font(font_path, size).getlength(title) > 0.60 * w:      # long titles shrink to fit
         size -= 1
@@ -33,14 +34,17 @@ def title_card(w: int, h: int, title: str, artist: str, font_path: str = "") -> 
     # everything white is drawn into one coverage mask, bottom line first: artist, rule, title
     mask = Image.new("L", (w, h), 0)
     d = ImageDraw.Draw(mask)
-    y_artist = bottom - f_artist.getbbox("A")[3]
-    x = x0
-    for ch in artist.upper():                                                    # letter-spaced by 0.25 em
-        d.text((x, y_artist), ch, fill=round(255 * 0.70), font=f_artist)
-        x += f_artist.getlength(ch) + 0.25 * f_artist.size
-    y_rule = y_artist - gap
-    d.rectangle([x0, y_rule, x0 + round(0.07 * w), y_rule + max(1, round(2 * h / 1440)) - 1], fill=round(255 * 0.60))
-    d.text((x0, y_rule - gap - f_title.getbbox(title)[3]), title, fill=255, font=f_title)
+    foot = bottom
+    if artist.strip():
+        y_artist = bottom - f_artist.getbbox("A")[3]
+        x = x0
+        for ch in artist.upper():                                                # letter-spaced by 0.25 em
+            d.text((x, y_artist), ch, fill=round(255 * 0.70), font=f_artist)
+            x += f_artist.getlength(ch) + 0.25 * f_artist.size
+        y_rule = y_artist - gap
+        d.rectangle([x0, y_rule, x0 + round(0.07 * w), y_rule + max(1, round(2 * h / 1440)) - 1], fill=round(255 * 0.60))
+        foot = y_rule - gap
+    d.text((x0, foot - f_title.getbbox(title)[3]), title, fill=255, font=f_title)
 
     text = np.asarray(mask, np.float32) / 255.0
     solid = mask.point(lambda v: 255 if v else 0)

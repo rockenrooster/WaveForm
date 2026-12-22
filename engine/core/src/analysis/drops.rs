@@ -954,7 +954,8 @@ pub fn round3(x: f64) -> f64 {
 pub fn drop_part(h: &Heard, pins: Option<&[Pin]>, find_drops: bool, kept: Option<&Kept>, rules: Rules) -> Part {
     let n_out = h.n_out;
     let mut evidence: Option<Evidence> = if pins.is_none() { Some(Evidence::new()) } else { None };
-    let spec = Some(&h.spec[..]);
+    let plain = h.plain();
+    let spec = Some(&plain[..]);
     let found = if find_drops {
         drops_from(&h.secs, &h.drums, &h.curves, RATE, pins, evidence.as_mut(), spec, if pins.is_some() { kept } else { None }, rules)
     } else {

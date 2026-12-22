@@ -1,6 +1,7 @@
 # WaveForm (the StaticTrapeze visualizer)
 
-Start with `HANDOFF.md`. It says what this is, where things stand and what the owner is waiting for.
+Start with `HANDOFF.md`. It says what this is, what is true now and where things are. The story of each change is in
+`docs/HISTORY.md`: search it for what you are about to touch, do not read it through.
 `docs/WORKING_WITH_THE_OWNER.md` is how they work and what they like; `docs/ART_DIRECTION.md` is the brief for
 every picture; `docs/UI_PLAN.md` is the plan for the desktop app.
 
@@ -12,7 +13,8 @@ every picture; `docs/UI_PLAN.md` is the plan for the desktop app.
   belong to another agent's pipeline, and the owner said not to read them.
 - **Render only when the owner asks.** A render takes the whole GPU for minutes per song and hours for the batch.
   "Stop all generation" (2026-12-08) is in force until they ask for one. Test stills and the tests are fine.
-- **Reviews are whole videos, moved to `D:\Shared`** (the owner's review folder since 2026-12-09). No clips, no reels, and do not send files to
+- **Reviews are whole videos, moved to the owner's review folder** (where it is, and the songs: `private\FOLDERS.md` in the
+  main project folder, git-ignored; never name their folders in anything committed). No clips, no reels, and do not send files to
   the owner ("no more sends"): say in a line of text what is where.
 - **Commit, push and release app changes once they are done and tested; no need to ask each time** (the owner,
   2026-12-09: "you don't have to ask everytime"). Still ask first for history rewrites, deleting releases, or changing

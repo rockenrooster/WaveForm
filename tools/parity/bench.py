@@ -1,7 +1,7 @@
 """Milliseconds a frame of both engines, taking turns, the best of several runs each (docs/RUST_PORT_PLAN.md, phase 4): on a
 computer that is doing other things too, only the best runs say how fast an engine is.
 
-    python tools/parity/bench.py --exe engine/target/release/waveform-engine.exe --song "D:/Music/..." [--scenes a,b] [--res WxH] [--runs 5]
+    python tools/parity/bench.py --exe engine/target/release/waveform-engine.exe --song <songs folder> [--scenes a,b] [--res WxH] [--runs 5]
 """
 import argparse, os, re, subprocess, sys
 from pathlib import Path

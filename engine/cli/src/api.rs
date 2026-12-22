@@ -26,6 +26,8 @@
 //!      "redo": "skip" | "new" | "keep",                         songs that have a video: leave, again with a new look, again as they
 //!                                                               are (a new video beside the old: "Song (Opal).mp4", never over it)
 //!      "quality": "draft" | "standard" | "high",                optional, default: the settings'
+//!      "seed": 0.4821,                                          optional, with a "look": the variation of it, 0..1, as a `still` with
+//!                                                               that seed shows it, its ring too; else each song draws its own
 //!      "settings": {...}}                                       optional: this run only, same shape as config.toml / user.json
 //!
 //! Events (render), in order: plan, then per song: song, look, progress..., done | failed; and end, always last. To stop a
@@ -357,7 +359,18 @@ fn render(root: &Path, job: &Value) -> Result<i32, String> {
         Some("keep") => Redo::Keep,
         Some(_) => return Err("\"redo\" must be skip, new or keep".into()),
     };
-    run(root, &Job { songs, look, redo, quality }, &mut cfg, &world, false, Some(&|e| say(&e)))
+    let seed = seed_of(job.get("seed"))?;
+    run(root, &Job { songs, look, redo, quality, seed }, &mut cfg, &world, false, Some(&|e| say(&e)))
+}
+
+/// A look's variation as a request gives it: 0..1, kept to the four decimals a look has; None: none given.
+pub fn seed_of(x: Option<&Value>) -> Result<Option<f64>, String> {
+    match x.filter(|x| !x.is_null()) {
+        None => Ok(None),
+        Some(x) => {
+            x.as_f64().filter(|s| (0.0..=1.0).contains(s)).map(|s| Some(py::round_to(s, 4))).ok_or_else(|| "\"seed\" must be a number from 0 to 1".into())
+        }
+    }
 }
 
 /// {"out_dir": folder, "size": 160} -> one {"title", "path"} per song as its cover is written (or found there already, made from
@@ -523,6 +536,10 @@ fn settings(root: &Path, all: &Value) -> Result<i32, String> {
         if let Some(v) = given(old.get(kept)) {
             new.insert(kept.into(), v.clone());
         }
+    }
+    // Songs always made with one look ([look.pin]): set by hand in that file only, no screen has them, so a save must not lose them.
+    if let Some(pin) = given(old.get("look").and_then(|l| l.get("pin"))) {
+        new.entry("look").or_insert_with(|| json!({}))["pin"] = pin.clone();
     }
     write_user(root, new)?;
     say(&json!({"saved": user_file(root).to_string_lossy(), "settings": in_force(&config::load(root, None, true)?)}));

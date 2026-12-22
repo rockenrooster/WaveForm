@@ -2,7 +2,7 @@ r"""Phase 2's comparison on every song (docs/RUST_PORT_PLAN.md 4.3): Python's an
 Rust one (waveform-engine dev dump) of each song, array by array, then the arrays deleted (a song's are hundreds of
 MB). Prints one line a song: identical, or what differs; the summary goes to .cache\parity\analysis\report.json.
 
-  python tools\parity\analysis.py --songs "D:\Music\Music\Static Trapeze" --songs "D:\Music\Music\Sky Unfurled"
+  python tools\parity\analysis.py --songs <songs folder> --songs <another>
                                   [--only "Song,Song"] [--keep] [--exe <copy>]
 
 Within tolerance (section 4.2): the band-level matrix (OpenBLAS's float32 product) and what is made of it alone.
@@ -27,7 +27,7 @@ import heard  # noqa: E402
 EXE = ROOT / "engine" / "target" / "release" / "waveform-engine.exe"
 EXTS = {".flac", ".mp3", ".wav", ".m4a", ".mp4", ".ogg", ".opus", ".aac"}
 OUT = ROOT / ".cache" / "parity" / "analysis"
-TOLERATED = {"db", "ref", "spec_env", "heard/spec",       # the matrix product's, within 4.2's spectrum row
+TOLERATED = {"db", "apart", "spec_full", "heard/spec", "heard/lows",       # the matrix product's, within 4.2's spectrum row
              "f60/hits_at_kick", "f60/hits_at_zoom", "f30/hits_at_kick", "f30/hits_at_zoom"}   # numpy's own SIMD float32 exp: 4.2's curves
 
 

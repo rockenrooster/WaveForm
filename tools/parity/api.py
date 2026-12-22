@@ -1,6 +1,6 @@
 """The JSON interface of both engines, asked the same things: every answer must be the same (docs/RUST_PORT_PLAN.md, phase 5).
 
-    python tools/parity/api.py --exe engine/target/release/waveform-engine.exe --songs "D:/Music/..." [--songs ...] [--quick]
+    python tools/parity/api.py --exe engine/target/release/waveform-engine.exe --songs <songs folder> [--songs ...] [--quick]
 
 Each engine works in a copy of its own in a temp folder (its settings, its caches, its lyrics); the songs are only read. Python's
 is called in this process, Rust's as the app calls it. --quick: three songs instead of all for the timelines and the colours.
@@ -8,6 +8,7 @@ Neither finds the speech model: "time" would otherwise listen to the song, for m
 """
 import argparse, functools, io, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
+import numpy as np
 
 SRC = Path(__file__).resolve().parents[2]
 print = functools.partial(print, flush=True)
@@ -81,9 +82,10 @@ def main():
             py, rs = Python(make_root(d / "p", Path(folder))), Rust(make_root(d / "r", Path(folder)), a.exe)
 
             def plain(answer, root: Path):
-                """The answer without what must differ: its folder's name, the space left on the drive."""
+                """The answer without what must differ: its folder's name, the space left on the drive, the program's name."""
                 text = json.dumps(answer, ensure_ascii=False).replace(json.dumps(str(root))[1:-1], "<root>")
-                return json.loads(re.sub(r'"free_bytes": \d+', '"free_bytes": 0', text))
+                text = text.replace("(python -m stviz.api)", "(waveform-engine api)")            # the program's own name
+                return json.loads(re.sub(r'"(free_bytes|to_fetch)": \d+', r'"\1": 0', text))     # (the speech library's download is smaller)
 
             def ask(cmd, req=None, loose=False):
                 nonlocal bad, asked
@@ -136,12 +138,43 @@ def main():
                     if out[0].read_bytes() != out[1].read_bytes():
                         bad += 1
                         print(f"DIFFERENT audio {t} {start} {seconds}")
+            # pictures: a look's variation by its seed, the ring that goes with it, a kept look's own ring and colours
+            looks = [v["id"] for v in ask("info")[0]["visuals"]]
+            for t in some[:2]:
+                items = [{"look": l, "at": "groove", "seed": s} for l in looks for s in (0.0, 0.4821)] + [{"look": l, "at": 30} for l in looks[:6]] + \
+                        [{"look": "clouds", "at": "drop", "seed": 0.7, "ring": r} for r in ("circle_spikes", "bars", "gone", None)] + \
+                        [{"look": "emblem", "at": "calm", "palette": c, "seed": 0.12345} for c in ("cover", "emblem", "ember")] + \
+                        [{"look": "ocean", "at": "calm", "seed": x} for x in (2, "0.5", True, 1)]
+                if a.quick:
+                    items = items[-26:]
+                got = []
+                for e in (py, rs):
+                    e.ask("settings", {"look": {"rings": {"skyline": "dots"}, "emblem_colors": "emblem"}})
+                    mine = [{**it, "out": str(e.root / "pic" / f"{k}.png")} for k, it in enumerate(items)]
+                    got.append(e.ask("still", {"song": t, "width": 320, "height": 180, "items": mine}))
+                from PIL import Image
+                for k, it in enumerate(items):
+                    asked += 1
+                    one, two = plain(got[0][1][k], py.root), plain(got[1][1][k], rs.root)
+                    diff = differences(one, two)
+                    if not diff and one["path"]:
+                        x, y = (np.asarray(Image.open(e.root / "pic" / f"{k}.png").convert("RGB")).astype(int) for e in (py, rs))
+                        if np.abs(x - y).max() > 1 or (x != y).mean() > 0.001:
+                            diff = [f"the picture: up to {np.abs(x - y).max()} apart, {100 * (x != y).mean():.2f} % of its values"]
+                    if diff:
+                        bad += 1
+                        print(f"DIFFERENT still {json.dumps(it)}", *diff[:3], sep="\n    ")
             for s in ({"react": {"camera": 0.5}}, {"react": {"camera": 1}}, {"react": {"camera": 9}}, {"video": {"quality": "gone"}}, {"look": {"default": "gone"}}, {"video": {"encoder": "gpu"}},
                       {"look": {"rings": {"emblem": "wave", "default_v3": 3}}}, {"look": {"rings": {"emblem": "wave"}}}, {"look": {"lyrics_style": "halo"}}, {"title": {"artist": "Ä B"}}, {"quality": {}},
                       {"added_songs": "x"}, {"output_dir": str(folder) + "/videos"}, {"output_dir": "videos", "added_songs": ["C:/no/such.wav"]}, {"songs_dir": ""}, {"video": 3}, {}):
                 ask("settings", s)
                 ask("info")
-            for cmd, req in (("render", {"songs": ["No Such"]}), ("render", {"songs": 3}), ("render", {"songs": "all", "look": "nothing"}), ("render", {"songs": "all", "redo": "x"}),
+            for e in (py, rs):                                            # a look pinned by hand stays, whatever is saved
+                u = json.loads((e.root / "user.json").read_text(encoding="utf-8"))
+                (e.root / "user.json").write_text(json.dumps({**u, "look": {"pin": {some[0]: "ocean"}}}), encoding="utf-8")
+            for s in ({"look": {"circle": False}}, {}):
+                ask("settings", s)
+            for cmd, req in (("render", {"songs": "all", "look": "ocean", "seed": 2}), ("render", {"songs": "all", "seed": "x"}), ("render", {"songs": ["No Such"]}), ("render", {"songs": 3}), ("render", {"songs": "all", "look": "nothing"}), ("render", {"songs": "all", "redo": "x"}),
                              ("render", {"songs": "new", "look": "nebula", "redo": "keep"}), ("render", {"songs": "all", "quality": "8k"}), ("render", {"songs": []}), ("timeline", {}),
                              ("timeline", {"song": "none"}), ("drops", {"song": 3}), ("still", {}), ("nothing", {}), ("speech", {}), ("encoders", {}), ("covers", {})):
                 ask(cmd, req)

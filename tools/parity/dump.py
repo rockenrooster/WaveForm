@@ -475,12 +475,13 @@ def looks(a) -> None:
         for _ in range(16):
             title, drops = rnd.choice(titles), rnd.random() < 0.6
             mood = None if n % 4 == 3 else (round(rnd.random(), 3), round(rnd.random(), 3))
-            want = rnd.choice(["badge", "delta", "epsilon"]) if rnd.random() < 0.15 else None
+            want = rnd.choice(["badge", "delta", "epsilon", "beta"]) if rnd.random() < 0.3 else None
             saved = L.Look(rnd.choice(["alpha", "beta", "gone", "badge", "old"]), rnd.choice([None, "storm", "gone"]), rnd.choice(["cover", "emblem", "gold", "gone"]),
                            round(rnd.random(), 4), rnd.choice([None, "circle_none", "circle_bars", "circle_spikes"]), None) if rnd.random() < 0.3 else None
-            song = dict(title=title, drops=drops, mood=mood, want=None if saved else want, saved=asdict(saved) if saved else None)
+            ask = round(rnd.random(), 5) if rnd.random() < 0.5 else None       # the variation asked for
+            song = dict(title=title, drops=drops, mood=mood, want=None if saved else want, ask=ask, saved=asdict(saved) if saved else None)
             try:
-                look = L.keep(saved, title, drops, cfg, state, rng, mood) if saved else L.choose(title, drops, cfg, state, rng, mood, want)
+                look = L.keep(saved, title, drops, cfg, state, rng, mood) if saved else L.choose(title, drops, cfg, state, rng, mood, want, seed=ask)
                 song["look"] = {k: getattr(look, k) for k in ("main", "drop", "circle", "palette", "seed", "mood")}
             except ValueError as e:
                 song["look"] = str(e)

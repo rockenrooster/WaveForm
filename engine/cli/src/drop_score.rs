@@ -218,7 +218,7 @@ fn source_drops(h: &Heard) -> Vec<Src> {
 
 fn source_drops_with(h: &Heard, rules: Rules) -> Vec<Src> {
     let mut ev = Evidence::new();
-    let raw = drops_from(&h.secs, &h.drums, &h.curves, RATE, None, Some(&mut ev), Some(&h.spec), None, rules);
+    let raw = drops_from(&h.secs, &h.drums, &h.curves, RATE, None, Some(&mut ev), Some(&h.plain()), None, rules);
     raw.into_iter()
         .filter(|d| (d.a as i64) < h.n_out as i64 - 2 * RATE as i64)
         .map(|d| {

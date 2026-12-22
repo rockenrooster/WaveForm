@@ -30,7 +30,7 @@ fn worlds() -> Vec<String> {
 }
 
 fn pick(cfg: &Value, title: &str, seed: u64, mood: Mood, want: Option<&str>) -> Look {
-    Picker::new(&ROOT, cfg).unwrap().choose(title, true, &mut Map::new(), &mut Random::new(seed), mood, want).unwrap()
+    Picker::new(&ROOT, cfg).unwrap().choose(title, true, &mut Map::new(), &mut Random::new(seed), mood, want, None).unwrap()
 }
 
 fn rings_of(id: &str) -> Vec<String> {
@@ -48,7 +48,7 @@ fn a_shuffle_bag_deals_every_world_and_palette_once() {
     let c = cfg(json!({"palette_source": "random", "drop_scene_chance": 0.7}));
     let picker = Picker::new(&ROOT, &c).unwrap();
     let (mut state, mut rng, mains, palettes) = (Map::new(), Random::new(1), worlds(), palette_names(&ROOT).unwrap());
-    let looks: Vec<Look> = mains.iter().map(|_| picker.choose("Some Song", true, &mut state, &mut rng, None, None).unwrap()).collect();
+    let looks: Vec<Look> = mains.iter().map(|_| picker.choose("Some Song", true, &mut state, &mut rng, None, None, None).unwrap()).collect();
     let sorted = |mut v: Vec<String>| {
         v.sort();
         v
@@ -65,7 +65,7 @@ fn a_shuffle_bag_deals_every_world_and_palette_once() {
             assert!(b.has_role("drop") && b.id != a.id && b.num("energy", 0.0) >= a.num("energy", 0.0) && b.str("family") != a.str("family"));
         }
     }
-    let calm = |seed| picker.choose("x", false, &mut Map::new(), &mut Random::new(seed), None, None).unwrap().drop;
+    let calm = |seed| picker.choose("x", false, &mut Map::new(), &mut Random::new(seed), None, None, None).unwrap().drop;
     assert!((0..20).all(|seed| calm(seed).is_none()), "no drops, no drop scene");
     let house = cfg(json!({}));
     assert_eq!(pick(&house, "x", 0, None, None).palette, "cover");
@@ -94,7 +94,7 @@ fn title_words_pair_only_when_asked() {
     assert_eq!(pick(&on, &inside, 0, Some((0.5, 0.5)), None).main, pick(&off, &inside, 0, Some((0.5, 0.5)), None).main, "word starts only");
     let mut state = json!({"recent": [scene]}).as_object().unwrap().clone();
     let picker = Picker::new(&ROOT, &on).unwrap();
-    assert_ne!(&picker.choose(&title, true, &mut state, &mut Random::new(0), Some((0.5, 0.5)), None).unwrap().main, scene, "recency must win");
+    assert_ne!(&picker.choose(&title, true, &mut state, &mut Random::new(0), Some((0.5, 0.5)), None, None).unwrap().main, scene, "recency must win");
 }
 
 #[test]
@@ -132,6 +132,39 @@ fn pins_and_chosen_rings_hold() {
     assert_eq!(keep(&pinned, "Pinned Song", "nebula", "circle_none").main, last);
 }
 
+/// A look asked for with a seed (the app's picture of it): that seed, and the ring that goes with it, whatever was made before and
+/// whatever the dice say; the ring follows the song's energy, and the seed picks between near ones.
+#[test]
+fn a_seed_brings_its_ring() {
+    let plain = cfg(json!({}));
+    let world = visuals(&MAN).into_iter().find(|v| rings_of(v).len() > 1).unwrap();
+    let ids = rings_of(world);
+    let ask = |c: &Value, seed: f64, mood: Mood, dice: u64| {
+        let mut state = json!({"recent_circles": ids[..2]}).as_object().unwrap().clone();
+        Picker::new(&ROOT, c).unwrap().choose("x", true, &mut state, &mut Random::new(dice), mood, Some(world), Some(seed)).unwrap()
+    };
+    let ring_for = |mood: Mood, seed: f64| Picker::new(&ROOT, &plain).unwrap().ring_for(world, mood, seed).unwrap();
+    for mood in [None, Some((0.1, 0.5)), Some((0.9, 0.5))] {
+        for seed in [0.0, 0.37, 0.8123, 1.0] {
+            let want = ring_for(mood, seed);
+            assert!(ids.contains(&want));
+            for dice in 0..6 {
+                let l = ask(&plain, seed, mood, dice);
+                assert_eq!((l.main.as_str(), l.seed, ring(&l)), (world, seed, want.as_str()), "{mood:?} {seed}");
+            }
+        }
+    }
+    let rings = |e: f64| (0..200).map(|k| ring_for(Some((e, 0.5)), f64::from(k) / 200.0)).collect::<Vec<_>>();
+    let force = |e: f64| rings(e).iter().map(|r| MAN.get(r).unwrap().num("energy", 0.0)).sum::<f64>();
+    assert!(force(0.95) > force(0.05) && rings(0.5).iter().collect::<HashSet<_>>().len() > 1, "the ring must follow the song and vary with the seed");
+    let style = ids.last().unwrap();
+    let chosen = |circle: bool| cfg(json!({"circle": circle, "rings": {world: style.trim_start_matches("circle_")}}));
+    assert_eq!(ring(&ask(&chosen(true), 0.5, Some((0.1, 0.5)), 0)), style, "the ring chosen for the look wins");
+    assert_eq!(ring(&ask(&chosen(false), 0.5, Some((0.1, 0.5)), 0)), "circle_none", "rings off: none");
+    let own = |seed| Picker::new(&ROOT, &plain).unwrap().choose("x", true, &mut Map::new(), &mut Random::new(1), Some((0.5, 0.5)), None, seed).unwrap().seed;
+    assert_eq!(own(Some(0.5)), own(None), "a seed goes with a look that was asked for, not with one picked here");
+}
+
 /// Calm songs get calm scenes and calm ring styles, and a batch varies.
 #[test]
 fn the_mood_chooses() {
@@ -144,7 +177,7 @@ fn the_mood_chooses() {
     assert_eq!(calm.mood, Some((0.05, 0.3)));
     let (picker, mut state) = (Picker::new(&ROOT, &c).unwrap(), Map::new());
     let mains: HashSet<String> =
-        (0..3).map(|seed| picker.choose("x", true, &mut state, &mut Random::new(seed), Some((0.5, 0.5)), None).unwrap().main).collect();
+        (0..3).map(|seed| picker.choose("x", true, &mut state, &mut Random::new(seed), Some((0.5, 0.5)), None, None).unwrap().main).collect();
     assert_eq!(mains.len(), 3, "recently used scenes must step aside");
     let middle = mood::Measure { kick: 2.286, hit: 1.855, drops: 0.415, energy: 0.623, tone: 625.0, cover: 0.396 };
     assert_eq!(mood::place(&middle), (0.5, 0.5), "the catalogue's middle");
@@ -175,7 +208,7 @@ fn a_look_is_asked_for_by_name() {
     let picker = Picker::new(&ROOT, &c).unwrap();
     let mut any = || {
         let mood = (rng.random(), rng.random());
-        picker.choose("x", true, &mut Map::new(), &mut rng, Some(mood), None).unwrap().main
+        picker.choose("x", true, &mut Map::new(), &mut rng, Some(mood), None, None).unwrap().main
     };
     let picks: HashSet<String> = (0..300).map(|_| any()).collect();
     assert!(picks.len() >= 8 && ["emblem", "default_v4", "cymatics"].iter().all(|id| !picks.contains(*id)), "{picks:?}");

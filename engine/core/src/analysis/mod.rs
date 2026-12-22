@@ -37,6 +37,17 @@ pub const WAVE_N: usize = 1024;
 pub const FINE: usize = 240;
 pub const FINE_HOP: usize = SR / FINE;
 
+/// How far the bass bars go toward the long window's reading: 0 as they were, 1 all the way. The bass end of the spectrum picture
+/// (spectrum::bass_apart): one 85 ms window tells apart notes 12 Hz and more from each other: a third of the bands (30-235 Hz)
+/// read 18 numbers between them, and the bass bars of every look rose and fell as one lump. The owner, shown both ends in two
+/// looks (2026-12-21): "do an 'in between'".
+pub const LOWS: f64 = 0.5;
+/// The long window: the sound at this rate, and this many samples of it: a third of a second.
+pub const LOW_RATE: usize = 1500;
+pub const LOW_FFT: usize = 512;
+/// Hz: under the first all of LOWS, from the second on nothing changes.
+pub const LOW_TOP: (f64, f64) = (198.0, 300.0);
+
 /// The mono mix `pcm.mean(1)` of interleaved stereo: (L + R) rounded to float32, halved.
 pub fn mono(pcm: &[f32]) -> Vec<f32> {
     pcm.chunks_exact(2).map(|s| (0.0f32 + (s[0] + s[1])) / 2.0).collect()

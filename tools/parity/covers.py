@@ -2,7 +2,7 @@ r"""Phase 3's covers (docs/RUST_PORT_PLAN.md 4.2): everything stviz/cover.py mak
 image::cover's (waveform-engine dev cover): the cropped cover, its hues and palette, the square enlarged, the sprite, the
 backdrop at three fits, the tint, the badge in every palette's colours, the title card and lyric pictures.
 
-  python tools\parity\covers.py --songs "D:\Music\Music\Static Trapeze" [--songs ...] [--badge <picture>] [--only "Song"] [--exe ..]
+  python tools\parity\covers.py --songs <songs folder> [--songs ...] [--badge <picture>] [--only "Song"] [--exe ..]
 
 The pictures stay in .cache\parity\covers only while they are compared.
 """

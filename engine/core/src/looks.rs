@@ -125,6 +125,11 @@ fn best(ids: &[String], mut score: impl FnMut(&str) -> f64) -> String {
     top.1.clone()
 }
 
+/// A number 0..1 that is always the same for the same text (FNV-1a, 64 bits).
+fn chance(text: &str) -> f64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) as f64 / 2f64.powi(64)
+}
+
 /// Short names the menu and --look take besides a scene's own.
 fn alias(name: &str) -> &str {
     match name {
@@ -213,6 +218,22 @@ impl<'a> Picker<'a> {
         Ok(pick)
     }
 
+    /// The ring a look asked for with a seed gets: a picture of it and its video must have the same one, so it follows from the look,
+    /// the song's mood and the seed alone (pick_circle draws lots and remembers the songs before). The ring chosen for the look when
+    /// it lists it; else the style whose energy is near the song's, the seed deciding between near ones.
+    pub fn ring_for(&self, main: &str, mood: Option<(f64, f64)>, seed: f64) -> Result<String, String> {
+        let ids = self.ring_ids(main)?;
+        let own = format!("circle_{}", self.look("rings")[main].as_str().unwrap_or("None"));
+        if ids.contains(&own) {
+            return Ok(own);
+        }
+        let energy = mood.map_or(0.5, |m| m.0);
+        Ok(best(&ids, |k| {
+            let e = self.man.get(k).map_or(1.0, |m| m.num("energy", 1.0));
+            (-0.5 * squared(((e - 1.0) / 2.0 - energy) / 0.3)).exp() * (0.7 + 0.6 * chance(&format!("{k}|{seed:.4}")))
+        }))
+    }
+
     /// The look's palette: "cover" (colours from the album cover), a palettes.json name, or, for the channel look only,
     /// "emblem" (WaveForm's own colours; config.toml [look] emblem_colors).
     fn palette(&self, main: &str, state: &mut Map<String, Value>, rng: &mut Random, saved: Option<&str>) -> Result<String, String> {
@@ -242,7 +263,9 @@ impl<'a> Picker<'a> {
 
     /// state holds the shuffle bags and the recently used scenes; changed. mood: (energy, brightness) from mood::place, or
     /// None to draw from the shuffle bag. want: a scene id that was asked for (resolve): that visual, whatever the song and
-    /// its pin.
+    /// its pin. seed: with want, the variation of it that was asked for (the app: the one its picture shows), and the ring that goes
+    /// with it (ring_for). None: one drawn here.
+    #[allow(clippy::too_many_arguments)]
     pub fn choose(
         &self,
         title: &str,
@@ -251,6 +274,7 @@ impl<'a> Picker<'a> {
         rng: &mut Random,
         mood: Option<(f64, f64)>,
         want: Option<&str>,
+        seed: Option<f64>,
     ) -> Result<Look, String> {
         let mains: Vec<String> = self.man.0.iter().filter(|m| m.has_role("main") && self.allowed(&m.id)).map(|m| m.id.clone()).collect();
         if mains.is_empty() {
@@ -294,6 +318,10 @@ impl<'a> Picker<'a> {
                 drop = Some(rng.choice(&partners).clone());
             }
         }
+        if let (Some(_), Some(seed)) = (want, seed.map(|s| py::round_to(s, 4))) {
+            let circle = Some(self.ring_for(&main, mood, seed)?);
+            return Ok(Look { main, drop, palette, seed, circle, mood });
+        }
         let seed = py::round_to(rng.random(), 4);
         let circle = Some(self.pick_circle(state, rng, mood, &main)?);
         Ok(Look { main, drop, palette, seed, circle, mood })
@@ -314,7 +342,7 @@ impl<'a> Picker<'a> {
     ) -> Result<Look, String> {
         let pin = self.pin(title)?;
         if !visuals(&self.man).contains(&look.main.as_str()) || pin.is_some_and(|p| p != look.main) {
-            return self.choose(title, has_drops, state, rng, mood, None);
+            return self.choose(title, has_drops, state, rng, mood, None, None);
         }
         let drops = self.look("drop_scene_chance").as_f64().unwrap_or(0.0) != 0.0;
         let drop = look.drop.clone().filter(|d| drops && self.man.get(d).is_some());
@@ -403,7 +431,7 @@ mod tests {
                 let (title, drops) = (song["title"].as_str().unwrap(), song["drops"].as_bool().unwrap());
                 let got = match Look::read(&song["saved"]) {
                     Some(saved) => picker.keep(&saved, title, drops, &mut state, &mut rng, mood),
-                    None => picker.choose(title, drops, &mut state, &mut rng, mood, song["want"].as_str()),
+                    None => picker.choose(title, drops, &mut state, &mut rng, mood, song["want"].as_str(), song["ask"].as_f64()),
                 };
                 let got = got.map_or_else(Value::from, |l| l.json());
                 assert_eq!(got, song["look"], "{} {title}", run["cfg"]["look"]);

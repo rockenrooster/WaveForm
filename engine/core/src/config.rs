@@ -11,6 +11,8 @@ use serde_json::{Map, Value, json};
 
 /// The song files read (a songs folder, songs added).
 pub const EXTS: [&str; 5] = ["flac", "m4a", "mp3", "mp4", "wav"];
+/// Of several files of one song, the one used: lossless first, a video last.
+const BEST: [&str; 5] = ["flac", "wav", "m4a", "mp3", "mp4"];
 
 /// Keys added after config.toml was first written, with the value that changes nothing.
 pub fn defaults() -> Value {
@@ -272,15 +274,28 @@ pub fn get<'a>(cfg: &'a Value, keys: &[&str]) -> Option<&'a Value> {
     keys.iter().try_fold(cfg, |v, k| v.get(*k))
 }
 
-/// The song files of a folder, by name.
+/// The song files with one for each title (the file's name without its ending, whatever its case): Song.flac beside Song.mp3 is one
+/// song, read from the FLAC (BEST; of two alike, the first given). A title is what everything of a song is kept by (its video, look,
+/// drops, lyrics): listed twice, it was made twice, both times from the MP3.
+pub fn one_a_title(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let title = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let rank = |p: &Path| p.extension().map(|x| x.to_string_lossy().to_lowercase()).and_then(|x| BEST.iter().position(|b| *b == x)).unwrap_or(BEST.len());
+    let mut best: Vec<(String, PathBuf)> = Vec::new();
+    for p in paths {
+        let key = title(&p);
+        match best.iter_mut().find(|b| b.0 == key) {
+            Some(b) if rank(&p) < rank(&b.1) => b.1 = p,
+            Some(_) => {}
+            None => best.push((key, p)),
+        }
+    }
+    best.into_iter().map(|b| b.1).collect()
+}
+
+/// The songs of a folder, by name, one file a title.
 pub fn songs_in(folder: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(folder)
-        .map(|r| {
-            r.filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| EXTS.contains(&x.to_lowercase().as_str())))
-                .collect()
-        })
-        .unwrap_or_default();
+    let song = |p: &PathBuf| p.extension().and_then(|x| x.to_str()).is_some_and(|x| EXTS.contains(&x.to_lowercase().as_str()));
+    let mut v = one_a_title(std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(song));
     v.sort();
     v
 }
@@ -288,6 +303,19 @@ pub fn songs_in(folder: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A song there in two formats is one song, read from the better file: it was listed twice and made twice, from the MP3.
+    #[test]
+    fn one_file_a_title() {
+        let given = ["a/Song.mp3", "a/song.flac", "a/Song.wav", "a/Clip.mp4", "a/Clip.mp3", "a/Alone.m4a", "b/Alone.m4a"];
+        let one: Vec<String> = one_a_title(given.map(PathBuf::from)).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        assert_eq!(one, ["a/song.flac", "a/Clip.mp3", "a/Alone.m4a"]);
+        let sorted = |mut v: [&'static str; 5]| {
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(sorted(BEST), sorted(EXTS), "every kind of song file has its place");
+    }
 
     #[test]
     fn merge_as_python_merges() {

@@ -71,6 +71,15 @@ fn the_title_card_stays_in_its_corner() {
         assert!(card.px.chunks_exact(4).enumerate().all(|(i, p)| p[3] == 0 || !outside(i)), "it must stay in the bottom left block");
         assert!(card.px.chunks_exact(4).all(|p| p[..3].iter().all(|c| u16::from(*c) <= u16::from(p[3]) + 1)), "alpha must be premultiplied");
     }
+    // No artist (a new user's settings): the title alone, lower down, with no rule under it and nothing where the name was
+    let lit = |artist: &str| -> Vec<usize> {
+        let card = title_card(1280, 720, "Unseen", artist, "").unwrap();
+        (0..720).filter(|y| card.px[y * 1280 * 4..][..1280 * 4].chunks_exact(4).any(|p| p[0] > 60)).collect() // rows with something white
+    };
+    let (one, both) = (lit("  "), lit("StaticTrapeze"));
+    let block = |rows: &[usize]| rows[rows.len() - 1] - rows[0] + 1 == rows.len();
+    assert!(one[one.len() - 1] <= 655 && one[0] > both[0] + 20, "{} {}", one[0], both[0]);
+    assert!(block(&one) && !block(&both), "one block of rows: no rule, no name");
     let intro = |t| title_alpha(t, "intro");
     assert_eq!((intro(0.5), intro(5.0), intro(12.0)), (0.0, 1.0, 0.0));
     assert!([1.6, 8.7].iter().all(|&t| intro(t) > 0.0 && intro(t) < 1.0));

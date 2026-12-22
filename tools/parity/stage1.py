@@ -4,7 +4,7 @@ change anything listen() and the drop finder decide: Python's own analysis is ru
 the Rust STFTs in place of its own, and every decision is compared (the drum hits, the onsets, the loud sections, the
 drop finder's drum hits, the trim, the drops it finds).
 
-  python tools\parity\stage1.py --songs "D:\Music\Music\Static Trapeze" --songs "D:\Music\Music\Sky Unfurled"
+  python tools\parity\stage1.py --songs <songs folder> --songs <another>
                                 [--only "Song,Song"] [--keep]
 
 The songs are only read. A song's arrays go to .cache\parity\stage1\<song> and are deleted after it (--keep keeps them);

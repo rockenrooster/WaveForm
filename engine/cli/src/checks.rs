@@ -7,6 +7,15 @@ use std::path::Path;
 use serde_json::Value;
 use waveform_core::{config, looks, scenes};
 
+/// What a new user starts with holds nothing of this channel's own: its songs folder, its name on the title card, its songs' drops
+/// and pinned looks (kept by title: they would go to anyone's song of the same name).
+pub fn new_user(root: &Path) -> Result<Vec<String>, String> {
+    let cfg = config::load(root, None, false)?;
+    let own = [("songs_dir", &cfg["songs_dir"]), ("[title] artist", &cfg["title"]["artist"]), ("[drops]", &cfg["drops"]), ("[look.pin]", &cfg["look"]["pin"])];
+    let held = own.into_iter().filter(|(_, v)| crate::api::given(Some(v)).is_some());
+    Ok(held.map(|(name, _)| format!("config.toml: {name} is this channel's own, not a new user's")).collect())
+}
+
 pub fn checks(root: &Path) -> Result<Vec<String>, String> {
     let mut bad = scenes::check_scenes(root)?;
     let cfg = config::load(root, None, false)?;

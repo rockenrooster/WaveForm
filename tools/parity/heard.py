@@ -67,16 +67,17 @@ def trace(pcm: np.ndarray, out: Out) -> A.Heard:
         out.put("pw", pw)
         freqs = np.fft.rfftfreq(NF, 1 / A.SR)
         W, centers = A._band_matrix(NF)
-        db = 10 * np.log10(pw @ W.T + 1e-12) + 3.0 * np.log2(centers / 1000.0)
+        bands, tilt = pw @ W.T, 3.0 * np.log2(centers / 1000.0)
+        db = 10 * np.log10(bands + 1e-12) + tilt
         out.put("db", db)
         ref_g = np.percentile(db, 98)
-        ref_k = np.maximum(np.percentile(db, 98, axis=0), ref_g - 25)
-        ref = 0.6 * ref_k + 0.4 * ref_g
-        out.put("ref", ref)
-        spec = np.clip((db - ref + 40) / 40, 0, 1) ** 1.5
-        spec = A._env(spec, fps, 0.0, 0.14)
-        out.put("spec_env", spec)
-        spec[:, 1:-1] = 0.2 * spec[:, :-2] + 0.6 * spec[:, 1:-1] + 0.2 * spec[:, 2:]
+        spec = A._picture(db, ref_g)
+        apart = A._bass_apart(bands, centers, A._low_spectrum(mono, n))
+        out.put("apart", apart)
+        k = apart.shape[1]
+        lows = spec[:, :k + 1].astype(np.float32)
+        spec[:, :k + 1] = A._picture(np.concatenate([apart + tilt[:k], db[:, k:k + 2]], 1), ref_g)[:, :k + 1]
+        out.put("spec_full", spec)
 
         def level(lo, hi, rng):
             d = 10 * np.log10(pw[:, (freqs >= lo) & (freqs < hi)].mean(1) + 1e-12)
@@ -135,7 +136,7 @@ def trace(pcm: np.ndarray, out: Out) -> A.Heard:
         for k, v in zip(("pl", "bs", "sub", "air"), curves):
             out.put("curve/" + k, v)
         pad = 4096
-        h = A.Heard(n=n, n_out=n_out, spec=spec[:n_out].astype(np.float32), s=s,
+        h = A.Heard(n=n, n_out=n_out, spec=spec[:n_out].astype(np.float32), lows=np.ascontiguousarray(lows[:n_out]), s=s,
                     hits=np.ascontiguousarray(beat[A.frames_at(beat[:, 0], A.FINE, A.RATE) < n_out]),
                     onsets=onsets[onsets[:, 0] < n_out], secs=secs, drums=hits, curves=curves,
                     _pcm=np.pad(pcm, ((pad, pad + hop), (0, 0))), _lp=np.pad(lp, (pad, pad + hop)),
@@ -144,7 +145,7 @@ def trace(pcm: np.ndarray, out: Out) -> A.Heard:
     ref_h = A.listen(pcm)                                          # the trace is the engine's own: checked
     for k in ("n", "n_out", "secs"):
         assert getattr(ref_h, k) == getattr(h, k), k
-    for k in ("spec", "hits", "onsets", "drums", "_lp"):
+    for k in ("spec", "lows", "hits", "onsets", "drums", "_lp"):
         assert np.array_equal(getattr(ref_h, k), getattr(h, k)), k
     assert all(np.array_equal(ref_h.s[k], h.s[k]) for k in h.s) and ref_h._peak == h._peak
     assert all(np.array_equal(a, b) for a, b in zip(ref_h.curves, h.curves))
@@ -155,6 +156,7 @@ def put_heard(out: Out, h: A.Heard) -> None:
     out.put("heard/n", h.n)
     out.put("heard/n_out", h.n_out)
     out.put("heard/spec", h.spec)
+    out.put("heard/lows", h.lows)
     for k, v in h.s.items():
         out.put("heard/s/" + k, v)
     out.put("heard/hits", h.hits)

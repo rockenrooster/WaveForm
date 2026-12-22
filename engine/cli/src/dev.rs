@@ -61,7 +61,11 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Some("checks") => {
-            let bad = crate::checks::checks(&crate::root()?)?;
+            // new-user: of an installed copy, before it is shipped
+            let mut bad = crate::checks::checks(&crate::root()?)?;
+            if args.get(1).is_some_and(|a| a == "new-user") {
+                bad.extend(crate::checks::new_user(&crate::root()?)?);
+            }
             println!("{}", waveform_core::py::repr(&serde_json::Value::from(bad.clone())));
             Ok(if bad.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
         }
@@ -173,7 +177,7 @@ fn stage1(args: &[String]) -> Result<ExitCode, String> {
     let pw: Vec<f32> = long.iter().map(|m| m * m).collect();
     let (w, centres) = spectrum::band_matrix(4096);
     let t2 = std::time::Instant::now();
-    let db = spectrum::band_db(&pw, 2049, &w, &centres);
+    let db = spectrum::band_db(&spectrum::band_power(&pw, 2049, &w), &spectrum::tilt(&centres));
     let t_db = t2.elapsed().as_secs_f64();
     let mut levels = Vec::new();
     for (lo, hi, rng) in [(30.0, 150.0, 24.0), (250.0, 2000.0, 30.0), (4000.0, 16000.0, 30.0), (30.0, 16000.0, 36.0)] {
@@ -278,6 +282,7 @@ pub fn dump(args: &[String]) -> Result<ExitCode, String> {
     d.value("heard/n", h.n.into());
     d.value("heard/n_out", h.n_out.into());
     d.f32("heard/spec", &h.spec, &[h.n_out, analysis::N_BANDS])?;
+    d.f32("heard/lows", &h.lows, &[h.n_out, h.lows.len() / h.n_out.max(1)])?;
     for name in listen::Continuous::NAMES {
         d.f32(&format!("heard/s/{name}"), h.s.get(name), &[h.n_out])?;
     }
@@ -414,7 +419,7 @@ fn all_visuals(args: &[String]) -> Result<ExitCode, String> {
         let k = every.iter().position(|v| v == id).ok_or_else(|| format!("no visual {id}"))? + 1;
         let shown = if id == default_look(&cfg) { "default" } else { id };
         let out = dst.join(format!("{k:02} {shown}.mp4"));
-        let look = picker.choose(&name, !f.drops.is_empty(), &mut serde_json::Map::new(), &mut Random::new(k as u64), Some(feel), Some(id))?;
+        let look = picker.choose(&name, !f.drops.is_empty(), &mut serde_json::Map::new(), &mut Random::new(k as u64), Some(feel), Some(id), None)?;
         println!("[{}/{}] {shown}: {}", n + 1, ids.len(), crate::runner::describe(&look));
         let made = crate::pipeline::render_song(&root, &song, &out, &cfg, &f, &look, &mut |_, _| ())?;
         println!("      done in {:.0} s -> {}  flash {:.1}/s", made.seconds, out.display(), made.flash);

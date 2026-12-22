@@ -119,7 +119,9 @@ each look's own colors, size, brightness and vignette, and to Settings' reaction
    embedded cover art (or a video's first frame) becomes the cover in its video. **Clear…** empties the list again
    (your files stay where they are).
 3. **Choose a look** in the middle: Fits each song, Default, or Pick. Calm, groove and drop show how it looks at each
-   part of the song.
+   part of the song. With Default or Pick, **Shuffle** shows another variation of the look (another ring, other shapes),
+   and the video is made with the one shown. The title card shows the song's title; your artist name goes under it once
+   you set it in **Settings**.
 4. **Check the drops** (optional): **Drops**, top right, shows where the song's drops are.
 5. **Add to the queue** and press **Render**. Videos go to `Videos\WaveForm`, each named after its song; change the
    folder in the Render column. **Open folder** takes you there.
@@ -231,7 +233,8 @@ cd engine; cargo test --release -- --include-ignored          # with the ones th
 cd ui; cargo test                                             # the app's tests
 ```
 
-[`HANDOFF.md`](HANDOFF.md) is where to start. [`docs/SCENES.md`](docs/SCENES.md) explains how to add a new look,
+[`HANDOFF.md`](HANDOFF.md) is where to start, and [`docs/HISTORY.md`](docs/HISTORY.md) the story of every change.
+[`docs/SCENES.md`](docs/SCENES.md) explains how to add a new look,
 [`docs/UI_PLAN.md`](docs/UI_PLAN.md) the app and its contract with the engine, and
 [`docs/ART_DIRECTION.md`](docs/ART_DIRECTION.md) the art direction. Releases are made with `.\release.ps1`.
 

@@ -4,7 +4,7 @@
 
 use rayon::prelude::*;
 
-use super::{N_BANDS, SR};
+use super::{HOP, LOW_FFT, LOW_RATE, LOW_TOP, LOWS, N_BANDS, SR};
 use crate::fft::{Rfft, cabs32};
 use crate::np;
 
@@ -76,31 +76,86 @@ pub fn band_matrix_range(n_fft: usize, fmin: f64, fmax: f64) -> (Vec<f32>, Vec<f
     (w, edges[1..N_BANDS + 1].to_vec())
 }
 
-/// `10 * np.log10(pw @ W.T + 1e-12) + 3.0 * np.log2(centres / 1000.0)`: the band levels in dB with a +3 dB/oct tilt,
-/// [n, N_BANDS] in double precision (a float32 product and log, the tilt added in double). The product is worked out
-/// in double over each band's own bins and rounded once (numpy's BLAS sums in float32 in its own order).
-pub fn band_db(pw: &[f32], bins: usize, w: &[f32], centres: &[f64]) -> Vec<f64> {
-    let n = pw.len() / bins;
-    let spans: Vec<(usize, usize)> = (0..N_BANDS)
-        .map(|k| {
-            let row = &w[k * bins..(k + 1) * bins];
+/// Each band's power, [frames, rows of w] float32: the frames' `bins` times each row of w. Worked out in double over the band's own
+/// bins and rounded once (numpy's BLAS sums in float32, in an order that changes with the processor and its threads).
+pub fn band_power(pw: &[f32], bins: usize, w: &[f32]) -> Vec<f32> {
+    let bands = w.len() / bins;
+    let spans: Vec<(usize, usize)> = w
+        .chunks_exact(bins)
+        .map(|row| {
             let a = row.iter().position(|&v| v != 0.0).unwrap_or(0);
             let b = row.iter().rposition(|&v| v != 0.0).map_or(a, |b| b + 1);
             (a, b)
         })
         .collect();
-    let tilt: Vec<f64> = centres.iter().map(|c| 3.0 * (c / 1000.0).log2()).collect();
-    let mut db = vec![0f64; n * N_BANDS];
-    db.par_chunks_mut(N_BANDS).enumerate().for_each(|(i, out)| {
-        let p = &pw[i * bins..(i + 1) * bins];
-        for k in 0..N_BANDS {
-            let (a, b) = spans[k];
-            let wk = &w[k * bins..(k + 1) * bins];
-            let m = (a..b).map(|j| f64::from(p[j]) * f64::from(wk[j])).sum::<f64>() as f32;
-            out[k] = f64::from(10.0f32 * log10_f32(m + 1e-12f32)) + tilt[k];
+    let mut out = vec![0f32; pw.len() / bins * bands];
+    out.par_chunks_mut(bands).zip(pw.par_chunks_exact(bins)).for_each(|(out, p)| {
+        for ((slot, &(a, b)), row) in out.iter_mut().zip(&spans).zip(w.chunks_exact(bins)) {
+            *slot = (a..b).map(|j| f64::from(p[j]) * f64::from(row[j])).sum::<f64>() as f32;
         }
     });
-    db
+    out
+}
+
+/// A power in dB, float32.
+fn decibels(power: f32) -> f32 {
+    10.0f32 * log10_f32(power + 1e-12f32)
+}
+
+/// What the bands' levels are tilted by, dB: +3 an octave.
+pub fn tilt(centres: &[f64]) -> Vec<f64> {
+    centres.iter().map(|c| 3.0 * (c / 1000.0).log2()).collect()
+}
+
+/// The bands' levels in dB with their tilt, in double precision (the log in float32).
+pub fn band_db(bands: &[f32], tilt: &[f64]) -> Vec<f64> {
+    bands.chunks_exact(tilt.len()).flat_map(|row| row.iter().zip(tilt).map(|(p, t)| f64::from(decibels(*p)) + t)).collect()
+}
+
+/// |STFT|^2 of the bass alone, [n, LOW_FFT / 2 + 1], frame i centred on tick i as stft's are. The sound is taken down to LOW_RATE
+/// first (a 321-tap low-pass, flat to 400 Hz), so the long window costs next to nothing.
+pub fn low_spectrum(mono: &[f32], n: usize) -> Vec<f32> {
+    let (step, half) = (SR / LOW_RATE, 160usize);
+    let window = np::hanning(2 * half + 1);
+    let sinc = |x: f64| {
+        let y = std::f64::consts::PI * x;
+        let y = if y == 0.0 { f64::EPSILON } else { y };
+        y.sin() / y
+    };
+    let mut taps: Vec<f32> = (0..=2 * half).map(|i| (sinc((i as f64 - half as f64) * 0.8 / step as f64) * window[i]) as f32).collect();
+    let total = np::sum(&taps);
+    taps.iter_mut().for_each(|v| *v /= total);
+    let at = |j: isize| usize::try_from(j).ok().and_then(|j| mono.get(j)).copied().unwrap_or(0.0);
+    let low: Vec<f32> = (0..(mono.len() + step).div_ceil(step))
+        .into_par_iter()
+        .map(|r| {
+            let first = (r * step) as isize - half as isize;
+            taps.iter().enumerate().fold(0f32, |sum, (j, t)| sum + at(first + j as isize) * t)
+        })
+        .collect();
+    stft(&low, LOW_FFT, HOP / step, n).into_iter().map(|m| m * m).collect()
+}
+
+/// The bass bands' levels, dB [ticks, bands under LOW_TOP], with its notes told apart. bands: every band's power as the 85 ms window
+/// reads it; lows: low_spectrum. How loud the bass is stays that window's, so a kick comes when it always did; how it is shared out
+/// among the bands goes LOWS of the way (in dB) to what the long window hears.
+pub fn bass_apart(bands: &[f32], centres: &[f64], lows: &[f32]) -> Vec<f64> {
+    let (top, bins) = (centres.iter().take_while(|c| **c < LOW_TOP.1).count(), LOW_FFT / 2 + 1);
+    let wide = SR / LOW_RATE * LOW_FFT; // the same bins: 1500 / 512 = 48000 / 16384 Hz
+    let (w, _) = band_matrix(wide);
+    let w: Vec<f32> = w.chunks_exact(wide / 2 + 1).take(top).flat_map(|row| row[..bins].to_vec()).collect();
+    let low = band_power(lows, bins, &w);
+    let far: Vec<f64> = centres[..top].iter().map(|c| LOWS * ((LOW_TOP.1 / c).log2() / (LOW_TOP.1 / LOW_TOP.0).log2()).clamp(0.0, 1.0)).collect();
+    let mut out = Vec::with_capacity(low.len());
+    for (heard, now) in low.chunks_exact(top).zip(bands.chunks_exact(centres.len())) {
+        let (all, now) = (np::sum(heard).max(1e-20f32), &now[..top]);
+        let loud = np::sum(now);
+        for k in 0..top {
+            let (was, apart) = (decibels(now[k]), decibels(loud * (heard[k] / all)));
+            out.push(f64::from(was) + far[k] * f64::from(apart - was));
+        }
+    }
+    out
 }
 
 /// numpy's float32 log10: the C runtime's log10f, as Rust's own calls it (numpy has no SIMD log10 of its own on this

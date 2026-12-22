@@ -497,3 +497,33 @@ fn the_channel_look_shows_the_badge() {
     let (middle, all) = (px.mean(|x, y| x.abs() < 0.11 && y.abs() < 0.11), px.mean(|_, _| true));
     assert!(middle > 12.0 && all > 1.0 && all < 200.0, "the emblem must be in the disc: {middle:.1}, {all:.1}");
 }
+
+/// Glasswing keeps a warm cover's colours (the owner, of a gold one: "that look always adds pink and blue"): nothing round the badge
+/// is pink or blue, early in the song or late, unless the cover's own second colour is; a cool cover still gets its violet and its one
+/// warm reflection.
+#[test]
+#[ignore = "needs a graphics card"]
+fn glasswing_keeps_a_warm_cover_warm() {
+    let _one = alone();
+    let (f, mut eng) = (song(30), engine(480, 270, 1));
+    let (mut glass, mut ring) = (eng.load("default_v4").unwrap(), eng.load("circle_none").unwrap());
+    // of the lit pixels: how many are pink or blue, how many warm
+    let mut shares = |colors: [&str; 5], at: usize| {
+        let pal: Vec<[f32; 3]> = colors.iter().map(|h| hex_to_linear(h)).collect();
+        let p = frame(&mut eng, &f, at * 30, &mut glass, Some(&mut ring), &pal, 0.37);
+        let light = |c: &[f64; 3]| (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        let lit: Vec<&[f64; 3]> = p.px.iter().filter(|c| light(c).0 > 40.0 && light(c).0 - light(c).1 > 25.0).collect();
+        assert!(lit.len() > 2000, "too little to judge by");
+        let share = |keep: &dyn Fn(&[f64; 3]) -> bool| lit.iter().filter(|c| keep(c)).count() as f64 / lit.len() as f64;
+        (share(&|c| c[2] > c[1] + 12.0), share(&|c| c[0] > c[2] + 25.0))
+    };
+    for (name, colors) in [("gold", ["#04121c", "#0f5560", "#ee9a3e", "#ffc987", "#fff0d8"]), ("red", ["#140404", "#5a1a10", "#e0503c", "#ffb08a", "#ffe6d8"])]
+    {
+        for at in [22, 38, 46] {
+            let cold = shares(colors, at).0;
+            assert!(cold < 0.02, "a {name} cover at {at} s: {:.0} % of the light is pink or blue", 100.0 * cold);
+        }
+    }
+    let (cool, warm) = shares(["#030a0e", "#064761", "#3aaadb", "#81cef5", "#dbf2fe"], 38);
+    assert!(cool > 0.5 && warm > 0.001, "a cool cover keeps its violet ({cool:.2}) and its warm reflection ({warm:.4})");
+}

@@ -403,6 +403,7 @@ engine made on `main` after the branch point is ported before the switch.
 | `115c833` | `gl.py`: every full-screen pass is `STRIPS` (4) bands (`_GRID` in `_VERT` and `_POINT_VERT`; `FULL` = 24 vertices, particles start at vertex `FULL`). A scene's pass and its particles go to the card in 4 draws, each followed by `glFlush` (`Engine._pass`); bloom and the composite draw their `FULL` vertices in one draw. Frames the same to the bit. The app starts the engine below normal priority (`engine.rs`): nothing for the engine. Phases 1 and 4. | `gpu::engine` (`STRIPS`, a `glFlush` after each of a scene's draws) | phase 4's frames |
 | `0aedbab` | Match colors: `[look] badge_recolor` (true) and `cover_recolor` (false) in `config.toml`, `config.DEFAULTS` and `api.SETTINGS`; `cover.dress` takes both (`the_badge`, `the_cover`; None reads Settings, `_settings_recolor`); new `cover.tint` and `_toward(vivid=True)`; `pipeline._render` and `preview.pictures` pass them. Tests: acceptance 5b, `api_test` (settings). Phases 3 and 5. | `image::cover::Dress`, `cli::{pipeline, stage, api}` | `image\tests\covers.rs`, `cli\tests\engine.rs` |
 | `e368709`, `bd7d6e7`, `f504227`, `2c24420` | Astrolux, a new scene: no new uniform, texture or meta key. | nothing to port | its uniforms are all in `common.glsl`, unchanged since `37263b6` |
+| `6e3dda7` (branch `review-fixes`) | The bass bars: `analyze._low_spectrum`, `_bass_apart`, `_picture`, `Heard.lows` and `plain()` (the finder reads the spectrum as before). A look's variation: `looks.ring_for`, `choose(seed=)`, `api` `render` and `still` take a seed, a still says its ring and seed and draws a kept look's own. `config.one_a_title`; `look.pin` survives a save; a title card without an artist; the cache a folder a version. | `core::analysis::{spectrum, listen}`, `core::{looks, config, cache}`, `cli::{runner, api, stills, stage, checks}`, `image::title` | 3 songs' analysis (every decision the same, the values within 2e-7), 640 picks, 52 pictures the same, the ported tests |
 
 ## 7. Risks
 
@@ -489,7 +490,7 @@ explained, and each gate's measurements go here as the phases are done.
 - numpy's sums, means and percentiles (float32 and float64, 19 lengths up to 1.8 million): identical
   (`fixtures\np.json`). Its FFT (`core::fft`): rfft, irfft and `|z|` in float32 and float64 on 14 lengths up to 2^20:
   identical (`fixtures\fft.json`).
-- The first stage on all 49 songs (`D:\Music\Music`: Static Trapeze 40, Sky Unfurled 9; `tools\parity\stage1.py`):
+- The first stage on all 49 songs (`tools\parity\stage1.py`):
   the decode identical (ffmpeg's bytes); both STFTs identical; the band matrix identical; the four band levels identical
   (after the Fortran order above); the band-level matrix (`pw @ W.T`, OpenBLAS) within 1.5e-5 dB. Before the FFT was
   exact (realfft's, 2.8e-7 of each song's peak at worst), Python's analysis handed the Rust STFTs took the same

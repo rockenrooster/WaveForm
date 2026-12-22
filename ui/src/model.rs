@@ -116,6 +116,10 @@ pub struct TimedLine {
 pub struct SavedLook {
     pub main: String,
     pub circle: Option<String>,
+    /// Which variation of the look it is (the engine's seed, 0..1), and the colours it was made with ("cover", "emblem"):
+    /// its pictures are drawn with them, as a video that keeps the look is.
+    pub seed: Option<f64>,
+    pub palette: Option<String>,
 }
 
 impl SavedLook {
@@ -193,7 +197,7 @@ pub struct Timeline {
     pub last: Option<f64>,
     /// Loudness, 0..1, evenly over the song.
     pub level: Vec<f32>,
-    /// [seconds, strength] of the hard hits: a drop is put on one within 0.07 s.
+    /// [seconds, strength] of the hard hits: the editor snaps a drop to one within 0.12 s (Alt does not).
     pub hits: Vec<[f64; 2]>,
     /// What the drop finder finds on its own.
     pub found: Vec<Found>,
@@ -376,12 +380,20 @@ pub struct Queued {
     pub quality: String,
     /// The settings object as it was (the engine's SETTINGS), without the folders.
     pub settings: Value,
+    /// The variation of the look its picture showed (0..1): the video is made with it. None: the engine draws one (Fits
+    /// each song, whose look is not known yet, or a queue kept from before 0.1.0.75).
+    #[serde(default)]
+    pub seed: Option<f64>,
 }
 
 impl Queued {
     /// The engine job that makes it.
     pub fn job(&self) -> Value {
-        serde_json::json!({"songs": [self.title], "look": self.look, "redo": self.redo.word(), "quality": self.quality, "settings": self.settings})
+        let mut job = serde_json::json!({"songs": [self.title], "look": self.look, "redo": self.redo.word(), "quality": self.quality, "settings": self.settings});
+        if let Some(seed) = self.seed {
+            job["seed"] = seed.into();
+        }
+        job
     }
 }
 
@@ -560,12 +572,18 @@ mod tests {
             redo: crate::Redo::New,
             quality: "draft".into(),
             settings: settings.clone(),
+            seed: Some(0.4821),
         };
         let job = queued.job();
-        assert_eq!(job, serde_json::json!({"songs": ["A"], "look": "ocean", "redo": "new", "quality": "draft", "settings": settings}));
+        assert_eq!(job, serde_json::json!({"songs": ["A"], "look": "ocean", "redo": "new", "quality": "draft", "settings": settings, "seed": 0.4821}));
         // Kept across a restart (main.rs Saved.queue).
         let back: Vec<Queued> = serde_json::from_str(&serde_json::to_string(&[&queued]).unwrap()).unwrap();
         assert_eq!(back[0].job(), job);
+        // A queue kept from before 0.1.0.75 has no variation: the engine draws one, as it did then.
+        let mut old = serde_json::to_value(&queued).unwrap();
+        old.as_object_mut().unwrap().remove("seed");
+        let old: Queued = serde_json::from_value(old).unwrap();
+        assert!(old.seed.is_none() && old.job().get("seed").is_none());
     }
 
     #[test]

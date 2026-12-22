@@ -302,7 +302,8 @@ impl App {
             });
             let mut artist = self.get_str(&["title", "artist"], "");
             Self::row(ui, "Artist name", "Under the song's title on the title card", |ui| {
-                if ui.add(egui::TextEdit::singleline(&mut artist).desired_width(ui.available_width().min(220.0))).changed() {
+                let field = egui::TextEdit::singleline(&mut artist).hint_text("None: the title alone").desired_width(ui.available_width().min(220.0));
+                if ui.add(field).changed() {
                     self.set_setting(&["title", "artist"], json!(artist));
                 }
             });

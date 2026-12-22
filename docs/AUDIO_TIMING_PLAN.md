@@ -1,6 +1,6 @@
 # WaveForm audio timing plan for Opus
 
-**Status** — Implemented 2026-12-14 (HANDOFF.md, "Audio timing"; results at the end), then corrected after review ([AUDIO_TIMING_REVIEW.md](AUDIO_TIMING_REVIEW.md); "Corrections after review" at the end: the first results scored the finder's seconds at both rates, and Draft's own frames score one main drop lower). The measurements below were taken on the workspace based on `77264d8` (0.1.0.59), including the local badge work.
+**Status** — Implemented 2026-12-14 (HISTORY.md, "Audio timing"; results at the end), then corrected after review ([AUDIO_TIMING_REVIEW.md](AUDIO_TIMING_REVIEW.md); "Corrections after review" at the end: the first results scored the finder's seconds at both rates, and Draft's own frames score one main drop lower). The measurements below were taken on the workspace based on `77264d8` (0.1.0.59), including the local badge work.
 
 **Goal** — A song has one musical timeline. The editor, stills, Draft, Standard, High and 4K agree on the events. A hand-placed drop stays where the user put it. A main drop starts one ring and its impact together. A soft drop has no ring. Automatic detections tell the user which moments deserve a listen.
 
@@ -203,7 +203,7 @@ ends at 101.633 s at both), Unwavering (50.53 ring on its impact, 39.37 soft, pi
 (79.73 main), Before We Fall (as found: main 1:06.48, 1:32.43 soft; pinned: rings on its mains only), Weightless (as
 found: main 0:41.15, no ring at 0:54.87, 1:24.0 soft), Unseen (Halloween Edition) (as found: mains 48.02 and 108.00,
 soft 1:01.7, 1:09.43, 2:01.73, 2:10.30 and 2:24.87; pinned: the five soft returns on their own frames, 2:24.87 on
-8692 and 4346; the badge's kicks at 56.80 and 72.65 s at both rates). Remaining mistakes: HANDOFF.md, "Audio timing".
+8692 and 4346; the badge's kicks at 56.80 and 72.65 s at both rates). Remaining mistakes: HISTORY.md, "Audio timing".
 
 ## Corrections after review (2026-12-14, [AUDIO_TIMING_REVIEW.md](AUDIO_TIMING_REVIEW.md))
 
