@@ -21,7 +21,11 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
 - Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.
 
 
-## Kintsugi, Opus 5.6's look (2026-12-21; role `pick`; a second draft is with the owner, not released)
+## Kintsugi, Opus 5.6's look (2026-12-21; role `pick`; approved, **release on hold**)
+
+**The owner on the second draft: "looks good enough for release / but not yet".** Do not push `main` or run `release.ps1` until
+they say so: Kintsugi's commits are on it, and either would publish it. If something else must be released first, do it from
+a worktree of `origin/main` with only that change.
 
 The owner: "a beautiful new music visualizer style option in waveform that shows off all your capabilities and attention to
 detail", "general, not track specific", "something we could have never imagined could have been made", and a high quality
@@ -78,10 +82,10 @@ draft of a song of my choice. Everything accepted so far is light on black; this
   1d); gold with a diffuse term looked like cardboard (it has to mirror a room that is dark in most directions); threads
   drawn as evenly bright grains blew out when short; small shards everywhere in a drop read as confetti (plates that hold
   together, and break up over the drop, do not); a drift of glowing dust behind the shards read as static and went.
-- Not in the README, the changelog or a release until the owner has judged the draft. The texts for both are ready in
+- Not in the README, the changelog or a release until the owner says so. The texts for both are ready in
   `previews\kintsugi_dev\README.md` (git-ignored), with the tools for another round: `serve.py` and `ask.py` (stills in a
   second or two while tuning), `motion.py` (how much a look moves on kicks), `gap.py`, `check_video.py`, `high.py`.
-- Draft 1: Velvet Eclipse, High (1440p60, 4 samples), the channel badge with its equalizer playing, seed 0.37.
+- Drafts 1 and 2: Velvet Eclipse, High (1440p60, 4 samples), the channel badge with its equalizer playing, seed 0.37.
 
 ## Astrolux's blades, the owner's floor and ceiling (2026-12-21; released in 0.1.0.74)
 
