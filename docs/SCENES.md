@@ -3,7 +3,7 @@
 A scene is one file, `shaders/scenes/<id>.glsl`. Drop a file in that folder and it exists:
 the preview tool, the picker and the renderer all discover it by scanning the folder.
 Files whose name starts with `_` are never picked (retired or test scenes; `_disctest` and `_sync`
-are used by `tests\acceptance.py`). Ring styles are `circle_*.glsl` (role `"circle"`).
+are used by the engine's tests, `engine\gpu\tests\scenes.rs` and `engine\cli\src\pipeline.rs`). Ring styles are `circle_*.glsl` (role `"circle"`).
 
 ## 1. Contract
 
@@ -75,8 +75,8 @@ Uniforms and helpers (in `common.glsl`, for the world and the ring layer alike):
 The world's alpha is **disc visibility**: `return vec4(rgb, vis)`. 1 = cover and ring show,
 0 = this pixel of the world is in front of them (a ridge, a tower, a cloud, Saturn's ring), in
 between blends (a glass highlight). The engine applies it to the ring layer (bloom and composite)
-and to the cover. Keep at least 88 % of the cover visible at all times; `tests\acceptance.py`
-checks it on the synthetic drop. Do not draw the cover yourself, and do not draw over the disc
+and to the cover. Keep at least 88 % of the cover visible at all times; the engine's tests
+check it on the synthetic drop. Do not draw the cover yourself, and do not draw over the disc
 expecting it to show: inside the disc the ring layer is opaque and the cover sits on top.
 
 **Lighting a badge.** A channel scene with `"disc_light": true` can use the pixels hidden behind the
@@ -90,26 +90,27 @@ its wordmark (`cover._stacked_bars`; the StaticTrapeze badge): `meter` in `defau
 printed bars under a dark plate and draws them again as 27 columns of LEDs that the music plays. Each
 column reads one band and has one level across its whole width, and is as tall as that band is loud, up
 to 18 rows or to the badge's own ring. The rails, the pitch and the plate's outline are that badge's (the
-`M_` constants). `tests\acceptance.py` (5b) measures the fill on a dark badge: every column lit from the
+`M_` constants). `engine\gpu\tests\scenes.rs` measures the fill on a dark badge: every column lit from the
 bottom up, and no light outside the lit LEDs but their small glow. With an album cover, no badge or no
 ring layer the mode is 0. Draw the usual dark disc there.
 Mode 2 is played only for a song whose own colours have it played (`user.json [colors]` "equalizer", the Colors
 sheet's "Play its equalizer"; off unless chosen, since the layout is one badge's), and then in every Default look: `meter`, its `M_` constants and
 helpers are in `lib/common.glsl`. Glasswing passes its own radial light as the gain; a scene with `"disc_meter": true`
 (Emblem, Default v2, v3) returns `vec4(meter(d / R, 1.0), 1.0)` under the disc when `u_badge_light` is 2 and draws as
-before otherwise. With the switch off Glasswing is mode 1 for every badge. `tests\acceptance.py` (5b) checks the switch
+before otherwise. With the switch off Glasswing is mode 1 for every badge. `engine\gpu\tests\scenes.rs` checks the switch
 and measures the fill in all four.
 
-Look-dev (`$env:PYTHONPATH = (Get-Location).Path` first). Every command shows world + ring +
+Look-dev, in PowerShell, in this folder (`waveform-engine` below is `.\engine\target\release\waveform-engine.exe`;
+`.\build.ps1 -ExeOnly` builds it, once: a changed scene needs no build). Every command shows world + ring +
 cover, colours from the song's cover:
 
 ```powershell
-.\.venv\Scripts\python.exe -m stviz.preview still  myscene --at calm|groove|drop|<seconds> [--song "Sea of Glass"]
-.\.venv\Scripts\python.exe -m stviz.preview still  myscene --res 960x540 --out previews/wip/myscene_1.jpg
-.\.venv\Scripts\python.exe -m stviz.preview strip  myscene --at 53 --step 0.033 --n 8
-.\.venv\Scripts\python.exe -m stviz.preview review myscene [--song S] [--others "A,B,C"]   # previews/review/myscene.jpg
-.\.venv\Scripts\python.exe -m stviz.preview covers myscene                                 # previews/review/myscene_covers.jpg
-.\.venv\Scripts\python.exe -m stviz.preview qa --scenes myscene [--song "Sea of Glass"] [--where 3]
+waveform-engine preview still  myscene --at calm|groove|drop|<seconds> [--song "Sea of Glass"]
+waveform-engine preview still  myscene --res 960x540 --out previews/wip/myscene_1.jpg
+waveform-engine preview strip  myscene --at 53 --step 0.033 --n 8
+waveform-engine preview review myscene [--song S] [--others "A,B,C"]   # previews/review/myscene.jpg
+waveform-engine preview covers myscene                                 # previews/review/myscene_covers.jpg
+waveform-engine preview qa --scenes myscene [--song "Sea of Glass"] [--where 3]
 ```
 
 Options on every command: `--ring <style|none|auto>` (auto: the first of `rings`),
@@ -171,8 +172,8 @@ drop.
 
 A hairline inside the ring carries the waveform (the owner's choice, from a second version they rejected). A local
 variable named like a function of `common.glsl` hides it inside that function: `lens()` has its own `wave` (the drop's
-front), so the line reads `wave()` through `hum()`, outside `lens()`. `check_scenes()` does not compile a scene;
-`tests\acceptance.py` (2 scenes) does. A change asked for in percent is set by what the picture shows: the gas's gain
+front), so the line reads `wave()` through `hum()`, outside `lens()`. `dev checks` does not compile a scene;
+the engine's GPU tests do (all of them). A change asked for in percent is set by what the picture shows: the gas's gain
 in drops (`shine()`) is 1.38 on its light so that drop frames show 1.24 to 1.29 times the light (the tone curve takes
 the rest), and the hairline's wave is 0.0127 so that it is 0.75 of the second version's in pixels (this hole is drawn
 larger).
@@ -194,9 +195,9 @@ with it: 733,184 points in five pools. The fragment and vertex stages share one 
 - A wide glow follows the same path as the core. On a simpler path it stands beside it as a second, blurred line.
 
 **A look that needs a memory.** A shader sees one frame. What Voltage's arcs do over time (strike, hold, let go, cool) is
-worked out a song ahead in `stviz/voltage.py` and handed over as `u_discharge`, one block of vec4s a frame; `gl.py` builds it
-once a song for a scene that reads it. It works on the analysis' 60 Hz ticks, so every frame rate shows the same events and a
-seek needs no run-up. `voltage.ROWS` and the array's size in `common.glsl` must agree (`tests\acceptance.py` 5j).
+worked out a song ahead in `engine\core\src\voltage.rs` and handed over as `u_discharge`, one block of vec4s a frame; the
+engine (`engine\gpu\src\engine.rs`) builds it once a song for a scene that reads it. It works on the analysis' 60 Hz ticks, so every frame rate shows the same events and a
+seek needs no run-up. `voltage::ROWS` and the array's size in `common.glsl` must agree (a test checks it).
 
 ## 2. Art direction (the rules that make it look expensive)
 
@@ -278,15 +279,14 @@ seek needs no run-up. `voltage.ROWS` and the array's size in `common.glsl` must 
 ## 4. Workflow
 
 ```powershell
-$env:PYTHONPATH = (Get-Location).Path
-.\.venv\Scripts\python.exe -m stviz.preview sheet --scenes myscene --tag wip_     # calm / groove / drop
-.\.venv\Scripts\python.exe -m stviz.preview still myscene --at 53.2 --palette ember --seed 0.8
-.\.venv\Scripts\python.exe -m stviz.preview bench --scenes myscene
-.\.venv\Scripts\python.exe -m stviz.preview clip myscene --start 40 --dur 20       # watch it move
-.\.venv\Scripts\python.exe -m stviz.preview strip myscene --step 12 --seed 0.8     # 16 moments across the song
-.\.venv\Scripts\python.exe -m stviz.preview strip myscene --at 63.2 --step 0.033   # consecutive frames
-.\.venv\Scripts\python.exe -m stviz.preview matrix myscene                         # all 16 named palettes
-.\.venv\Scripts\python.exe -m stviz.preview qa --scenes myscene --where 3          # the numbers, and when it flashes
+waveform-engine preview sheet --scenes myscene --tag wip_     # calm / groove / drop
+waveform-engine preview still myscene --at 53.2 --palette ember --seed 0.8
+waveform-engine preview bench --scenes myscene
+waveform-engine preview clip myscene --start 40 --dur 20       # watch it move
+waveform-engine preview strip myscene --step 12 --seed 0.8     # 16 moments across the song
+waveform-engine preview strip myscene --at 63.2 --step 0.033   # consecutive frames
+waveform-engine preview matrix myscene                         # all 16 named palettes
+waveform-engine preview qa --scenes myscene --where 3          # the numbers, and when it flashes
 ```
 
 A scene is done when:
@@ -308,20 +308,20 @@ clouds that went white for single frames) were invisible on the contact sheet an
 ## 4b. Into the app, and out to installed copies
 
 Nothing in the app needs changing for a new scene. The engine's `info` lists every visual it finds
-(`gl.manifest()`), so the scene shows up in the app's gallery as soon as the file is in
+(`scenes::manifest`), so the scene shows up in the app's gallery as soon as the file is in
 `shaders\scenes\`. The app makes the gallery pictures through the engine, and its cache key includes
 the shader file's time, so editing a scene redraws its picture.
 
 1. Write `shaders\scenes\<id>.glsl` with `"roles": ["pick"]`. While you work, name it `_<id>.glsl` if a
    render is running (see `CLAUDE.md`), and rename it when the render is done.
-2. Check it: section 4's list, plus
-   `python -c "from stviz import gl; print(gl.check_scenes())"` must print `[]`. CI runs the same check
-   on every push, and `tests\acceptance.py` compiles and draws every scene.
+2. Check it: section 4's list, plus `waveform-engine dev checks` must print `[]`. CI runs the same
+   check on every push, and the engine's GPU tests (`cd engine; cargo test --release -- --include-ignored`)
+   compile and draw every scene.
 3. Run `.\build.ps1 -ExeOnly` and look at it in `WaveForm.exe` (Look, Pick). The owner judges it there,
    or in a whole video they ask for.
 4. When the owner asks for a release, `.\release.ps1 -AllowNew shaders\scenes\<id>.glsl` ships it (`-AllowNew`
    names the new files that may be published; any other new file stops the release). It compiles every scene on
-   this machine first (`tests\acceptance.py`). Installed copies get it from
+   this machine first (the engine's GPU tests). Installed copies get it from
    Settings → Updates, and the installer replaces `shaders\` whole, so a removed or renamed scene
    disappears too. Videos already made keep their look: a song's `*.look.json` names its scene, so
    never rename or delete a scene that a sidecar uses. Retire it as `legacy` instead.

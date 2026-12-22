@@ -1,6 +1,17 @@
-//! The analysis (stviz/analyze.py): a song's samples -> what drives the pictures, at RATE ticks a second whatever the
-//! video's frame rate. Ported step by step with numpy's own arithmetic (crate::np), so its decisions (the drops, the
-//! drum hits, the beat) are Python's on every song.
+//! The analysis: a song's samples -> what drives the pictures.
+//!
+//! The song is analysed once, at RATE (60) ticks a second, whatever the video's frame rate: every quality preset, the editor's
+//! timeline and every still read the same events (drops, sections, drum hits). A video's frames are projected from it
+//! (project::project): row i describes the audio at t = i / fps, a continuous value read at that moment, a discrete event (a drum
+//! hit, a drop, the end of a section) put on its nearest frame once (frame_of), and the envelopes built on those frames, so a
+//! 30 fps draft never loses an impact on an odd frame.
+//!
+//! Because rendering is offline the analysis is allowed to look ahead. That is what makes the visuals feel "tight": impulses
+//! peak on the exact frame of the hit, and `build` ramps up before a drop that a live visualizer could not know was coming.
+//!
+//! It was written in Python on numpy first (docs/RUST_PORT_PLAN.md) and is carried over with numpy's own arithmetic (crate::np):
+//! a drop, a hit or a beat that hangs on a threshold is decided as it was when the owner checked the songs by ear. So where a
+//! comment here says what numpy or Python does, that is what the numbers depend on.
 
 pub mod beats;
 pub mod curves;
@@ -31,14 +42,18 @@ pub fn mono(pcm: &[f32]) -> Vec<f32> {
     pcm.chunks_exact(2).map(|s| (0.0f32 + (s[0] + s[1])) / 2.0).collect()
 }
 
-/// `frame_of(t, fps)`: the frame a moment t (seconds) is shown on: the nearest, a moment halfway on the later one (and
-/// 1e-6 of a frame so a halfway moment written in milliseconds does not fall short by a float's last digit).
+/// The frame a moment t (seconds) is shown on at fps: the nearest one, and a moment halfway between two frames on the later one.
+/// The one rule for every event (a drum hit, a drop, its ring, the end of a section) at every rate, and from the moment itself:
+/// never through another rate's frames, never cut off. The 1e-6 of a frame keeps a halfway moment written in milliseconds
+/// (50.025 s at 60 fps) from falling short by a float's last digit.
 pub fn frame_of(t: f64, fps: usize) -> i64 {
     (t * fps as f64 + 0.5 + 1e-6).floor() as i64
 }
 
-/// `frame_at(q, rate, fps)`: the frame (at fps) of a moment that is a whole number q of 1/rate s, frame_of's rule in
-/// integers.
+/// The frame (at fps) of a moment that is a whole number q of 1/rate s: a drum hit's tick at FINE, a drop's or an onset's at
+/// RATE, a time placed by hand in milliseconds (rate 1000). frame_of's rule in integers, so exactly: an event is put on a
+/// video's frame once, from its own count, never through seconds or another rate's frames (docs/AUDIO_TIMING_REVIEW.md 2: a tie
+/// divided in float32, or rounded to the millisecond first, went to the earlier frame).
 pub fn frame_at(q: i64, rate: usize, fps: usize) -> i64 {
     (2 * q * fps as i64 + rate as i64).div_euclid(2 * rate as i64)
 }
@@ -48,7 +63,7 @@ pub fn frames_at(q: i64, rate: usize, fps: usize) -> i64 {
     frame_at(q, rate, fps)
 }
 
-/// `ms_of(t)`: a time placed by hand, in whole milliseconds (Python's round: halves to even).
+/// A time placed by hand, in whole milliseconds (halves to even).
 pub fn ms_of(t: f64) -> i64 {
     (t * 1000.0).round_ties_even() as i64
 }
@@ -56,8 +71,8 @@ pub fn ms_of(t: f64) -> i64 {
 /// EXACT = lcm(RATE, 1000): a drop's start and end are kept as whole 1/EXACT s.
 pub const EXACT: usize = 3000;
 
-/// `synth_song()`: the deterministic 56 s test song, interleaved stereo float32: a kick every 0.5 s from 1.0 s, quiet
-/// 0-20 s, loud 20-40 s (the "drop"), quiet 40-50 s, then 6 s of silence. As numpy works it out, in double.
+/// The deterministic 56 s test song, interleaved stereo float32: a kick every 0.5 s from 1.0 s, quiet 0-20 s, loud 20-40 s (the
+/// "drop"), quiet 40-50 s, then 6 s of silence. Worked out in double.
 pub fn synth_song() -> Vec<f32> {
     let n = 56 * SR;
     let t: Vec<f64> = (0..n).map(|i| i as f64 / SR as f64).collect();

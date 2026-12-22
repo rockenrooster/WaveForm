@@ -1,8 +1,9 @@
-//! The colour arithmetic of stviz/cover.py: Oklab, the house palettes, a song's own colours. No pictures here: those are
-//! waveform-image's (image::cover). The app's swatches are the same arithmetic.
+//! The colour arithmetic: Oklab, the house palettes, a song's own colours. No pictures here: those are waveform-image's
+//! (image::cover). The app's swatches are worked out with these very functions (ui/src/colors.rs).
 //!
-//! numpy's small products are OpenBLAS's, with fused multiply-adds: a picture's rows go one way (`rows`), a single
-//! colour another (`one`). Both are its bits.
+//! In Oklab (Bjorn Ottosson) "same hue, lighter" looks like the same colour, which is what rebuilding a cover's colours at the
+//! palette's lightness needs. numpy's small products are OpenBLAS's, with fused multiply-adds: a picture's rows go one way
+//! (`rows`), a single colour another (`one`). The numbers here are theirs to the bit.
 
 use std::f64::consts::{PI, TAU};
 
@@ -104,8 +105,9 @@ pub fn hex_to_linear(hex: &str) -> [f32; 3] {
     codes(hex).unwrap_or_default().map(|c| (f32::from(c) / 255.0).powf(2.2))
 }
 
-/// One colour from its Oklab lightness, chroma and hue (radians) as "#rrggbb", with less chroma (times step) until it fits
-/// on screen (within eps).
+/// One colour from its Oklab lightness, chroma and hue (radians) as "#rrggbb", with less chroma (times step) until it fits on
+/// screen (within eps). tune() takes finer steps and a hair of room: a colour at the screen's edge read back from "#rrggbb" is
+/// a rounding error past it, and 7 % less chroma for that was a visible change.
 fn fit_hex(light: f64, mut c: f64, hue: f64, step: f64, tries: usize, eps: f64) -> String {
     let mut lin = [0.0; 3];
     for _ in 0..tries {
@@ -154,18 +156,38 @@ pub fn palette_hues(cols: &[String]) -> (f64, f64, f64, f64) {
 /// The reactions a song may have its own of (Tuning.react), as config [react] names them.
 pub const REACTIONS: [&str; 3] = ["camera", "kick_light", "flash"];
 
-/// A song's own colours, checked and reduced to what changes something (stviz/cover.py says what each is).
+/// A song's own colours, checked and reduced to what changes something (user.json "colors": {title: {...}}, set in the app's
+/// Appearance sheet). Every one may be left out. Turning and vividness keep each colour's lightness, so the flash and fog the
+/// looks were tested with hold; a colour picked by hand may be brighter (the render measures every video's flashes all the
+/// same).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tuning {
+    /// "cover", "emblem" or a palettes.json name: the colours to start from, in place of the look's own
     pub from: Option<String>,
+    /// degrees, -180..180: every colour turned that far round the Oklab hue circle, its lightness kept
     pub hue: Option<f64>,
+    /// 0..2: every colour's chroma times this (0: grey, 1: as it is), its lightness kept
     pub vivid: Option<f64>,
+    /// 0..1: how much of the cover a look that spreads it across the picture shows (meta "backdrop"): 0 it fills the frame, its top and
+    /// bottom cut, as the looks were made; 1 the whole cover, black at its sides; between, part of each. The owner, 2026-12-15: "most art
+    /// is square and tops and bottoms get cut off a lot"
     pub fit: Option<f64>,
+    /// 0..2: the look's own vignette times this: 0 none, 1 as the look has it
     pub vignette: Option<f64>,
+    /// 0..2: the cover's light in a look that spreads it behind (meta "backdrop"; common.glsl art_soft) times this: 0 dark, 1 as the look
+    /// has it. The owner, 2026-12-16: "can cover art brightness settings be added to 'appearance' for styles that support it?"
     pub brightness: Option<f64>,
+    /// five "#rrggbb" or None, background to hot accent: a colour picked by hand, used as it is
     pub stops: Option<Vec<Option<String>>>,
+    /// what this song has in its middle in every look, in place of Settings' badge (the channel look) or the cover (a world): "cover" the
+    /// song's cover, "waveform" WaveForm's badge, or a picture's path
     pub badge: Option<String>,
+    /// how this song's picture reacts, in place of Settings' (config [react]): each of REACTIONS 0..2 times WaveForm's own; one left out
+    /// follows Settings. Asked for with the sheet: "'How the picture reacts' settings should also be allowed per song under 'colors'"
+    /// (2026-12-11)
     pub react: Vec<(&'static str, f64)>,
+    /// the badge's printed equalizer plays this song's music (only a badge with the bars). Left out: off. The owner, 2026-12-14: under
+    /// colours, off by default
     pub equalizer: bool,
 }
 

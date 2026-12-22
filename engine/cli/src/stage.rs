@@ -1,4 +1,4 @@
-//! A song dressed for a look on one engine: what stviz/preview.py's stills and the app's pictures share. The song keeps its
+//! A song dressed for a look on one engine: what the preview tool's stills and the app's pictures share. The song keeps its
 //! cover's pictures, the stage its scenes compiled, so a second picture costs tens of milliseconds.
 
 use std::cell::RefCell;
@@ -21,7 +21,7 @@ use waveform_image::pil::Img;
 /// Frames simulated before a still of a feedback scene.
 pub const PREROLL: usize = 150;
 
-/// The song's cover without its black bars, or WaveForm's badge when it has no picture (cover.load).
+/// The song's cover without its black bars, or WaveForm's badge when it has no picture.
 pub fn load_cover(root: &Path, cfg: &Value, song: &Path) -> Result<Img, String> {
     let frame = waveform_media::first_frame(&song.to_string_lossy()).and_then(|png| file::decode(&png).ok());
     let img = frame.map_or_else(|| cover::emblem(root, cfg["look"]["badge"].as_str().unwrap_or("")), Ok)?;
@@ -42,7 +42,7 @@ pub fn cover_art(root: &Path, cfg: &Value, song: &Path) -> Result<Img, String> {
     Ok(img)
 }
 
-/// config.toml [react] with the song's own reactions in its place (cover.reacting).
+/// config.toml [react] with the song's own reactions in its place.
 pub fn reacting(cfg: &Value, own: Option<&Tuning>) -> React {
     let of = |key: &str| own.and_then(|t| t.react.iter().find(|r| r.0 == key)).map(|r| r.1).or(cfg["react"][key].as_f64()).unwrap_or(1.0);
     React { camera: of("camera"), kick_light: of("kick_light"), flash: of("flash") }

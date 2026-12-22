@@ -1,9 +1,9 @@
-//! The speech model that times lyrics (stviz/timing.py's half with files and processes): what of it is here, its download, and
-//! waveform-speech.exe, which listens. The model and that program are downloaded once, on request, to
-//! %LOCALAPPDATA%\WaveForm\speech: pinned files, each checked against its SHA-256 before it is used. They are not in the
-//! installer: 1.7 GB that only songs with lyrics need.
+//! The speech model that times lyrics: what of it is here, its download, and waveform-speech.exe (speech\), which listens. That
+//! program comes with WaveForm; the model (Whisper) and the library that runs it (CTranslate2) are downloaded once, on request,
+//! to %LOCALAPPDATA%\WaveForm\speech: pinned files, each checked against its SHA-256 before it is used. They are not in the
+//! installer: 1.6 GB that only songs with lyrics need, and every update would carry it again.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -27,9 +27,16 @@ const MODEL_FILES: [(&str, u64, &str); 5] = [
     ("model.bin", 1617884929, "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"),
 ];
 
-/// waveform-speech.exe as it is published (a release of its own, tag speech-v1).
-const HELPER_URL: &str = "https://github.com/rockenrooster/WaveForm/releases/download/speech-v1/waveform-speech.exe";
-const HELPER: (&str, u64, &str) = ("waveform-speech-v1.exe", 0, "");
+/// CTranslate2 as it is published for Python: a zip file with the library in it. speech\ctranslate2.def names what
+/// waveform-speech.exe calls of this very version.
+const LIBRARY: &str = "ctranslate2-4.9.2";
+const LIBRARY_FROM: &str =
+    "https://files.pythonhosted.org/packages/f7/92/0c91d86357376c556e7be18bc06cee59d5587cabd47690f03c127b16c198/ctranslate2-4.9.2-cp314-cp314-win_amd64.whl";
+const LIBRARY_ZIP: (u64, &str) = (23391005, "93248dea53395f3d4abd3dcf4164fd94529c8dcaf176f2bd594a1a3956377db0");
+/// what is used of it, and each one's size
+const LIBRARY_FILES: [(&str, u64); 2] = [("ctranslate2.dll", 65495552), ("libiomp5md.dll", 1614192)];
+/// Where the versions of WaveForm with a Python engine kept the same library, among Python's packages.
+const PACKAGES: &str = "packages-cp314";
 
 fn folder() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
@@ -44,22 +51,54 @@ fn whole(path: &Path, size: u64) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == size)
 }
 
-/// The program that listens: beside this one (a developer's build), or the downloaded one.
+/// waveform-speech.exe: beside this program, or in a development folder its own project's build.
 fn helper() -> Option<PathBuf> {
-    let beside = std::env::current_exe().ok()?.with_file_name("waveform-speech.exe");
-    let fetched = folder().join(HELPER.0);
-    [beside].into_iter().find(|p| p.is_file()).or_else(|| (HELPER.1 > 0 && whole(&fetched, HELPER.1)).then_some(fetched))
+    const NAME: &str = "waveform-speech.exe";
+    let me = std::env::current_exe().ok()?;
+    let built = |d: &Path| d.join("speech").join("target").join("release").join(NAME);
+    me.parent().map(|d| d.join(NAME)).into_iter().chain(me.ancestors().skip(1).map(built)).find(|p| p.is_file())
 }
 
-/// The model and its program are here: lyrics can be timed.
+/// This is an installed copy (its ffmpeg beside it), not a development folder's.
+fn installed() -> bool {
+    std::env::current_exe().is_ok_and(|p| p.with_file_name("runtime").join("ffmpeg").join("ffmpeg.exe").is_file())
+}
+
+/// The folder with CTranslate2's library, when it is here. An installed copy takes the one a version before it had downloaded
+/// for Python, file by file (another of its processes may be at the same), and lets the rest of Python's packages go.
+fn library() -> Option<PathBuf> {
+    let there = |d: &Path| LIBRARY_FILES.iter().all(|(name, size)| whole(&d.join(name), *size));
+    let (dir, old) = (folder().join(LIBRARY), folder().join(PACKAGES).join("ctranslate2"));
+    if installed() && !there(&dir) && (there(&old) || dir.is_dir()) {
+        let _ = std::fs::create_dir_all(&dir);
+        for (name, size) in LIBRARY_FILES {
+            if whole(&old.join(name), size) && !whole(&dir.join(name), size) {
+                let _ = std::fs::rename(old.join(name), dir.join(name));
+            }
+        }
+        if there(&dir) {
+            forget_python();
+        }
+    }
+    [dir, old].into_iter().find(|d| there(d))
+}
+
+/// Python's packages of the versions before, and the files they were unpacked from: nothing reads them any more.
+fn forget_python() {
+    for old in [PACKAGES, "wheels"] {
+        let _ = std::fs::remove_dir_all(folder().join(old));
+    }
+}
+
+/// The model, its library and the program that listens are here: lyrics can be timed.
 pub fn ready() -> bool {
-    MODEL_FILES.iter().all(|f| whole(&model_dir().join(f.0), f.1)) && helper().is_some()
+    MODEL_FILES.iter().all(|f| whole(&model_dir().join(f.0), f.1)) && library().is_some() && helper().is_some()
 }
 
-/// Bytes fetch() still has to download (0: ready).
+/// Bytes fetch() still has to download (0: nothing).
 pub fn to_fetch() -> u64 {
     let model: u64 = MODEL_FILES.iter().filter(|f| !whole(&model_dir().join(f.0), f.1)).map(|f| f.1).sum();
-    model + if helper().is_some() { 0 } else { HELPER.1 }
+    model + if library().is_some() { 0 } else { LIBRARY_ZIP.0 }
 }
 
 /// url to dst, checked against its SHA-256 before it takes dst's name; done counts the bytes for say.
@@ -86,33 +125,58 @@ fn download(url: &str, dst: &Path, sha: &str, done: &mut u64, total: u64, say: &
     waveform_core::config::replace(&part, dst).map_err(|e| format!("{}: {e}", dst.display()))
 }
 
+/// One file of a zip archive, by its name without folders.
+fn unzip(zip: &[u8], name: &str) -> Option<Vec<u8>> {
+    let u16_at = |i: usize| Some(usize::from(u16::from_le_bytes(zip.get(i..i + 2)?.try_into().ok()?)));
+    let u32_at = |i: usize| Some(u32::from_le_bytes(zip.get(i..i + 4)?.try_into().ok()?) as usize);
+    let end = zip.windows(4).rposition(|w| w == b"PK\x05\x06")?; // the list of what is in it is at its end
+    let (count, mut at) = (u16_at(end + 10)?, u32_at(end + 16)?);
+    for _ in 0..count {
+        let (method, packed, size) = (u16_at(at + 10)?, u32_at(at + 20)?, u32_at(at + 24)?);
+        let (n, extra, comment, header) = (u16_at(at + 28)?, u16_at(at + 30)?, u16_at(at + 32)?, u32_at(at + 42)?);
+        let path = std::str::from_utf8(zip.get(at + 46..at + 46 + n)?).ok()?;
+        if path.rsplit('/').next() == Some(name) {
+            let from = header + 30 + u16_at(header + 26)? + u16_at(header + 28)?;
+            let data = zip.get(from..from + packed)?;
+            let mut out = Vec::with_capacity(size);
+            match method {
+                0 => out.extend_from_slice(data),
+                _ => drop(flate2::read::DeflateDecoder::new(data).read_to_end(&mut out).ok()?),
+            }
+            return (out.len() == size).then_some(out);
+        }
+        at += 46 + n + extra + comment;
+    }
+    None
+}
+
 /// Downloads what is missing, each file checked against its SHA-256; say(bytes done, bytes in all) as it goes. A file that does
 /// not check out is deleted and the download fails: nothing unchecked is ever used. What was finished stays: a second try goes
-/// on from there. Then the Python packages an earlier version downloaded go: nothing reads them any more.
+/// on from there.
 pub fn fetch(say: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
     let (total, mut done) = (to_fetch(), 0);
-    let m = model_dir();
-    std::fs::create_dir_all(&m).map_err(|e| format!("{}: {e}", m.display()))?;
-    if helper().is_none() {
-        if HELPER.1 == 0 {
-            return Err("this version's program for timing lyrics is not published yet".into());
+    let made = |d: PathBuf| std::fs::create_dir_all(&d).map(|()| d.clone()).map_err(|e| format!("{}: {e}", d.display()));
+    if library().is_none() {
+        let dir = made(folder().join(LIBRARY))?;
+        let zip = dir.join("library.zip");
+        download(LIBRARY_FROM, &zip, LIBRARY_ZIP.1, &mut done, total, say)?;
+        let bytes = std::fs::read(&zip).map_err(|e| format!("{}: {e}", zip.display()))?;
+        for (name, _) in LIBRARY_FILES {
+            let file = unzip(&bytes, name).ok_or_else(|| format!("{name} is not in the speech library's download"))?;
+            waveform_core::config::write_atomic(&dir.join(name), &file).map_err(|e| format!("{name}: {e}"))?;
         }
-        download(HELPER_URL, &folder().join(HELPER.0), HELPER.2, &mut done, total, say)?;
+        let _ = std::fs::remove_file(&zip);
+        if installed() {
+            forget_python();
+        }
     }
+    let m = made(model_dir())?;
     for (name, size, sha) in MODEL_FILES {
         if !whole(&m.join(name), size) {
             download(&format!("{MODEL_FROM}/{name}"), &m.join(name), sha, &mut done, total, say)?;
         }
     }
-    for e in std::fs::read_dir(folder()).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("packages-cp") || name == "wheels" {
-            let _ = std::fs::remove_dir_all(e.path());
-        } else if name.starts_with("waveform-speech-v") && name != HELPER.0 {
-            let _ = std::fs::remove_file(e.path()); // an older one
-        }
-    }
-    Ok(())
+    if ready() { Ok(()) } else { Err("waveform-speech.exe is missing: install WaveForm again".into()) }
 }
 
 /// waveform-speech.exe with one song's sound: a request a line to it, an answer a line back.
@@ -125,8 +189,9 @@ struct Listener {
 
 impl Listener {
     fn new(song: &Path, text: &str) -> Result<Listener, String> {
-        let exe = helper().filter(|_| ready()).ok_or("the speech model is not downloaded")?;
+        let (Some(exe), Some(library), true) = (helper(), library(), ready()) else { return Err("the speech model is not downloaded".into()) };
         let mut child = Command::new(&exe)
+            .arg(library)
             .arg(model_dir())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -236,5 +301,48 @@ pub fn prepare(root: &Path, song: &Path, cfg: &Value, duration: f64, say: &mut d
         Ok(true) => note,
         Ok(false) => "lyrics changed while they were being timed by listening (a timing by hand?): kept as they are. If they are still being timed, make the video again afterwards".into(),
         Err(e) => format!("lyrics not timed: {e}"),
+    }
+}
+
+/// waveform-engine dev time-lyrics <song> [text file]: a song's lyrics timed (its written ones, or a text's), as an LRC. Nothing is
+/// kept.
+pub fn dev(root: &Path, args: &[String]) -> Result<(), String> {
+    let song = PathBuf::from(args.first().ok_or("dev time-lyrics <song> [text file]")?);
+    let text = match args.get(1) {
+        Some(p) => read_text_any(Path::new(p)).map_err(|e| format!("{p}: {e}"))?,
+        None => written(root, &song).ok_or("the song has no written lyrics")?.0,
+    };
+    let (lrc, share) = time_lyrics(&song, &text, 0.0, &mut |f| eprint!("\r{:3.0} %", 100.0 * f), false)?;
+    eprintln!("\r{:.0} % of the words heard", 100.0 * share);
+    print!("{lrc}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A zip as Python's zipfile writes it: a file stored as it is, one packed, in folders.
+    #[test]
+    fn a_file_out_of_a_zip() {
+        let mut deflate = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        let text = b"words words words words words".repeat(50);
+        deflate.write_all(&text).unwrap();
+        let files: [(&str, u16, Vec<u8>, usize); 2] =
+            [("a/plain.txt", 0, b"as it is".to_vec(), 8), ("a/b/packed.txt", 8, deflate.finish().unwrap(), text.len())];
+        let (mut zip, mut list) = (Vec::new(), Vec::new());
+        for (name, method, data, size) in &files {
+            let at = zip.len() as u32;
+            let sizes = [0u32, data.len() as u32, *size as u32].map(u32::to_le_bytes).concat();
+            let head = [&method.to_le_bytes()[..], &[0; 4], &sizes, &(name.len() as u16).to_le_bytes(), &[0; 2]].concat();
+            zip.extend([b"PK\x03\x04\x14\0\0\0", &head[..], name.as_bytes(), data].concat());
+            list.extend([b"PK\x01\x02\x14\0\x14\0\0\0", &head[..], &[0; 10], &at.to_le_bytes(), name.as_bytes()].concat());
+        }
+        let (n, at) = (files.len() as u16, zip.len() as u32);
+        zip.extend(&list);
+        zip.extend([b"PK\x05\x06\0\0\0\0", &n.to_le_bytes()[..], &n.to_le_bytes(), &(list.len() as u32).to_le_bytes(), &at.to_le_bytes(), &[0; 2]].concat());
+        assert_eq!(unzip(&zip, "plain.txt").as_deref(), Some(&b"as it is"[..]));
+        assert_eq!(unzip(&zip, "packed.txt"), Some(text));
+        assert_eq!((unzip(&zip, "none.txt"), unzip(&zip[..40], "plain.txt")), (None, None));
     }
 }

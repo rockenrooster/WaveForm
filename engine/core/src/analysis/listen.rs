@@ -1,5 +1,7 @@
-//! `analyze.listen`: everything the analysis works out of a song that its drops do not change, at RATE (`Heard`), as
-//! `_listened` works it out, step by step.
+//! Everything the analysis works out of a song that its drops do not change, at RATE, for every frame rate (Heard): nearly all the
+//! work. drops::drop_part finds the drops on it and project::project puts both on a video's frames, each in a fraction of a second.
+//! crate::cache keeps it on disk, one per song file, so another drop list (placed in the app's Drops sheet, or the finder's own for
+//! its timeline) or another quality does not analyse the whole song again.
 
 use super::curves::{self, env_f32};
 use super::hits;
@@ -36,7 +38,8 @@ impl Continuous {
     }
 }
 
-/// `_drops_from`'s four curves, dB a tick: loudness (A-weighted, float64), the bass, the sub-bass, the highs (float32).
+/// The drop finder's four curves, dB a tick: loudness (A-weighted, float64), the bass (45-160 Hz), the sub-bass (30-70 Hz),
+/// the highs (5-16 kHz), float32.
 #[derive(Clone, Debug, Default)]
 pub struct DropCurves {
     pub pl: Vec<f64>,
@@ -45,7 +48,7 @@ pub struct DropCurves {
     pub air: Vec<f32>,
 }
 
-/// What `listen()` heard (analyze.Heard).
+/// What listen() heard.
 #[derive(Clone, Debug, Default)]
 pub struct Heard {
     /// ticks in the file, and ticks to render (the trailing silence trimmed)

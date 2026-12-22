@@ -1,7 +1,7 @@
-//! numpy's real FFT: pocketfft's `rfftp` (numpy 2.5.5 vendors pocketfft at 33ae5dc), for the lengths the engine uses
-//! (powers of two: factors 4 and a 2 in front), read line by line: the twiddles worked out in double precision as
-//! `sincos_2pibyn` does, the factors in its order, `radf4`/`radf2` forward and `radb4`/`radb2` backward with the same
-//! operations in the same order. numpy runs these as plain IEEE arithmetic (its x86-64 baseline has no FMA), so the
+//! numpy's real FFT: pocketfft's `rfftp` (numpy 2.5.5 vendors pocketfft at 33ae5dc), for the lengths used here (powers of
+//! two: factors 4 and a 2 in front; Whisper's 400, forward: factors 4 and 5), read line by line: the twiddles worked out in
+//! double precision as `sincos_2pibyn` does, the factors in its order, `radf5`/`radf4`/`radf2` forward and `radb4`/`radb2`
+//! backward with the same operations in the same order. numpy runs these as plain IEEE arithmetic (its x86-64 baseline has no FMA), so the
 //! spectra are numpy's to the bit (docs/RUST_PORT_PLAN.md 4.4).
 //!
 //! Which precision numpy works in is its loop order's choice, not the data's: `np.fft.rfft` of float32 runs the
@@ -124,7 +124,6 @@ fn mulpm<T: Real>(c: T, d: T, e: T, f: T) -> (T, T) {
 
 impl<T: Real> Rfft<T> {
     pub fn new(length: usize) -> Rfft<T> {
-        assert!(length >= 2 && length.is_power_of_two(), "the engine's FFTs are powers of two, not {length}");
         let mut fact: Vec<Factor<T>> = Vec::new();
         let mut len = length;
         while len.is_multiple_of(4) {
@@ -139,7 +138,11 @@ impl<T: Real> Rfft<T> {
             fact[0].fct = b;
             fact[last].fct = a;
         }
-        debug_assert_eq!(len, 1);
+        while len.is_multiple_of(5) {
+            fact.push(Factor { fct: 5, tw: Vec::new() });
+            len /= 5;
+        }
+        assert!(len == 1 && length >= 2, "an FFT here has a length of twos and fives, not {length}");
         let twid = SinCos2PiByN::new(length);
         let mut l1 = 1;
         let nf = fact.len();
@@ -180,11 +183,12 @@ impl<T: Real> Rfft<T> {
             let ip = self.fact[k].fct;
             let ido = n / l1;
             l1 /= ip;
-            if ip == 4 {
-                radf4(ido, l1, p1, p2, &self.fact[k].tw);
-            } else {
-                radf2(ido, l1, p1, p2, &self.fact[k].tw);
-            }
+            let pass = match ip {
+                5 => radf5,
+                4 => radf4,
+                _ => radf2,
+            };
+            pass(ido, l1, p1, p2, &self.fact[k].tw);
             std::mem::swap(&mut p1, &mut p2);
             in_c = !in_c;
         }
@@ -199,6 +203,7 @@ impl<T: Real> Rfft<T> {
         let (mut p1, mut p2): (&mut [T], &mut [T]) = (&mut c[..n], &mut scratch[..n]);
         let mut in_c = true;
         let mut l1 = 1;
+        assert!(n.is_power_of_two(), "nothing here takes an FFT of {n} back");
         for f in &self.fact {
             let ip = f.fct;
             let ido = n / (ip * l1);
@@ -259,6 +264,45 @@ fn radf2<T: Real>(ido: usize, l1: usize, cc: &[T], ch: &mut [T], wa: &[T]) {
             ch[chi(i, 0, k)] = a;
             ch[chi(ic, 1, k)] = b;
             i += 2;
+        }
+    }
+}
+
+fn radf5<T: Real>(ido: usize, l1: usize, cc: &[T], ch: &mut [T], wa: &[T]) {
+    let [tr11, ti11, tr12, ti12] = [0.309_016_994_374_947_45, 0.951_056_516_295_153_5, -0.809_016_994_374_947_5, 0.587_785_252_292_473_1].map(T::of);
+    let cc_ = |a: usize, b: usize, c: usize| cc[a + ido * (b + l1 * c)];
+    let chi = |a: usize, b: usize, c: usize| a + ido * (b + 5 * c);
+    let wa_ = |x: usize, i: usize| wa[i + x * (ido - 1)];
+    for k in 0..l1 {
+        let (cr2, ci5) = pm(cc_(0, k, 4), cc_(0, k, 1));
+        let (cr3, ci4) = pm(cc_(0, k, 3), cc_(0, k, 2));
+        ch[chi(0, 0, k)] = cc_(0, k, 0) + cr2 + cr3;
+        ch[chi(ido - 1, 1, k)] = cc_(0, k, 0) + tr11 * cr2 + tr12 * cr3;
+        ch[chi(0, 2, k)] = ti11 * ci5 + ti12 * ci4;
+        ch[chi(ido - 1, 3, k)] = cc_(0, k, 0) + tr12 * cr2 + tr11 * cr3;
+        ch[chi(0, 4, k)] = ti12 * ci5 - ti11 * ci4;
+    }
+    for k in 0..l1 {
+        for i in (2..ido).step_by(2) {
+            let ic = ido - i;
+            let turned = |b: usize| mulpm(wa_(b - 1, i - 2), wa_(b - 1, i - 1), cc_(i - 1, k, b), cc_(i, k, b));
+            let [(r2, i2), (r3, i3), (r4, i4), (r5, i5)] = [1, 2, 3, 4].map(turned);
+            // POCKETFFT_REARRANGE
+            let (dr2, di5, di2, dr5) = (r2 + r5, r5 - r2, i2 + i5, i2 - i5);
+            let (dr3, di4, di3, dr4) = (r3 + r4, r4 - r3, i3 + i4, i3 - i4);
+            let (r1, i1) = (cc_(i - 1, k, 0), cc_(i, k, 0));
+            ch[chi(i - 1, 0, k)] = r1 + dr2 + dr3;
+            ch[chi(i, 0, k)] = i1 + di2 + di3;
+            let (tr2, ti2) = (r1 + tr11 * dr2 + tr12 * dr3, i1 + tr11 * di2 + tr12 * di3);
+            let (tr3, ti3) = (r1 + tr12 * dr2 + tr11 * dr3, i1 + tr12 * di2 + tr11 * di3);
+            let (tr5, ti5) = (ti11 * dr5 + ti12 * dr4, ti11 * di5 + ti12 * di4);
+            let (tr4, ti4) = (ti12 * dr5 - ti11 * dr4, ti12 * di5 - ti11 * di4);
+            for (at, back, c, d) in [(i - 1, ic - 1, tr2, tr5), (i, ic, ti5, ti2)] {
+                (ch[chi(at, 2, k)], ch[chi(back, 1, k)]) = pm(c, d);
+            }
+            for (at, back, c, d) in [(i - 1, ic - 1, tr3, tr4), (i, ic, ti4, ti3)] {
+                (ch[chi(at, 4, k)], ch[chi(back, 3, k)]) = pm(c, d);
+            }
         }
     }
 }
@@ -518,6 +562,9 @@ mod tests {
             assert_eq!(fnv1a(&a32).to_string(), want("abs32"), "abs of complex64, n={n}");
             let a64: Vec<u8> = y64.iter().flat_map(|&(re, im)| cabs64(re, im).to_le_bytes()).collect();
             assert_eq!(fnv1a(&a64).to_string(), want("abs64"), "abs of complex128, n={n}");
+            if !n.is_power_of_two() {
+                continue; // only ever taken forward
+            }
             let b32: Vec<u8> = irfft(&p32, &y32, &mut s32).iter().flat_map(|v| v.to_le_bytes()).collect();
             assert_eq!(fnv1a(&b32).to_string(), want("irfft32"), "irfft float32, n={n}");
             let b64: Vec<u8> = irfft(&p64, &y64, &mut s64).iter().flat_map(|v| v.to_le_bytes()).collect();

@@ -1,6 +1,6 @@
-//! The drop finder (`analyze._drops_from`) and the drops of a song (`drop_part`), as Python decides them: every curve
-//! in numpy's precision (the loudness sums in double; the sub-bass, highs and bass powers in float32, summed in
-//! float32), every comparison of a float32 with a Python number in float32 (NEP 50).
+//! The drop finder (drops_from: what a drop is, and how well it finds them) and the drops of a song (drop_part). Every curve is in
+//! numpy's precision (the loudness sums in double; the sub-bass, highs and bass powers in float32, summed in float32), and every
+//! comparison of a float32 in float32: the rules were tuned on those numbers.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -15,7 +15,8 @@ pub const BREAK_S: f64 = 1.0;
 pub const LIFT_BASS: f64 = -0.7;
 pub const LIFT_GAP: usize = 7;
 
-/// The finder's optional rules (`analyze.ARRIVAL_ONSET`, ...): all on, as the engine runs; `dev drop-rules` turns them.
+/// The finder's optional rules (drops_from says what each does): all on, as the engine runs; `dev drop-rules` turns them one by one
+/// to show what each adds or takes away.
 #[derive(Clone, Copy, Debug)]
 pub struct Rules {
     pub arrival_onset: bool,
@@ -77,7 +78,8 @@ pub fn py_float_repr(v: f64) -> String {
     if v.is_finite() && v == v.trunc() && v.abs() < 1e16 { format!("{v:.1}") } else { format!("{v}") }
 }
 
-/// The finder's drops kept as found ({millisecond in the list: (start tick, end tick, the next one's start tick)}).
+/// The drops of a song's list that are still the finder's own as it found them: {millisecond in the list: (start tick, end tick, the
+/// next found drop's start tick)}, the snapshot saved when its drops were accepted.
 pub type Kept = BTreeMap<i64, (usize, usize, Option<NextStart>)>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,7 +88,8 @@ pub enum NextStart {
     Placed,
 }
 
-/// How sure the finder is of each drop it found (start tick -> (confidence, reason)); None, None: sure.
+/// How sure the finder is of each drop it found: start tick -> (confidence, reason), ("check", "Two possible starts") or (None, None)
+/// when it is sure. A review flag for the owner's ear, not a probability. Never for a list by ear.
 pub type Evidence = HashMap<usize, (Option<&'static str>, Option<&'static str>)>;
 
 struct Ctx<'a> {
@@ -178,7 +181,7 @@ impl<'a> Ctx<'a> {
         self.beats.on(j as f64 / self.fps as f64, 0.045)
     }
 
-    /// `F(j)`: what the hit at tick j opens, in dB against the song's levels.
+    /// What the hit at tick j opens, in dB against the song's levels.
     fn f(&self, j: usize) -> Opening {
         if let Some(o) = self.cache.borrow().get(&j) {
             return *o;
@@ -390,7 +393,78 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// `_drops_from(secs, hits, pl, bs, sub, air, fps, pins, grid="auto", evidence=..., spec=..., kept=...)`.
+/// The song's drops: each starts on the very hit the drop begins on. main: it is a main drop and gets the ring; the others ("soft
+/// drops": a pre-drop, the same drop back after a short break, a step up inside a drop) only flash. `secs`: the loud sections the
+/// energy curve found (curves::find_drops); `hits`: curves::drums; `pins`: the song's drops by ear, below.
+///
+/// What a drop is, measured on the owner's verdicts on every drop of every song (2026-12-08, two rounds: 78 main drops and 11 soft
+/// ones in the 38 songs). With no song pinned the rules below found 75 of the 78 main drops, 74 of them with their ring, and put
+/// two rings where the list has no main drop (both in Weightless); the detector before them, with eight songs pinned, found 37:
+///
+/// - It is on the beat (beat_map: the song's grid, or each stretch's own where the tempo moves), and it is a hard hit: a kick, or a
+///   snare or crash the bass comes in under.
+/// - The sub-bass arrives with it: in the third of a second after the hit the sub-bass is at the level it keeps for the next
+///   seconds, and before the hit it was lower. This is what the ear calls "the drop": of the hits of a fill, the kicks before the
+///   drop have no sub-bass yet ("it picked the low sound before the big drop"), and a kick a beat after it is "too late". When the
+///   sub-bass was there before (a rumble, a riser), the loudness has to step up instead, by 3 dB, to the plateau.
+/// - Before it comes a breath: near silence, or the bass cut out (a build-up has no bass).
+/// - The seconds after it are loud (within 5 dB of the song's loud plateau, by A-weighted loudness) and have bass.
+///
+/// Such a hit is an "opening". A loud section starts at its first opening (searched 4 s either side of the energy curve's edge,
+/// which is early when the build-up is loud and late when the drop starts quietly). Then:
+///
+/// - If the music stops and starts again within 3 s, the second start is the drop (Tidal Ascent 1:08.6).
+/// - If a later opening within 20 s is a bigger arrival (2 dB more sub-bass than the stretch between, or 2 dB louder when that
+///   stretch was well under the plateau), it is the drop, and the stretch before it was its build-up (Nova Horizon, Sea of Glass)
+///   or, when it was a section of its own at drop level, a pre-drop: a soft drop (Unwavering 0:39 before 0:50, "a pre drop (soft
+///   drop)"). It starts where that arrival begins: at an opening up to a second before it that brings 6 dB more of the sub-bass
+///   (Nova Horizon 2:20.08, not the louder hit after it at 2:20.52; Rules::arrival_onset).
+/// - A breakdown inside the section ends the drop (5 s well under it, or the bass gone 3 s, or the sub-bass gone 4 s: a build-up);
+///   the next opening after it starts a new one. An opening 12 s or more into a drop that is 2 dB louder than the 9 s before it is a
+///   step up: a soft drop ("a soft drop at 2:03").
+/// - A kick that opens a plateau well above the 9 s before it, where the energy curve found nothing, is a drop too (Valkyrie
+///   Ascent's two).
+/// - Main or soft. The song's first drop is main. A later one is main when it is bright (its highs within 2.7 dB of the song's
+///   bright level: of the owner's 40 later main drops the darkest is at -2.2, and a section with drums and bass that is darker than
+///   -3 is what they call a soft drop: Skyward 1:22, Feather Light 1:42) AND it is a new arrival: at least NEW_GAP (5) s of other
+///   music came before it (it was 8: Velvet Eclipse 1:19.7, back after 5.6 s, is a main drop), or it follows its own pre-drop, or it
+///   is 2.5 dB louder than the drop before it (Aetheric Horizon 1:23, back after 4 s and twice as big; a step up that much louder
+///   likewise, Unbroken 1:42). The same drop back after a short break is soft. A short section that runs straight into a bigger one
+///   is that one's pre-drop (a soft drop, if the sub-bass arrives with it) or its build-up (nothing).
+/// - A dark return between the drops, which the sections above have no drop for, is a soft drop (Rules::soft_returns: Skyward 1:22,
+///   Feather Light 1:42, Beyond Gravity 1:26). The weakest of these rules: on the held-out songs of `dev drop-score` it found no
+///   soft drop and one that is none.
+/// - A chorus with little bass that repeats a drop found is a drop of its own (Rules::chorus_repeat: Weightless 0:41, "a drop with
+///   no bass at all", whose next 8 s repeat a later drop's), and the bassier section after it is then its return (no ring at
+///   0:54.9).
+/// - The music back after a break of a second or more inside a drop is a soft drop (Rules::returns_inside: Unseen (Halloween
+///   Edition) 1:09.4 and 2:10.3).
+/// - A pre-drop makes the drop after it main only when it is darker than PRE_DARK (-3 dB, the soft-drop line above): one as bright
+///   as a drop is that drop, and what follows is it back (Weightless 1:24.0 after 1:08.6 at -2.7; Unwavering's, Cosmic's and Before
+///   We Fall's are -3.3 to -4.7).
+/// - Out of near silence (the 1.5 s before it reach -30 dB) straight to the song's plateau (within 1.5 dB) is an arrival even with
+///   no 3 dB rise over the 9 s before (Rules::plateau_arrival: Before We Fall 1:06.5).
+/// - A sustained lift inside a drop is a soft drop (Rules::lifts: louder, brighter, the bass stepping back, another spectrum: Unseen
+///   (Halloween Edition) 1:01.7, 2:01.7, 2:24.9; it also fires on four lifts the owner's lists leave out, no ring on any).
+///
+/// A drop's gesture is taken from its first onset: a kick a sixteenth before the beat with the bass already coming in is where it
+/// starts (Above the Clouds: "0:51.1 is perfect", 0.09 s before the beat).
+///
+/// 2026-12-14, on the 37 songs found of the owner's 38 (`dev drop-score`; the lists of config.toml and the app's own): 74 of 76 main
+/// drops found, all 74 with their ring, 3 rings where the list has no main drop, 12 of 15 soft drops (24 predicted); the same at
+/// every frame rate. Every drop found comes with how sure the finder is (Evidence).
+///
+/// Known limits: which of two similar arrivals a listener calls the main drop is a matter of the tune, not of the levels (Weightless
+/// 0:41, a drop with no bass at all; Nova Horizon's second build-up measures like Gold to Silver's drop), so the owner's list, when
+/// there is one, is the truth:
+///
+/// - pins: config.toml [drops] or the app's Drops sheet, the song's whole list. A number is a main drop, "113.0 soft" a soft one.
+///   Each starts at that very time (placed by ear, snapped in the editor or typed to the millisecond: a saved time is the truth, no
+///   hit near it is looked for), and runs to the end of the loud section it is in, or to the first breakdown, and always ends before
+///   the next one. It comes back with its time and its start in whole 1/EXACT s (Found::pinned).
+/// - kept (Kept): such a drop starts on its tick, not its millisecond; and while the drop after it is still that one (or none
+///   follows, as none did), it ends where the finder ended it. Any other is worked out as above: accepting the finder's drops changes
+///   nothing in the picture, and an edit changes only the drop edited and the one before it.
 #[allow(clippy::too_many_lines)]
 pub fn drops_from(
     secs: &[(usize, usize)],
@@ -612,7 +686,12 @@ pub fn drops_from(
         }
     }
 
-    // Dark returns between the drops the sections above have no drop for
+    // Dark returns between the drops the sections above have no drop for ("a section with drums and bass that is darker than -3
+    // is what they call a soft drop"): an opening 6 s or more from every drop (and not inside one) whose next 8 s are dark
+    // (4.5 dB under the song's bright level) and loud (within 3.5 dB of its plateau), and up on the bars before it (1 dB louder
+    // over the next 4 s and 8 s, 2 dB more sub-bass): sustained, not a fill. A return: the music went on through the break (its
+    // dip stays above -24 dB); a dark start out of near silence is a new section, which the owner hears as a main drop as often
+    // as no drop at all, and is left alone. The first of a run; it runs to the next breakdown or drop, 30 s at most.
     if cx.rules.soft_returns {
         let mut out: Vec<(usize, usize, &'static str)> = Vec::new();
         for j in cx.openings(20 * fpsi, n as i64 - 12 * fpsi) {
@@ -639,7 +718,10 @@ pub fn drops_from(
         }
         found.extend(out);
     }
-    // A chorus with little bass that repeats a drop found
+    // Bass-light choruses: a hit on the beat that the sections above have no drop for, after a break (the 3 s before it reach
+    // -20 dB), loud after it (within 3 dB of the plateau), whose only fault as an opening is the bass, and whose next 8 s repeat a
+    // drop found (the mid bands' movement, 0.6 or more) is a drop: the same chorus as that drop, with little or no bass. Of the
+    // hits of the second that follows, the one with the biggest step up (Weightless 0:41.15, not the 0:40.72 before it).
     if cx.rules.chorus_repeat && spec.is_some() {
         let refs: Vec<usize> = found.iter().filter(|x| x.2 != "pre" && x.2 != "up").map(|x| x.0).collect();
         let mut out: Vec<(usize, usize, &'static str)> = Vec::new();
@@ -766,7 +848,11 @@ pub fn drops_from(
         pbr = br8;
         first = first && !main;
     }
-    // The music back after a break inside a drop: a soft drop from there
+    // Returns after a short break inside a drop: an opening 8 s or more into a drop and 4 s or more before its end, after a break
+    // that reaches -30 dB in the 1.5 s before it and lasts BREAK_S (1 s) or more (the breath under -12 dB), loud after it (within
+    // 3 dB of the plateau): from there the drop goes on as a soft drop (its flash, no ring). The first of each drop. The owner's
+    // returns on Unseen (Halloween Edition) follow breaks of 1.1 and 2.6 s; the dips the music comes back from unmarked in other
+    // songs last 0.9 s at most (Fragments of Forever, The Infinite Inside, Subharmonic Horizon, Unspoken).
     if cx.rules.returns_inside {
         let the_break = |j: usize| -> (f64, f64) {
             let w0 = (j as i64 - 3 * fpsi / 2).max(1) as usize;
@@ -803,7 +889,9 @@ pub fn drops_from(
         }
         out = res;
     }
-    // A sustained lift inside a drop: a soft drop from there
+    // Sustained changes inside a drop: a hard hit on the beat 6 s or more into a drop or its return and 4 s or more before its
+    // end, 8 s or more from any other start, after which the music is lifted (lifted(): the second half of a drop, a lead coming
+    // in) is a soft drop from there (no ring, its flash). The first of a run. Unseen (Halloween Edition) 1:01.7, 2:01.7 and 2:24.9.
     if cx.rules.lifts {
         let mut starts: Vec<usize> = out.iter().map(|x| x.0).collect();
         let mut res = Vec::new();
@@ -828,7 +916,7 @@ pub fn drops_from(
     out.into_iter().map(|(a, b, main)| Found { a, b, main, pinned: None }).collect()
 }
 
-/// One drop the finder found, with how sure it is (`drop_part`'s "found").
+/// One drop the finder found, with how sure it is (Evidence), and what a list that keeps it saves (Kept).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sure {
     pub t: f64,
@@ -840,8 +928,11 @@ pub struct Sure {
     pub next: Option<usize>,
 }
 
-/// `drop_part(h, drops_at, find_drops, kept=...)`: the song's drops in seconds (to the millisecond), and each start
-/// and end exactly in whole 1/EXACT s; the finder's own with how sure it is.
+/// The song's drops on what listen() heard. drops, rings and events are in seconds, to the millisecond: what the editor shows and
+/// saves. exact has each start and end exactly, in whole 1/EXACT s: a drop the finder found starts on its tick, one from the list at
+/// its own millisecond, and every end is a tick. project::project puts each on a video's frame from `exact` (frame_at), so a tick
+/// halfway between two of Draft's frames goes on the later one whatever its millisecond rounds to. found: the finder's own, with how
+/// sure it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
     pub drops: Vec<(f64, f64)>,
@@ -858,6 +949,8 @@ pub fn round3(x: f64) -> f64 {
     s.parse().unwrap_or(x)
 }
 
+/// The drops of a song: pins and kept as drops_from takes them. find_drops false: the song has no drops at all, so no ring, no
+/// flash, no build (config.toml [timing] drops).
 pub fn drop_part(h: &Heard, pins: Option<&[Pin]>, find_drops: bool, kept: Option<&Kept>, rules: Rules) -> Part {
     let n_out = h.n_out;
     let mut evidence: Option<Evidence> = if pins.is_none() { Some(Evidence::new()) } else { None };
@@ -895,7 +988,8 @@ pub fn drop_part(h: &Heard, pins: Option<&[Pin]>, find_drops: bool, kept: Option
     part
 }
 
-/// `last_start(h)`: the latest moment a drop can start (seconds, a whole millisecond).
+/// The latest moment a drop can start (seconds, a whole millisecond): drop_part keeps none in the last 2 s of what is rendered. The
+/// latest millisecond whose tick (frame_at) is still before them: what the api takes is what the engine draws.
 pub fn last_start(h: &Heard) -> f64 {
     let last = h.n_out as i64 - 2 * RATE as i64 - 1;
     ((2000 * (last + 1) - 1001).div_euclid(2 * RATE as i64)) as f64 / 1000.0

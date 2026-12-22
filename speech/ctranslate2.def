@@ -1,0 +1,16 @@
+; What bridge.cpp calls of ctranslate2.dll 4.9.2: the names its object file leaves open (dumpbin /symbols, UNDEF) that the
+; DLL exports (dumpbin /exports). build.rs makes the import library from it.
+LIBRARY ctranslate2
+EXPORTS
+  ??$?0M@StorageView@ctranslate2@@QEAA@V?$vector@_JV?$allocator@_J@std@@@std@@PEAMW4Device@1@@Z
+  ??0StorageView@ctranslate2@@QEAA@$$QEAV01@@Z
+  ??0StorageView@ctranslate2@@QEAA@AEBV01@_N@Z
+  ??1StorageView@ctranslate2@@QEAA@XZ
+  ?align@WhisperReplica@models@ctranslate2@@QEAA?AV?$vector@UWhisperAlignmentResult@models@ctranslate2@@V?$allocator@UWhisperAlignmentResult@models@ctranslate2@@@std@@@std@@VStorageView@3@AEBV?$vector@_KV?$allocator@_K@std@@@5@AEBV?$vector@V?$vector@_KV?$allocator@_K@std@@@std@@V?$allocator@V?$vector@_KV?$allocator@_K@std@@@std@@@2@@5@V75@_J@Z
+  ?create_from_model@WhisperReplica@models@ctranslate2@@SA?AV?$unique_ptr@VWhisperReplica@models@ctranslate2@@U?$default_delete@VWhisperReplica@models@ctranslate2@@@std@@@std@@AEBVModel@23@@Z
+  ?detect_language@WhisperReplica@models@ctranslate2@@QEAA?AV?$vector@V?$vector@U?$pair@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@M@std@@V?$allocator@U?$pair@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@M@std@@@2@@std@@V?$allocator@V?$vector@U?$pair@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@M@std@@V?$allocator@U?$pair@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@M@std@@@2@@std@@@2@@std@@VStorageView@3@@Z
+  ?encode@WhisperReplica@models@ctranslate2@@QEAA?AVStorageView@3@V43@_N@Z
+  ?generate@WhisperReplica@models@ctranslate2@@QEAA?AV?$vector@UWhisperGenerationResult@models@ctranslate2@@V?$allocator@UWhisperGenerationResult@models@ctranslate2@@@std@@@std@@VStorageView@3@AEBV?$vector@V?$vector@_KV?$allocator@_K@std@@@std@@V?$allocator@V?$vector@_KV?$allocator@_K@std@@@std@@@2@@5@AEBUWhisperOptions@23@@Z
+  ?load@Model@models@ctranslate2@@SA?AV?$shared_ptr@$$CBVModel@models@ctranslate2@@@std@@AEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@5@W4Device@3@HW4ComputeType@3@_N3@Z
+  ?set_num_threads@ctranslate2@@YAX_K@Z
+  ?set_random_seed@ctranslate2@@YAXI@Z

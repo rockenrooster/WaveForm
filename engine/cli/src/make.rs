@@ -1,5 +1,5 @@
-//! waveform-engine make (what "Make Videos.bat" starts; stviz/__main__.py): it asks which songs, which look, what to do with
-//! finished ones and which quality, each with Enter for the usual answer; or takes the same choices from the command line.
+//! waveform-engine make (what "Make Videos.bat" starts): it asks which songs, which look, what to do with finished ones and
+//! which quality, each with Enter for the usual answer; or takes the same choices from the command line, for automation.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

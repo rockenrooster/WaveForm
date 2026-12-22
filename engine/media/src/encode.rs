@@ -1,6 +1,6 @@
-//! ffmpeg sink (stviz/encode.py): raw RGB frames in, YouTube-ready MP4 out. Encoded on the CPU (x264), or, when Settings ask
-//! for it ([video] encoder = "gpu"), by the graphics card's own H.264 encoder: NVIDIA NVENC, AMD AMF or Intel Quick Sync, the
-//! first one gpu_encoder() finds working.
+//! ffmpeg sink: raw RGB frames in, YouTube-ready MP4 out. Encoded on the CPU (x264), or, when Settings ask for it ([video]
+//! encoder = "gpu"), by the graphics card's own H.264 encoder: NVIDIA NVENC, AMD AMF or Intel Quick Sync, the first one
+//! gpu_encoder() finds working.
 
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
@@ -77,7 +77,8 @@ type Modes = &'static [&'static [&'static str]];
 /// The graphics cards' H.264 encoders, in the order they are tried: on a computer with two (a laptop's Intel graphics beside
 /// an NVIDIA or AMD card), the separate card's is the better one and comes first. Each lists its settings from the best mode a
 /// recent driver has to plainer ones; the first that encodes a test clip that decodes as it went in is used. Every frame has
-/// the same quantizer, "{qp}": the quality preset's gpu_qp (config.toml), measured against x264 CRF 16 per preset. NVENC and
+/// the same quantizer, "{qp}": the quality preset's gpu_qp (config.toml), measured against x264 CRF 16 per preset (2026-12-12, AMD RX
+/// 9070 XT: the same or better VMAF and dark-area grain on every look; `dev encoder-check` measures with these too). NVENC and
 /// Quick Sync would weight I and B frames differently by default: the factors make them equal, as AMF's three QPs do.
 pub const GPU_ENCODERS: [(&str, &str, Modes); 3] = [
     (
@@ -137,7 +138,8 @@ fn average_psnr(said: &str) -> Option<f64> {
 }
 
 /// These settings encode a second of a test picture, and it decodes as it went in (PSNR over 30 dB). A mode a driver lacks
-/// fails to start; one it gets wrong writes a broken stream, which only decoding shows.
+/// fails to start; one it gets wrong writes a broken stream, which only decoding shows (AMD's HEVC "high_quality" on a 2026 driver wrote
+/// a green picture and said nothing).
 fn works(codec: &str, args: &[&str]) -> bool {
     const SRC: [&str; 4] = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=1"];
     let dir = std::env::temp_dir().join(format!("waveform-probe-{}-{codec}", std::process::id()));

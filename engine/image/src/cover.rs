@@ -1,6 +1,9 @@
-//! The song's album cover (stviz/cover.py; docs/ART_DIRECTION.md section 3): what sits in the disc every world is built
-//! around (sprite), what worlds reflect (square, enlarged), the backdrop of the channel looks, the badge in a cover's
-//! colours, and the hues a palette is made of.
+//! The song's album cover (docs/ART_DIRECTION.md section 3): what sits in the disc every world is built around (sprite), what
+//! worlds reflect (square, enlarged), the backdrop of the channel looks, the badge in a cover's colours, and the hues a palette
+//! is made of.
+//!
+//! The old square-video pipeline baked each cover into the song file as its only video frame, so the cover is that frame minus
+//! any black letterbox bars.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,8 +39,8 @@ pub fn square(img: &Img) -> Img {
     img.to_rgb().crop(x, y, x + side, y + side)
 }
 
-/// fn(band of rows) for the rows of a picture, in as many bands as Python works in (np.array_split over half the
-/// processors, at most 8, at least 64 rows each).
+/// fn(band of rows) for the rows of a picture, on several threads: each pixel's arithmetic is its own, so the picture is the
+/// same as in one go. The bands are half the processors, at most 8, at least 64 rows each.
 fn by_rows(img: &Img, f: impl Fn(&[u8]) -> Vec<u8> + Sync) -> Img {
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
     let n = (cpus / 2).min(8).min(img.h / 64).max(1);
@@ -77,9 +80,13 @@ fn rank(img: &Img, w: usize, pick: impl Fn(u8, u8) -> u8 + Sync + Copy) -> Img {
     out
 }
 
-/// The cover's square blown up to 2560 pixels for worlds that show it large, its edges steepened as it grows, in steps of
-/// at most 2x: after each Lanczos step an unsharp mask about one source pixel wide, applied only where there is an edge,
-/// with every pixel held between the darkest and the brightest value in its neighbourhood (stviz/cover.py says why).
+/// The cover's square blown up to 2560 pixels for worlds that show it large (orbit's ground is the cover at three and a half
+/// times its size, bokeh's backdrop fills the frame's height). Plain resampling of a 560 or 1024 pixel cover is soft at that
+/// size ("really blurry when blown up"), so its edges are steepened as it grows, in steps of at most 2x: after each Lanczos
+/// step an unsharp mask about one source pixel wide, applied only where there is an edge (the covers come out of a video frame,
+/// and sharpening their flat areas brings up the codec's blocks), with every pixel held between the darkest and the brightest
+/// value in its neighbourhood. That limit keeps the edges crisp without halos or ringing. Nothing is invented: it is the same
+/// picture with firmer edges. A cover that is already big enough comes back unchanged.
 pub fn enlarge(sq: &Img) -> Img {
     const SIDE: usize = 2560;
     let mut img = sq.to_rgb();
@@ -203,7 +210,7 @@ pub fn palette(img: &Img) -> Vec<String> {
     colors::cover_palette(hues(img))
 }
 
-/// How light the cover is, 0..1, as the look picker reads it (mood.measure's "cover").
+/// How light the cover is, 0..1, as the look picker reads it (mood::measure's "cover").
 pub fn lightness(img: &Img) -> f64 {
     let small = img.to_rgb().resize(96, 96, Filter::Bicubic);
     let l: Vec<f64> = small.px.chunks_exact(3).map(|p| colors::oklab_px([p[0], p[1], p[2]].map(colors::decode))[0]).collect();
@@ -229,9 +236,12 @@ fn decoder() -> [f64; 256] {
     std::array::from_fn(|c| colors::decode(c as u8))
 }
 
-/// A badge in a cover's colours, so the two agree in one frame whatever the cover is: every pixel keeps its lightness and
-/// its place in the badge's own gradient; the gradient is laid from the second hue (where the cyan was) to the primary
-/// (where the violet was), never more than 100 degrees apart, or, for one hue, 20 degrees either side of it.
+/// A badge in a cover's colours, so the two agree in one frame whatever the cover is. Every pixel keeps its lightness and its
+/// place in the badge's own gradient (cyan on the left to violet on the right); the gradient is laid from the cover's second
+/// hue (where the cyan was) to its primary hue (where the violet was) instead, never more than 100 degrees apart, or, for a
+/// cover of one colour, 20 degrees either side of it. So the badge's right half is the palette's primary and its left half the
+/// second colour, with any palette, and the bars round it are the same (shaders/scenes/emblem.glsl). A grey cover greys it.
+/// White stays white: a hue only shows where there is chroma.
 pub fn recolor(img: &Img, (hp, hs, _, vivid): (f64, f64, f64, f64)) -> Img {
     let d = turn(hs - hp);
     let light = decoder();
@@ -248,8 +258,10 @@ pub fn recolor(img: &Img, (hp, hs, _, vivid): (f64, f64, f64, f64)) -> Img {
     })
 }
 
-/// Each pixel's colour `strength` of the way to the colour of its lightness among `cols` (darkest first), its lightness
-/// kept. vivid (tint): its hue from that blend, its chroma the blend of the two chromas; else (backdrop) a little calmer.
+/// Each pixel's colour `strength` of the way to the colour of its lightness among `cols` (darkest first), its lightness kept.
+/// backdrop(): its chroma then a little calmer. vivid (tint()): its hue from that blend, its chroma the blend of the two
+/// chromas, so a colour the other side of the wheel does not pass through grey (a red cover in cyan colours came out grey,
+/// (102, 110, 112), the first way).
 fn toward(img: &Img, cols: &[String], strength: f64, vivid: bool) -> Img {
     let stops: Vec<colors::V3> = cols.iter().map(|h| colors::oklab_px(colors::codes(h).unwrap_or_default().map(colors::decode))).collect();
     let column = |k: usize| stops.iter().map(|s| s[k]).collect::<Vec<f64>>();
@@ -276,17 +288,25 @@ fn toward(img: &Img, cols: &[String], strength: f64, vivid: bool) -> Img {
     })
 }
 
-/// A picture laid into a look's five colours: every pixel keeps its lightness; its hue and chroma go `strength` of the way
-/// to those of the colour of the same lightness. The colours are taken darkest first.
+/// A picture laid into a look's five colours, as backdrop() lays the cover behind the Default looks: the song's cover in the
+/// middle of a look when Settings have it in each look's colours (config [look] cover_recolor). Every pixel keeps its
+/// lightness; its hue and chroma go `strength` of the way to those of the colour of the same lightness. The colours are taken
+/// darkest first: one picked by hand may be out of that order.
 pub fn tint(img: &Img, cols: &[String], strength: f64) -> Img {
     let mut stops: Vec<(f64, &String)> = cols.iter().map(|h| (colors::hex_lab(h)[0], h)).collect();
     stops.sort_by(|a, b| a.0.total_cmp(&b.0));
     toward(&img.to_rgb(), &stops.into_iter().map(|s| s.1.clone()).collect::<Vec<_>>(), strength, true)
 }
 
-/// The cover as the backdrop of the channel look, 16:9: the whole of a wide cover, the middle band of a square one, its
-/// colours pulled toward the look's palette. fit: 0 as that; 1 the whole cover, black at its sides or above and below it;
-/// between, part of each; its edges inside the frame dissolve into the black.
+/// The cover as the backdrop of the channel look, 16:9: the whole of a wide cover, the middle band of a square one (it fills
+/// the frame's width), with its colours pulled toward the look's palette (strength 0..1: how far each colour's hue and chroma
+/// go to those of the palette stop of the same lightness). With the cover's own palette that only calms it; with the badge's it
+/// brings every cover into the badge's colours, so the two never clash. It is the picture itself, at full sharpness: how soft
+/// it is shown is the world's business. (A first version took the lettering out with a median and showed the rest far out of
+/// focus; the owner: "the background cover art is super blurry, make it less blurry".)
+///
+/// fit: 0 as above; 1 the whole cover, black at its sides (a square one) or above and below it (one wider than the frame);
+/// between, part of each. Its edges inside the frame dissolve into the black.
 pub fn backdrop(img: &Img, cols: &[String], strength: f64, fit: f64) -> Img {
     const W: usize = 1920;
     const H: usize = 1080;
@@ -342,7 +362,9 @@ pub fn emblem(root: &Path, own: &str) -> Result<Img, String> {
     img.map(|i| square(&if i.c == 4 { i.on_black() } else { i })).ok_or_else(|| format!("no badge: {} is missing", ours.display()))
 }
 
-/// Evenly spaced dark gaps in a bank of LEDs on each side of a wordmark: a badge with a printed equalizer.
+/// A badge with an equalizer printed above and below its wordmark: evenly spaced dark gaps in a bank of LEDs on each side of
+/// it. Averaged across several columns so that isolated edges disappear, and measured on the original mark, whatever the size
+/// of the preview or video.
 fn stacked_bars(mark: &Img) -> bool {
     let gray = mark.to_l().resize(512, 512, Filter::Lanczos);
     let profile: Vec<f64> = (0..512).map(|y| gray.row(y)[200..312].iter().map(|&v| f64::from(v)).sum::<f64>() / 112.0).collect();
@@ -353,12 +375,14 @@ fn stacked_bars(mark: &Img) -> bool {
     })
 }
 
-/// The badge (a picture's path; "" WaveForm's) has an equalizer printed above and below its wordmark.
+/// The badge (a picture's path; "" WaveForm's) has an equalizer printed above and below its wordmark (the StaticTrapeze badge),
+/// so a song's Appearance sheet can offer to play it.
 pub fn has_equalizer(root: &Path, badge: &str) -> bool {
     emblem(root, badge).is_ok_and(|m| stacked_bars(&m))
 }
 
-/// The brightest ink on each side of the badge, after any palette change.
+/// The brightest ink on each side of the badge, after any palette change. One colour a side survives even when the live bars
+/// extend past the printed ones; a median, to ignore isolated stars and white glints.
 pub fn meter_colors(mark: &Img) -> ([f64; 3], [f64; 3]) {
     let px = mark.resize(256, 256, Filter::Box);
     let ink = |columns: std::ops::Range<usize>| -> [f64; 3] {
@@ -383,7 +407,9 @@ pub fn look_colors(root: &Path, art: &Img, palette_name: &str, t: Option<&Tuning
     Ok((name.to_owned(), colors::tune(&base, t)))
 }
 
-/// What dress() made last for one cover: each picture once, handed out again while the arguments that made it are the same.
+/// What dress() made last for one cover: each picture once, handed out again while the arguments that made it are the same. The
+/// backdrop and the recoloured badge take a second or more each. It keeps the MEMO_SIZE used last: each colour tried in the
+/// app's Appearance sheet makes another backdrop (6 MB).
 #[derive(Default)]
 pub struct Memo {
     pictures: Vec<(String, Arc<Img>)>,
@@ -406,7 +432,7 @@ fn kept<T>(held: &mut Vec<(String, Arc<T>)>, key: String, make: impl FnOnce() ->
     Ok(made)
 }
 
-/// How a world dresses in a song's cover (stviz/cover.py, dress(), says what each does).
+/// How a world dresses in a song's cover (dress()).
 pub struct Dress<'a> {
     pub root: &'a Path,
     pub meta: &'a Meta,
@@ -417,15 +443,26 @@ pub struct Dress<'a> {
     pub colors: Option<&'a [String]>,
     /// Settings' badge ([look] badge)
     pub badge: &'a str,
-    /// the colours are the song's own
+    /// the colours are the song's own: a badge takes them, whatever their source
     pub tuned: bool,
-    /// the song's own choice for its middle: "cover", "waveform", or a picture's path
+    /// the song's own choice for its middle: "cover" its cover, as it is; "waveform" WaveForm's badge; else a picture's path, in place
+    /// of Settings' badge. None: Settings' in the channel look, the cover in a world. A world shows a badge only when the song picks
+    /// one (the owner, 2026-12-15): in its disc, or, in a world that paints the cover itself (meta "cover": "world"), where it paints
+    /// the cover
     pub disc: Option<&'a str>,
-    /// the badge's printed equalizer plays (the song's own choice)
+    /// the badge's printed equalizer plays the music: the song's own choice, off unless chosen (WaveForm is not only the owner's, and
+    /// another badge with bars above and below its name must not get the StaticTrapeze layout). With it, a look whose meta has
+    /// "disc_light" (Glasswing) or "disc_meter" (the other Default looks) gets the sprite's badge_light 2 for a badge with the printed
+    /// bars, and its scene draws the meter (common.glsl) under the disc; without it, or for another badge, Glasswing lights the badge
+    /// its own way (1) and the others not at all
     pub equalizer: bool,
-    /// how much of the cover the channel look's backdrop shows
+    /// how much of the cover the channel look's backdrop shows. A world gets it as u_cover_fit instead: its picture here is the cover's
+    /// square whatever it is
     pub fit: f64,
-    /// a badge takes the look's colours, the song's cover in the middle does ([look] badge_recolor, cover_recolor)
+    /// a badge takes the look's colours in every look, as in the Default looks (recolor): the cover's hues, a named palette's or the
+    /// song's own; with WaveForm's own ("emblem", "Cyan and violet") it keeps its own ([look] badge_recolor, on unless switched off).
+    /// cover_recolor: the song's cover in the middle (the disc, and the picture a world shows of it) laid into the look's colours
+    /// (tint()), off unless switched on; the owner, 2026-12-20. The Default looks' backdrop is pulled into their colours either way
     pub badge_recolor: bool,
     pub cover_recolor: bool,
 }

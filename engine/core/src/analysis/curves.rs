@@ -140,7 +140,23 @@ pub fn onsets(mag: &[f32], bins: usize, n_fft: usize, lo: f64, hi: f64, fps: usi
     (pk.into_iter().map(|j| j as i64).collect(), amp, curve)
 }
 
-/// `_drums`: the drum hits as the drop finder reads them, rows of (frame, strength, punch, kick), in time order.
+/// Drum hits as the drop finder reads them -> rows of (frame, strength, punch, kick), in time order: what the beat grid is laid
+/// on and what a drop's start is pinned to (drops::drops_from, whose rules were tuned on these numbers). The picture's kicks come
+/// from hits::hits, a later and steadier reading of the same drums; this one stays as it is so that no confirmed drop moves.
+///
+/// A hit is a peak of the low band's onset curve (the kick drum, 30-150 Hz) or of the broadband one (snare, clap: the mid and the
+/// high band rising together). The low band alone under-rates half the hard hits of a drop: a snare has little down there, and a
+/// kick over a held bass note rises less than the same kick in a gap. (Nova Horizon's drop has a clap every 0.83 s, all as loud as
+/// each other to the ear; in the low band they measure 0.9, 0.9, 0.7, 0.7, 0.6, 0.6.)
+///
+/// - strength: the hit against the song's own hard hits, 0..1.5 (the 90th percentile of its detector's peaks is 1); the larger
+///   of the two when both detectors fire.
+/// - punch: 0..1 in absolute terms, how sharp the transient is: the low band's jump in dB across the hit, or the broadband flux.
+///   A soft bass swell has no punch however regular it is.
+/// - kick: the low band's share of it, on the same scale as strength; 0 for a hit that is all snare or clap. A drop starts on a
+///   kick.
+///
+/// Two hits less than 0.12 s apart are one hit, the stronger.
 pub fn drums(mag: &[f32], bins: usize, n_fft: usize, fps: usize, scale: f32) -> Vec<[f32; 4]> {
     let low = flux(mag, bins, n_fft, 30.0, 150.0, scale, true);
     let (a, b) = (flux(mag, bins, n_fft, 200.0, 2000.0, scale, true), flux(mag, bins, n_fft, 2000.0, 10000.0, scale, true));
@@ -217,7 +233,10 @@ fn weighted_power(pw: &[f32], bins: usize, n_fft: usize) -> Vec<f64> {
         .collect()
 }
 
-/// `_loudness`: how loud the song sounds now against its own average, an amplitude ratio (float32, enveloped).
+/// How loud the song sounds now against its own average, as an amplitude ratio: 1 at the song's average loudness, 0.5 six
+/// decibels under it, 1.4 three over. A-weighted, a power mean over 0.3 s, then up fast (0.05 s) and down slowly (0.4 s). The
+/// average is over the frames that are not near-silence. For visuals that should be as big as the music is loud ("normalized
+/// around the actual volume or average volume").
 pub fn loudness(pw: &[f32], bins: usize, n_fft: usize, fps: usize) -> Vec<f32> {
     let pl: Vec<f64> = weighted_power(pw, bins, n_fft).into_iter().map(|v| v + 1e-12).collect();
     let k = ((0.3 * fps as f64) as usize).max(1);
@@ -239,8 +258,11 @@ pub fn drop_curves(pw: &[f32], bins: usize, n_fft: usize) -> (Vec<f64>, Vec<f32>
     (pl, band(45.0, 160.0), band(30.0, 70.0), band(5000.0, 16000.0))
 }
 
-/// `_find_drops(e_fast, e_slow, fps, n)`: the song cut at its intensity steps, the top tier of the parts its loud
-/// sections, (start, end) in frames, each at least 8 s.
+/// The song cut at its intensity steps, the top tier of the parts its loud sections: (start, end) in frames, each at least 8 s.
+///
+/// e_*: intensity, about 0..1 (fast: 0.1 s of smoothing, slow: 1 s). Songs here are loud most of the time, so "loud" is not
+/// enough: a loud section is a part within 0.15 of the song's most intense part. A verse with bass under it stays out; the
+/// section after it does not.
 pub fn find_drops(e_fast: &[f64], e_slow: &[f64], fps: usize, n: usize) -> Vec<(usize, usize)> {
     let w = 4 * fps;
     let c = np::cumsum0(e_slow.iter().copied());

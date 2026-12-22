@@ -1,5 +1,5 @@
-//! What a frame measures (stviz/preview.py): its luminance on a 200 cd/m2 screen, and how often a video flashes. Every render
-//! is measured with these.
+//! What a frame measures: its luminance on a 200 cd/m2 screen, and how often a video flashes. Every render is measured with
+//! these.
 
 use std::sync::LazyLock;
 

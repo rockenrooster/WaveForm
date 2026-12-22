@@ -343,7 +343,7 @@ def fft_fixture(a) -> None:
     """numpy's spectra, hashed (FNV-1a of the bytes), of default_rng(n).random(n) as float32 and float64, with their
     magnitudes and the inverse of each. Also checks here that numpy's many-rows path (an STFT's) is its one-row path."""
     out = []
-    for n in (2, 4, 8, 16, 32, 64, 128, 512, 1024, 2048, 4096, 8192, 65536, 2 ** 20):
+    for n in (2, 4, 8, 16, 32, 64, 128, 512, 1024, 2048, 4096, 8192, 65536, 2 ** 20, 400):
         x = np.random.default_rng(n).random(n)
         x32 = x.astype(np.float32)
         y32, y64 = np.fft.rfft(x32), np.fft.rfft(x)

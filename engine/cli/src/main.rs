@@ -1,4 +1,5 @@
-//! waveform-engine: what `python -m stviz.api`, `python -m stviz.preview` and `python -m stviz` do, and the dev tools.
+//! waveform-engine: the renderer as a program. `api` answers the desktop app in JSON lines, `preview` is the look-dev tool,
+//! `make` the simple runner ("Make Videos.bat"), `dev` the developers' tools.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -24,7 +25,7 @@ mod stills;
 mod win;
 
 /// The project folder: the working directory or the nearest folder above it, or above this program, that holds
-/// `shaders\lib\common.glsl` (as stviz finds ROOT beside itself).
+/// `shaders\lib\common.glsl`.
 pub fn root() -> Result<PathBuf, String> {
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));

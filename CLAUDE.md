@@ -20,8 +20,9 @@ every picture; `docs/UI_PLAN.md` is the plan for the desktop app.
   (`github.com/rockenrooster/WaveForm`) with releases and built-in updates. It is public: never commit their name,
   email, songs, covers, renders, channel badge (`private\`), `user.json`, `looks.json` or anything in `keys\`, and keep
   user folder paths out of README pictures.
-- **Releases**: `.\release.ps1` (next build number) or `.\release.ps1 -Version 0.2.0.0` runs `tests\acceptance.py`,
-  builds, commits, tags `v<version>` and pushes (a new file must be named: `-AllowNew <path>`); GitHub Actions builds the installer with the bundled Python and ffmpeg and publishes it with a signed update
+- **Releases**: `.\release.ps1` (next build number) or `.\release.ps1 -Version 0.2.0.0` runs every test, the ones that
+  need this machine's graphics card too, builds, commits, tags `v<version>` and pushes (a new file must be named:
+  `-AllowNew <path>`); GitHub Actions builds the installer with the bundled ffmpeg and publishes it with a signed update
   manifest. The update signing key is `keys\update-signing-private.pem` (git-ignored) and the secret
   `WAVEFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM` of the GitHub environment `release`, which only `v*` tags can use (moved
   there from the repository's secrets on 2026-12-09, owner's yes); never replace it (installed copies trust only its
@@ -41,33 +42,35 @@ delete.
 
 ## Tools
 
-- Python is `.\.venv\Scripts\python.exe` (3.14; numpy, pillow, moderngl), with `PYTHONPATH` set to this folder for
-  `-m stviz...`. Also faster-whisper (2026-12-09, the owner's yes): it times lyrics (`stviz/timing.py`). The app does
-  not bundle it: an installed copy downloads it with the speech model, on request, to `%LOCALAPPDATA%\WaveForm\speech`.
-- Run anything that renders or encodes from **PowerShell**. Python started from Git Bash does not find ffmpeg, and
-  bare `python` in Git Bash is the Windows Store stub: it hangs.
+- Everything is Rust since 2026-12 (`docs/RUST_PORT_PLAN.md`; before that the engine was Python, `stviz\` in the history).
+  Three projects: `ui\` (the app), `engine\` (`waveform-engine.exe`: `api` for the app, `preview` for looks, `make` the
+  song menu, `dev` the tools) and `speech\` (`waveform-speech.exe`, which times lyrics with CTranslate2's library and the
+  Whisper model, both downloaded on request to `%LOCALAPPDATA%\WaveForm\speech`). `.\build.ps1 -ExeOnly` builds all three.
+  Below, `waveform-engine` means `.\engine\target\release\waveform-engine.exe`, run in this folder.
+- Run anything that renders or encodes from **PowerShell**: programs started from Git Bash may not find ffmpeg.
 - In scripts that patch files, write Windows paths in raw strings. `\r`, `\f`, `\v`, `\a`, `\b`, `\n` in a plain
   string have corrupted documents here twice.
 - While a render runs, edit no existing shader and add no scene whose file name does not start with `_`.
-- After changing `stviz/analyze.py`: bump `_CACHE_V` in `stviz/preview.py` and `ANALYSIS_V` in `ui/src/cache.rs`, run
-  `python -m stviz.analyze --selftest` and `tools\drop_score.py` with the song folders (`--songs` twice; the songs folder
+- After changing the analysis (`engine\core\src\analysis`): bump `ANALYSIS_V` in `engine\core\src\cache.rs`, run
+  `waveform-engine dev selftest` and `waveform-engine dev drop-score` with the song folders (`--songs` twice; the songs folder
   is empty here) and frozen marks (`--labels`), with `--compare` against the last run. It scores the finder's own times
   once ("source") and each video's frames ("60 fps"/"30 fps", the output). Source and 60 fps must still say 74 of 76
   main drops with the ring, 3 false rings or fewer, 12 of 15 soft drops; 30 fps 73 of 76 and 4 (Above the Clouds 140.73
   lands 103 ms late on Draft's frame grid: its only output-only miss); projection 0 off the oracle at both rates;
   pinned 91 marks, 37 of 37 songs clean; approval 37 of 37 the same (2026-12-14, `docs/AUDIO_TIMING_REVIEW.md`), or
-  better. `tools\drop_rules.py` shows what each optional finder rule adds or takes away.
-- After changing the engine or the runner: `tests\acceptance.py` and `tests\api_test.py`.
-- The desktop app is `ui\` (Rust, eframe/egui; docs/UI_PLAN.md). `.\build.ps1 -ExeOnly` builds `WaveForm.exe` into this
-  folder; `.\build.ps1` also builds the installer. `cd ui; cargo test` for its tests; `cargo test -- --ignored`
-  renders two short synthetic songs through it (draft, temp folder).
+  better. `waveform-engine dev drop-rules` shows what each optional finder rule adds or takes away.
+- After changing the engine: `cd engine; cargo test --release -- --include-ignored` (the ignored ones need this machine's
+  graphics card and ffmpeg: every scene compiled and drawn, short synthetic songs rendered, the API as the app drives it).
+- The desktop app is `ui\` (eframe/egui; docs/UI_PLAN.md). `.\build.ps1 -ExeOnly` builds `WaveForm.exe` into this
+  folder; `.\build.ps1` also builds the installer. `cd ui; cargo test` for its tests; `cargo test --release -- --ignored`
+  renders short synthetic songs through it and walks its real buttons (draft, temp folder).
 - New visual styles: one file in `shaders\scenes\` (`docs/SCENES.md`, section 4b for the app and updates), role
   `"pick"` until the owner approves it. The `art-director` agent (`.claude\agents\art-director.md`, Fable) does this work.
 - You cannot hear the songs. Drop and kick timing is the owner's to judge; your checks are stills, frame pulls and
-  measurements. `tools\drop_reel.py` makes the videos they check drops with.
+  measurements. `waveform-engine dev drop-reel` makes the videos they check drops with.
 
 ## Judging pictures
 
-Look at what you made before you say it is done: `python -m stviz.preview still|strip|qa` (see `HANDOFF.md`,
+Look at what you made before you say it is done: `waveform-engine preview still|strip|qa` (see `HANDOFF.md`,
 Commands). Contact sheets are not enough: look at full-size frames as well. A change to one scene the owner likes
 is that change and nothing else.

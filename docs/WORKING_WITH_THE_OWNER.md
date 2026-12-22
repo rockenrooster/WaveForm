@@ -119,7 +119,7 @@ other subagents".
     other rings at all. They hear at once when the ring/flash is not on the true drop ("waaay
     too early", "slightly early", "you picked the low bass rumble before the actual drop").
     Where the song merely gets loud is not the drop; the drop is the kick after the build-up's
-    breath. I cannot hear the songs: use `tools\drop_reel.py` (a few seconds round every drop)
+    breath. I cannot hear the songs: use `waveform-engine dev drop-reel` (a few seconds round every drop)
     for them to check by ear, and `config.toml [drops]` for corrections.
   - Main drops and soft drops (2026-12-08, their verdicts on every drop of all 38 songs): only a
     MAIN drop/chorus gets the ring. "This drop doesn't need a ring (this isn't the main
@@ -130,7 +130,7 @@ other subagents".
     "a tad early"; 0.09 s early was "perfect". Late is worse than early.
   - They asked for, and now have: the song's time as a running clock in tenths on every drop-check
     clip, and a sheet to fill in (`previews/review/drop_check.md`, written by
-    `tools\drop_reel.py`) "so I don't have to do all this typing manually". Give them prefilled
+    `waveform-engine dev drop-reel`) "so I don't have to do all this typing manually". Give them prefilled
     forms rather than asking for prose. The clock truncates like a player's (1:05.9 = 65.90-66.00).
   - "Please fix the detector once and for all": after three rounds of drop fixes they wanted the
     cause found, not another patch. (My lesson:) when they hand me a full verdict list, use ALL
@@ -138,7 +138,7 @@ other subagents".
   - After the third drop check (2026-12-08): "new detector did pretty dang good", then "and you
     are fixing the detector right, not manual changes?" They want rules that find the drops for
     any song; a per-song list of corrections alone would not satisfy them. Their confirmed list
-    stays in `config.toml [drops]` as the answer key (`tools\drop_score.py` scores the detector
+    stays in `config.toml [drops]` as the answer key (`waveform-engine dev drop-score` scores the detector
     against it) and say so plainly when reporting.
   - The "default" look (2026-12-08): "a good default visualization that has the channel emblem
     with the circle bars and the faint background can be the cover art. Also opt in", "the best

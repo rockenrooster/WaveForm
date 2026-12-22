@@ -1,5 +1,10 @@
-//! How a song feels, so the look picker can give it a scene that fits (stviz/mood.py): energy, calm .. intense, and
-//! brightness, dark .. bright, both 0..1 and relative to the channel's own catalogue.
+//! How a song feels, so the look picker can give it a scene that fits (looks::Picker::choose). Two numbers, both 0..1 and relative to the
+//! channel's own catalogue:
+//!
+//! - energy, calm .. intense: kicks and hits per second, how much of the song is drops, loudness (the analysis' energy curve).
+//! - brightness, dark .. bright: how light the album cover is, and the tone of the mix (where its spectrum's centre of weight sits).
+//!
+//! Each scene has the same two numbers in its meta ("mood"); the picker looks for the nearest one.
 
 use rayon::prelude::*;
 use serde_json::{Value, json};
@@ -10,7 +15,9 @@ use crate::fft::{Rfft, cabs64, rfft};
 use crate::rng::Pcg64;
 use crate::{np, py};
 
-/// Mean and spread of each measure over the 38 songs of December 2026: the yardstick "calm" is measured with.
+/// Mean and spread of each measure over the 38 songs of December 2026. New songs are placed against this yardstick, so "calm" keeps
+/// meaning the same thing as the catalogue grows. Measured from a 60 fps analysis, the upload rate: onset detection finds more kicks at
+/// 60 than at 30, so a 30 fps draft would read calmer.
 const REF: [(&str, f64, f64); 6] =
     [("kick", 2.286, 0.471), ("hit", 1.855, 0.301), ("drops", 0.415, 0.117), ("energy", 0.623, 0.067), ("tone", 625.0, 85.0), ("cover", 0.396, 0.156)];
 /// The spread of place()'s two weighted sums over the same songs.

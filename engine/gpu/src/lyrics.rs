@@ -1,6 +1,19 @@
-//! A song's lyrics in one style, for one engine (stviz/lyrics.py, Track): the pictures of the lines (made when first needed)
-//! and what the final pass draws at each moment. Everything is drawn after the grade, like the title card
-//! (shaders/post/composite.glsl), so the text never blooms or smears.
+//! A song's lyrics in one style, for one engine: the pictures of the lines (made when first needed) and what the final pass draws at
+//! each moment. Everything is drawn after the grade, like the title card (shaders/post/composite.glsl), so the text never blooms or
+//! smears.
+//!
+//! The styles (config [look] lyrics_style, Settings in the app; the owner chose the first three from draft videos):
+//!
+//! - karaoke: the line being sung, large, filling with colour from left to right as it is sung; the next one under it, small and dim,
+//!   which moves up when its turn comes.
+//! - highlight: karaoke's layout, but the line lights up whole when its turn comes: no fill that follows the singing (the owner: "a
+//!   version of #1 that doesn't have the sing along animation and just highlights the whole line").
+//! - rise: one line; each word rises into place and lights up as it is sung, then settles to white.
+//! - cinema: one line, quiet and lightly spaced, as written (capitals were "jarring"); a hairline under it draws itself out as the line
+//!   is sung.
+//!
+//! To make room the figure (badge, spectrum, clock) rises and shrinks a little in a song with lyrics: LAYOUT, applied by the engine to
+//! the Default looks, unless Settings say not to (config [look] lyrics_room).
 
 use waveform_core::lyrics::{GAP_CLEAR, Lyric, STYLES};
 use waveform_image::lyric::{self, Role};
@@ -276,7 +289,7 @@ mod tests {
     use super::*;
     use waveform_image::pil::Img;
 
-    /// karaoke's fill (stviz.lyrics' own check): a wrapped line's second row waits for the first; a held last word fills until
+    /// karaoke's fill: a wrapped line's second row waits for the first; a held last word fills until
     /// the line is sung.
     #[test]
     fn the_fill_follows_the_singing() {

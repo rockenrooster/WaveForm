@@ -1,5 +1,5 @@
-//! Rendering a list of songs (stviz/__main__.py's run): the same thing whether it was asked for step by step (make), on the
-//! command line, or by the app (api render), which hears one event per thing that happens.
+//! Rendering a list of songs: the same thing whether it was asked for step by step (make), on the command line, or by the app
+//! (api render), which hears one event per thing that happens. A front end only has to fill in a Job and hand it to run().
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -183,7 +183,8 @@ pub fn saved_look(root: &Path, video: &Path) -> Option<Look> {
 }
 
 /// Where a song's new video goes: its own name, or, when a video is there already, that name with the new look's appended,
-/// "Song (Opal).mp4", then "Song (Opal 2).mp4": making a song again never writes over a video.
+/// "Song (Opal).mp4", then "Song (Opal 2).mp4": making a song again never writes over a video (the owner, 2026-12-11). The video under
+/// the song's own name stays the song's: its look is the one the app shows.
 fn video_name(root: &Path, base: &Path, look: &Look) -> Result<PathBuf, String> {
     if !base.exists() {
         return Ok(base.to_owned());

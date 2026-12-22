@@ -1,5 +1,5 @@
-//! The scenes as files (stviz/gl.py's half without a GPU): their meta, which are listed, what is wrong with them, and the
-//! named palettes.
+//! The scenes as files: their meta, which are listed, what is wrong with them, and the named palettes. No graphics card here: that is
+//! waveform-gpu's.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,9 @@ use crate::py;
 pub const DISC: [f64; 3] = [0.0, 0.0, 0.36];
 pub const RINGS: [&str; 5] = ["bars", "wave", "dots", "scope", "spikes"];
 
-/// What a scene's "roles" may hold (docs/SCENES.md section 1).
+/// What a scene's "roles" may hold (docs/SCENES.md section 1). "pick": a new world that is only used when it is picked by name (the
+/// app's Pick gallery) until the owner moves it to "main", where "Fits each song" can choose it. "test": in testing, not in the app at
+/// all (no gallery, no render); the preview tool still draws it.
 const ROLES: [&str; 7] = ["circle", "drop", "legacy", "main", "optin", "pick", "test"];
 
 /// A world's ring_fx (meta "ring_fx" overrides any of these).

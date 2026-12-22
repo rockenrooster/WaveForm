@@ -1,4 +1,4 @@
-//! The engine as a program another program drives: JSON in, JSON out (stviz/api.py). This is what the desktop app talks to
+//! The engine as a program another program drives: JSON in, JSON out. This is what the desktop app talks to
 //! (docs/UI_PLAN.md is the contract; a change here is a change there).
 //!
 //!     waveform-engine api info                        one JSON object: songs (with their length), visuals, qualities, estimates,

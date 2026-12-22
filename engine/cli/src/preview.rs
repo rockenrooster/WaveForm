@@ -1,5 +1,5 @@
 //! Look-dev tool: what a video will show (world + ring + cover, colours from the song's cover), as stills, review sheets,
-//! strips, clips, timings and whole-song QA numbers (stviz/preview.py).
+//! strips, clips, timings and whole-song QA numbers.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

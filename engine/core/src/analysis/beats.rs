@@ -1,7 +1,7 @@
-//! Where a song's beats are (`analyze.Beats`, `_beat_grid_of`, `beat_map`, `_local_beats`): the one question the drop
-//! finder and the picture ask, each of its own drums. The coherence scans run numpy's complex arithmetic as numpy runs
-//! it (measured): a complex64 product of a weak Python complex and float32 times, a complex128 quotient by the periods
-//! (Smith's: times 1 / p), the C runtime's cos and sin, numpy's complex pairwise sum and |z|.
+//! Where a song's beats are (Beats, beat_grid, beat_map): the one question the drop finder and the picture ask, each of its own
+//! drums. The coherence scans run numpy's complex arithmetic as numpy runs it (measured): a complex64 product of a Python complex
+//! and float32 times, a complex128 quotient by the periods (Smith's: times 1 / p), the C runtime's cos and sin, numpy's complex
+//! pairwise sum and |z|.
 
 use super::RATE;
 use crate::fft::cabs64;
@@ -129,8 +129,18 @@ fn py_round(x: f64) -> f64 {
     x.round_ties_even()
 }
 
-/// `_beat_grid_of(hits, fps)`: the song's beat from its drum hits (rows of frame, strength, ...), or None when they
-/// keep no steady tempo.
+/// The song's beat from its drum hits (rows of frame, strength, ...): (period, phase, step) in seconds, or None when the hits keep
+/// no steady tempo. A hit is on the beat when (time - phase) is a whole number of steps.
+///
+/// The 38 songs of December 2026 are all at one fixed, whole tempo each (102 to 150 BPM), and every drop the owner confirmed by
+/// ear sits on a beat of it, to a frame: drops of one song are whole beats apart, mostly whole bars. That makes the grid the
+/// surest way to tell the drop's kick from the pick-up notes of the fill before it, which are an eighth or a sixteenth off it
+/// (Cosmic 0:26.6 against 0:26.8, Velvet Eclipse 1:19.9 against 1:19.7).
+///
+/// - period: found by how well the hits line up on its eighth notes, scanned from 80 to 200 BPM; a tempo within 0.04 BPM of a
+///   whole or half one is that one.
+/// - phase: of the two eighths, the beat is the one that holds the hard hits (strength cubed: right on 37 of the 38; the 38th has
+///   them on both alike, and for a song like that step is the eighth: either may be the beat).
 pub fn beat_grid(hits: &[[f32; 4]], fps: usize) -> Option<Grid> {
     let h: Vec<&[f32; 4]> = hits.iter().filter(|r| r[1] >= 0.6).collect();
     if h.len() < 40 {
@@ -190,8 +200,13 @@ pub fn beat_grid(hits: &[[f32; 4]], fps: usize) -> Option<Grid> {
     Some((p, ph, step))
 }
 
-/// Where a song's beats are: offset(t) from the nearest beat, on(t, tol) within tol of one; where the beat is not
-/// known, every moment is on one.
+/// Where a song's beats are: offset(t) is how far moment t (seconds) is from the nearest beat, on(t, tol) whether it is within tol
+/// of one. The one question the drop finder (on its drum hits) and the picture (motion::hit_table, on its own) ask; each asks it
+/// of its own drums' beat (beat_map). Where nothing steady says where the beats are, every moment is on one: the beat then decides
+/// nothing, and the transients alone do.
+///
+/// A steady song has one grid that holds everywhere. For a song whose tempo moves, each window has its own beat, MAP_STEP apart: a
+/// moment takes the window centred nearest it, and a window with no clear beat of its own says nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Beats {
     pub grid: Option<Grid>,
@@ -220,7 +235,15 @@ impl Beats {
     }
 }
 
-/// `beat_map(hits, fps)`: the beat of these drum hits for any moment of the song.
+/// The beat of these drum hits (rows of frame, strength, ...) at fps, for any moment of the song.
+///
+/// A steady song (all 38 of December 2026: one fixed tempo each) keeps its one grid (beat_grid) everywhere. The tempo is taken to
+/// move when, in windows of MAP_WIN seconds every MAP_STEP, at least two that hold a clear beat do not sit on that grid: their
+/// eighth notes drift from it by more than 25 ms, or they hold a beat of another period much better than the grid's. Then each
+/// window has its own beat (local_beats): its period from a scan near the window before's (a half or double tempo is not taken for
+/// a change), its phase where its hard hits are, kept on the same eighth as the window before unless its own hits say clearly
+/// otherwise. A window with too few hits or no clear beat says nothing: there the transients alone decide. Nothing is ever added
+/// on a beat where there is no hit: the map only says where the beats are.
 pub fn beat_map(hits: &[[f32; 4]], fps: usize) -> Beats {
     let g = if hits.is_empty() { None } else { beat_grid(hits, fps) };
     let h: Vec<&[f32; 4]> = hits.iter().filter(|r| r[1] >= 0.6).collect();
@@ -278,7 +301,7 @@ pub fn beat_map(hits: &[[f32; 4]], fps: usize) -> Beats {
     Beats { grid: g, pieces: Some(pieces), start }
 }
 
-/// `_local_beats`: each window's own beat, or None where it has none clear.
+/// Each window's own beat, or None where it has none clear (beat_map).
 fn local_beats(hits: &[[f32; 4]], fps: usize, t: &[f32], w: &[f32], centres: &[f64], g: Option<Grid>) -> Vec<Option<Piece>> {
     let k: Vec<&[f32; 4]> = hits.iter().filter(|r| r[1] >= 0.7).collect();
     let tk: Vec<f32> = k.iter().map(|r| r[0] / fps as f32).collect();
@@ -379,7 +402,7 @@ fn local_beats(hits: &[[f32; 4]], fps: usize, t: &[f32], w: &[f32], centres: &[f
     pieces
 }
 
-/// `picture_beats(h)`: the beat of the picture's drum hits, worked out on RATE's frames.
+/// The beat of the picture's drum hits, worked out on RATE's frames.
 pub fn picture_beats(hits: &[[f32; 6]]) -> Beats {
     if hits.is_empty() {
         return Beats::default();

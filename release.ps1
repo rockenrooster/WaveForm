@@ -40,10 +40,10 @@ try {
     $unasked = @($new | Where-Object { $_ -notin $allowed })
     if ($unasked) { throw "New files would be published: $($unasked -join ', '). Add them to .gitignore, delete them, or name them with -AllowNew." }
 
-    # build.ps1 copies stviz, shaders and assets into the installer whole: a file git ignores there (a picture, a clip,
+    # build.ps1 copies shaders, assets and licenses into the installer whole: a file git ignores there (a picture, a clip,
     # a copy of a settings file) would go out past the check above, unseen.
-    $hidden = @(git status --ignored --porcelain -- stviz shaders assets | Where-Object { $_.StartsWith('!! ') -and $_ -notmatch '__pycache__' } | ForEach-Object { $_.Substring(3) })
-    if ($hidden) { throw "Files git ignores would go into the installer: $($hidden -join ', '). Move them out of stviz, shaders and assets." }
+    $hidden = @(git status --ignored --porcelain -- shaders assets licenses | Where-Object { $_.StartsWith('!! ') } | ForEach-Object { $_.Substring(3) })
+    if ($hidden) { throw "Files git ignores would go into the installer: $($hidden -join ', '). Move them out of there." }
 
     # The version and its tag first: a wrong -Version stops here, before a build rewrites ui\VERSION.
     if (!$Version) {
@@ -55,15 +55,15 @@ try {
     if (git tag --list $tag) { throw "Tag $tag exists already." }
     if (git ls-remote --tags origin "refs/tags/$tag") { throw "Remote tag $tag exists already." }
 
-    # What CI cannot check: every scene and post shader compiles and draws on this machine's GPU.
-    $python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
-    if (Test-Path $python) {
-        $env:PYTHONPATH = $PSScriptRoot
-        & $python tests\acceptance.py
-        if ($LASTEXITCODE -ne 0) { throw "tests\acceptance.py failed: nothing was released." }
-    }
-    else {
-        Write-Warning "No .venv: the shaders were not compiled here (tests\acceptance.py)."
+    # What CI cannot check: every scene and post shader compiles and draws on this machine's graphics card, the engine's
+    # videos come out right, and the app drives it. (--include-ignored: the tests that need the card and ffmpeg.)
+    foreach ($tests in @("engine", @("--release", "--locked", "--", "--include-ignored")), @("ui", @("--release", "--locked", "--", "--ignored", "engine::tests", "screen::"))) {
+        Push-Location $tests[0]
+        try {
+            & cargo test @($tests[1])
+            if ($LASTEXITCODE -ne 0) { throw "The tests in $($tests[0]) failed: nothing was released." }
+        }
+        finally { Pop-Location }
     }
 
     & .\build.ps1 -Version $Version

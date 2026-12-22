@@ -24,7 +24,7 @@ up in the worktree: what this work needs from them is written here.
 | `tests\acceptance.py`, `tests\api_test.py` (1,740 lines) | Rust tests: `cargo test`, the GPU ones run on this machine, as now |
 | `tools\*.py` (1,491 lines) | `waveform-engine dev <tool>` (decision 4 says which) |
 | The bundled Python (85 MB unpacked), `requirements.txt`, `.venv` | nothing |
-| faster-whisper and its Python packages, downloaded on request | `waveform-speech.exe`, downloaded on request; the model already downloaded stays in use (decision 1) |
+| faster-whisper and its Python packages, downloaded on request | `waveform-speech.exe` (2 MB), in the installer; the library it runs on and the model stay downloads on request, and what a copy already has stays in use (decision 1) |
 | `Make Videos.bat` → `python -m stviz` | `Make Videos.bat` → `waveform-engine make`, with the same questions |
 
 What the owner gets, measured on 2026-12-19 with the GPU to itself:
@@ -68,7 +68,7 @@ the switch, each on the owner's word (section 8).
 ## 3. How it is built
 
 ```
-engine\                        a Cargo workspace of its own until the switch, so main's changes to ui\ never conflict
+engine\                        a Cargo workspace of its own
   Cargo.toml, Cargo.lock
   rust-toolchain.toml          ui's channel
   .cargo\config.toml           the static C runtime, as ui's
@@ -77,8 +77,9 @@ engine\                        a Cargo workspace of its own until the switch, so
   gpu\      waveform-gpu       OpenGL: the context, the frame, post, particles, the lyrics' pass, readback
   media\    waveform-media     ffmpeg and ffprobe as child processes
   cli\      waveform-engine    the program: api, preview, make, dev
-  speech\   waveform-speech    Whisper (decision 1), built and shipped apart
   fixtures\                    synthetic reference data for the tests; nothing of the owner's
+speech\    waveform-speech    Whisper (decision 1), a project of its own: it links Microsoft's C++ runtime as a DLL, as the
+                               library it drives does, where the engine and the app link theirs in
 ```
 
 | Python | Rust |
@@ -93,7 +94,7 @@ engine\                        a Cargo workspace of its own until the switch, so
 | `gl.py`'s GL, `lyrics.py`'s `bind` | `gpu::{context, engine, post, lyrics}` |
 | `encode.py`, every ffmpeg and ffprobe call | `media` |
 | `pipeline.py`, `__main__.py`, `api.py`, `preview.py`'s commands | `cli::{pipeline, make, api, preview}` |
-| `timing.py`'s listening (faster-whisper) | `speech` |
+| `timing.py`'s listening (faster-whisper) | `speech`, driven by `cli::speech` (with the model's download) |
 | `tools\*.py` | `cli::dev` |
 
 The program:
@@ -103,7 +104,7 @@ waveform-engine api <command>      what `python -m stviz.api <command>` does: th
 waveform-engine preview <command>  what `python -m stviz.preview` does: every command and option
 waveform-engine make [options]     the runner (`python -m stviz`): the same questions and the same flags
 waveform-engine dev <tool>         checks, selftest, timing-selfcheck, drop-score, drop-rules, drop-reel, encoder-check,
-                                   plan-looks, replan-looks, all-visuals, app-icon, synth-song, dump, compare
+                                   all-visuals, app-icon, synth-song, time-lyrics, dump (the analysis as arrays, for a study)
 ```
 
 Decisions made here:
@@ -127,16 +128,15 @@ Decisions made here:
 - Failures: a wrong request exits 2 with `{"event":"error","message"}`, as now. A panic or a crash in a driver writes
   where it happened to stderr (what `faulthandler` does today), which the app keeps in `engine.log`.
 - Crate versions are checked with `cargo search` when a crate is added. On 2026-12-19: glow 0.18, realfft 3.5,
-  rayon 1.12, image 0.25, png 0.18, skrifa 0.50, half 2.7, toml 1.2, serde_json 1.0, ct2rs 0.12, tokenizers 1.0.
+  rayon 1.12, image 0.25, png 0.18, skrifa 0.50, half 2.7, toml 1.2, serde_json 1.0.
 
 Where it runs from:
 
 - In development: `engine\target\release\waveform-engine.exe`, with the project folder as its working directory. It
   finds `shaders\`, `assets\`, `config.toml` and `palettes.json` there or beside itself, as `stviz` finds `ROOT`.
-- From phase 5, `WAVEFORM_ENGINE=rust` (development only) makes the app start the Rust engine instead of Python, so
-  the two can be tried in the real app. From the switch it is the only engine.
-- An installed copy: `waveform-engine.exe` beside `WaveForm.exe`, `runtime\ffmpeg\` as now, no `runtime\python\` and
-  no `stviz\`.
+- From phase 5 the app on this branch starts it, and only it.
+- An installed copy: `waveform-engine.exe` and `waveform-speech.exe` beside `WaveForm.exe`, `runtime\ffmpeg\` as now, no
+  `runtime\python\` and no `stviz\`.
 
 ## 4. The same results
 
@@ -328,44 +328,59 @@ Then the owner is asked decision 3.
 
 ### Phase 6: lyric timing (2 to 4 sessions)
 
-Decision 1 sets the route; the default is CTranslate2 through `ct2rs`, the library faster-whisper runs on. Phase 6
-starts with its own spike: `ct2rs` built here, its Whisper loading the model already downloaded, one song heard.
+Decision 1 sets the route: CTranslate2, the library faster-whisper runs on. The plan was to build it through `ct2rs`. The
+spike found something better: the library as it is published, `ctranslate2.dll` 4.9.2 out of its package for Python, is the
+very file faster-whisper runs here, and it exports its C++ classes. So nothing of it is compiled (no CMake, no Intel
+libraries to build with), and the arithmetic cannot differ. `speech\src\bridge.cpp` (built with CTranslate2's own headers)
+calls the twelve functions it needs, `speech\ctranslate2.def` names them, and the DLL is loaded from the folder it was
+downloaded to. One thing is better than before: a passage Whisper can only guess at is sampled at random, and the seed is now
+always the same, so a song timed twice gets the same times.
 
-`waveform-speech.exe`: ffmpeg's 16 kHz decode as now; faster-whisper's log-mel features; the part of faster-whisper's
-`transcribe` that `timing.py` uses (beam 5, word times, no VAD, no conditioning on the text before, the language
-detected on 4 segments); `find_alignment` and its word merging; `place()`'s alignment of a written line. It answers the
-engine in JSON lines. `timing.py`'s own logic (matching, filling, doubts, writing the LRC) lives in `core::timing`.
+`waveform-speech.exe <library folder> <model folder>`: ffmpeg's 16 kHz decode as now; faster-whisper's log-mel features; the
+part of faster-whisper's `transcribe` that `timing.py` uses (beam 5, word times, no VAD, no conditioning on the text before,
+the language detected on 4 segments); its tokenizer (GPT-2's byte pairs, read from the model's `tokenizer.json`);
+`find_alignment` and its word merging; `place()`'s alignment of a written line. It answers the engine in JSON lines.
+`timing.py`'s own logic (matching, filling, doubts, writing the LRC) lives in `core::timing`.
 
-Shipping, as the speech packages ship now: not in the installer. It is built under its own tag (`speech-v<N>`) and
-published as a release asset; its SHA-256 is pinned in the engine's source, as the wheels' are today; it is downloaded
-with the model, on request, into `%LOCALAPPDATA%\WaveForm\speech`. The model files already there are used as they are.
-The new version deletes the old `packages-cp314` folder (the app downloaded it; it is not the owner's).
+Shipping: the program is 2 MB, so it goes in the installer, with Microsoft's C++ runtime beside it. The library (a 23 MB
+download, two files of it kept) and the model come on request into `%LOCALAPPDATA%\WaveForm\speech`, pinned by SHA-256. A
+copy that has them from a Python version downloads nothing: the model files are used as they are, the two DLLs are moved out
+of `packages-cp314`, and the rest of that folder (the app downloaded it; it is not the owner's) is deleted.
 
 *Done when* `dev timing-selfcheck` passes (`python -m stviz.timing`'s checks), and on every song with lyrics in its
 tags, the words heard and the times placed are within 4.2 of faster-whisper's.
 
 ### Phase 7: the switch (1 to 2 sessions)
 
-- The app. `engine.rs` finds `waveform-engine.exe`, and the problems view names it. `cache.rs` keys stills on the
-  engine's version instead of the times of `badge.py` and `cover.py`, and takes `ANALYSIS_V` from `waveform-core`
-  (no test needed to keep two numbers equal). `colors.rs` calls `waveform-core`'s colour arithmetic instead of
-  repeating it. The ignored tests make their synthetic songs with `dev synth-song`. Whether `ui\` joins the engine's
-  workspace is decided here.
-- Build and release. `build.ps1` builds `engine\` and stages `waveform-engine.exe`; the embeddable Python, pip and the
-  Python probe go (the probe becomes `waveform-engine.exe api info` with the bundled ffmpeg). `release.ps1` runs the
-  Rust acceptance (GPU, on this machine) in place of `tests\acceptance.py`, and its check for ignored files covers
-  `shaders` and `assets`. CI's engine job and the release workflow lose Python.
-- The installer. `[InstallDelete]` already replaces `stviz\` and `runtime\` whole. `CloseApplicationsFilter` adds
-  `waveform-engine.exe` and keeps `python.exe` (an upgrade from a Python version runs while one may be open).
-  `[UninstallDelete]` loses its Python lines.
-- An upgrade from 0.1.0.70, tried on a copy in a temp profile: settings, looks, drop lists, lyrics, colours and videos
-  all still there and in use; the stills made again once (a new analysis version).
-- The docs, in the same change: `CLAUDE.md` (Tools), `HANDOFF.md` (a new top section, and Commands),
-  `docs\SCENES.md` (the workflow's commands; "A look that needs a memory" becomes a Rust module),
-  `.claude\agents\art-director.md`, `docs\UI_PLAN.md` section 3, `README.md`, `THIRD-PARTY-NOTICES.md` (Python, numpy,
-  Pillow and moderngl out; the Rust crates in; CTranslate2 and Intel's libraries for the speech helper).
-- Removed: `stviz\`, `tests\*.py`, `tools\*.py`, `tools\parity\`, `requirements.txt`. `Make Videos.bat` starts
-  `waveform-engine make`.
+Prepared whole on the branch, so that the owner's word is all that is left:
+
+- The app. `engine.rs` starts `waveform-engine.exe` and the problems view names it; `cache.rs` keys stills on the engine
+  program's own time and size, so no version number is kept in two places; `colors.rs` calls `waveform-core`'s colour
+  arithmetic; the ignored tests make their synthetic songs with `dev synth-song`; a report (Save a report) takes the engine's
+  crash dumps too. `ui\` stays a project of its own, with `engine\core` as a path dependency: one workspace would change
+  nothing for anyone and put both under one lock file.
+- Build and release. `build.ps1` builds the three projects and stages `waveform-engine.exe`, `waveform-speech.exe` and
+  Microsoft's C++ runtime beside `WaveForm.exe`; the embeddable Python, pip and the Python probe are gone. The staged programs
+  are tried with nothing on the PATH but Windows and the bundled ffmpeg, and anything in the app folder that was not put there
+  stops the build. `release.ps1` runs every test, the GPU's and the app's real buttons too, in place of `tests\acceptance.py`;
+  its check for ignored files covers `shaders`, `assets` and `licenses`. CI and the release workflow have no Python.
+- The installer. `[InstallDelete]` takes away `stviz\`, `requirements.txt` and the Python engine's caches (65 MB a song);
+  `CloseApplicationsFilter` names the new programs and keeps `python.exe` (an upgrade from a Python version runs while one may
+  be open).
+- An upgrade of a copy of the installed WaveForm, in a temp folder with its own LOCALAPPDATA: settings, looks, drop lists,
+  lyrics and colours all still there and in use, the speech model taken over with nothing to download; the stills are made
+  again once.
+- The licences: `licenses\` holds the texts of the projects whose code was carried over (FreeType, Pillow, pocketfft, NumPy and
+  OpenBLAS, Python, faster-whisper, CTranslate2's headers), and goes into the installer; `THIRD-PARTY-NOTICES.md` says what
+  came from where.
+- The docs, in the same change: `CLAUDE.md` (Tools), `HANDOFF.md` (a new top section, with a table of what each Python file
+  became, and Commands), `docs\SCENES.md`, `.claude\agents\art-director.md`, `docs\UI_PLAN.md` section 3, `README.md`. What the
+  Python's docstrings explained (what a drop is, what each column of the hit table does and why, in the owner's words) is now
+  beside the Rust code.
+- Removed, in a commit of its own: `stviz\`, `tests\*.py`, `tools\*.py`, `tools\parity\`, `requirements.txt`, and the parts of
+  `dev` that only served the comparison. The commit before it still holds both engines and the harness. If `main`'s Python
+  engine changes before the merge: revert that commit, merge, port the change and check it with the harness, then revert the
+  revert.
 
 *Done when* all of that is checked and the owner says merge. A release follows when they ask for one.
 
@@ -379,7 +394,8 @@ engine made on `main` after the branch point is ported before the switch.
 - Each change on `main` to `stviz\`, `tests\` or `tools\` gets a row below, and a Rust port with its check. A change
   to `shaders\` needs nothing, unless it adds a uniform, a texture or a meta key the engine reads (in `common.glsl`,
   in `"post"`, or a new engine key such as `ring_hold` was): then the Rust engine supplies it.
-- The reference is `stviz\` as it is on this branch after the last merge.
+- The reference is `stviz\` as it is on this branch after the last merge; once it is removed here (phase 7), a merge that
+  touches it conflicts, which is the sign that something is left to port.
 
 | main commit | What changed in the engine | Ported in | Checked |
 |---|---|---|---|
@@ -396,7 +412,7 @@ engine made on `main` after the branch point is ported before the switch.
 | `main` keeps changing the engine | The ledger and the daily merge (section 6); decision 2. |
 | Covers, text or lyric pictures look different | Pillow's and FreeType's own rules are ported (4.4) and measured on every song. Only a difference that shows goes to the owner, as stills side by side. |
 | The GL context is not moderngl's (version, profile, defaults) | Phase 1 renders the same frames from the same inputs before anything else is ported. |
-| The speech helper does not build (CMake, C++, Intel's libraries) or hears differently | Phase 6 starts with its own spike; candle is the fallback (decision 1). |
+| The speech helper does not build (CMake, C++, Intel's libraries) or hears differently | Phase 6 starts with its own spike (it found that nothing of CTranslate2 needs building); candle was the fallback (decision 1). |
 | Work on looks stalls while the tools change | The commands keep their shape (`preview still <look> --at drop`); the docs change in the same commit as the switch; until then the Python tools work on main as always. Study scripts that import `stviz` (agents' own, in `previews\wip` and the design skills) read `dev dump` instead. |
 | The upgrade of installed copies loses something | Phase 7's upgrade test on a copy. The owner's files are read and written as before. |
 | A bug Python did not have | The acceptance and API suites are ported whole before the switch and run before every release, as now. |
@@ -416,8 +432,8 @@ engine made on `main` after the branch point is ported before the switch.
 
 The defaults hold until the owner says otherwise.
 
-1. **Lyric timing.** (a) CTranslate2 through Rust (`ct2rs`): the model files already downloaded and the same
-   arithmetic as now, so the same times; C++ inside, as ffmpeg is; a separate download of tens of MB, as the speech
+1. **Lyric timing.** (a) CTranslate2 (its published library, phase 6): the model files already downloaded and the same
+   arithmetic as now, so the same times; C++ inside, as ffmpeg is; a separate download of 23 MB, as the speech
    packages are now. (b) candle: Rust all through; slower on the CPU, a new 1.6 GB model to download (candle cannot
    read CTranslate2's), and the times checked again by ear. whisper.cpp was looked at too: C++ as well, a new model,
    and no ready way to align a written line. **Default (a).**
@@ -436,7 +452,7 @@ The defaults hold until the owner says otherwise.
 |---|---|
 | `python -m stviz.analyze --selftest` | `waveform-engine dev selftest` |
 | `python tests\acceptance.py` | `cargo test --release -- --include-ignored` in `engine\` (the GPU tests run on this machine, not in CI) |
-| `python tests\api_test.py` | `cargo test --release --test api -- --ignored` in `engine\` |
+| `python tests\api_test.py` | the same command (`engine\cli\tests\engine.rs` is the API's part) |
 | `python tools\drop_score.py --songs A --songs B --labels L --compare C` | `waveform-engine dev drop-score`, with the same options |
 | `python -m stviz.api info` | `waveform-engine api info` |
 | `python -m stviz.preview still <look> --song <song> --at drop --out x.png` | `waveform-engine preview still <look> --song <song> --at drop --out x.png` |

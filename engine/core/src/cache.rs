@@ -1,7 +1,5 @@
-//! The analysis kept on disk (stviz/preview.py's cache: heard, analysis, kept_drops, features), in the Rust engine's
-//! own folder (.cache\analysis-rs) and format. What it hands out is what Python's hands out: a song's listening once
-//! per file and trim, its PCM and low-passed copy rounded to float16 (also the first time), and a small file per drop
-//! list.
+//! The analysis kept on disk (.cache\analysis-rs): a song's listening once per file and trim, its PCM and low-passed copy
+//! rounded to float16 (also the first time), and a small file per drop list.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -16,7 +14,7 @@ use crate::analysis::project::{Features, project};
 use crate::analysis::{RATE, ms_of};
 use crate::config;
 
-/// The Rust cache's own version: bump when the analysis changes what it computes (as preview._CACHE_V).
+/// The cache's own version: bump it when the analysis changes what it computes.
 pub const ANALYSIS_V: u32 = 1;
 const MAGIC: &[u8; 4] = b"WFH1";
 pub const UNUSED_DAYS: u64 = 60;

@@ -1,5 +1,25 @@
-//! Choose a look for a song: main scene (world), optional drop scene, ring style, palette, seed (stviz/looks.py says how
-//! and why). The same draws from the same generator pick the same looks as Python's.
+//! Choose a look for a song: main scene (world), optional drop scene, ring style, palette, seed.
+//!
+//! Given the song's mood (crate::mood), the main scene is the one that fits it: the nearest on the (energy, brightness) map in
+//! each scene's meta. Scenes used for the last few songs step aside so a batch does not look all the same. The ring style comes
+//! from the world's own "rings" list and follows the song's energy the same way.
+//!
+//! A look can also be asked for (make --look, the menu): "random" is the above, "default" is the channel's own look
+//! (config.toml [look] default: the badge with the bars round it and the cover as a faint backdrop), or one visual by name. The
+//! channel looks (emblem and the numbered versions of Default) have the role "optin": they are never picked by the program. Nor
+//! is a "legacy" visual (ridgeline): retired, kept, there when asked for by name.
+//!
+//! config.toml [look]:
+//!
+//! - pin: {song title: scene} decides outright (unless a look was asked for).
+//! - title_pairing (default false, or --pair-titles): a song whose title has a scene's affinity word at a word start gets that
+//!   scene, if the scene was not used for one of the last 3 songs.
+//! - circle = false: every song gets the ring style "none" (disc, rim and shared effects only).
+//! - rings: {world: style}: that world's ring, when its "rings" list has it (the app's Ring row, user.json).
+//!
+//! Without a mood, shuffle bags give variety: no scene or ring style repeats until every one has been used. Palettes come from
+//! the album cover, or from their own bag. The generator is Python's (crate::random): a seed drew the same looks when this was
+//! Python.
 
 use std::path::Path;
 

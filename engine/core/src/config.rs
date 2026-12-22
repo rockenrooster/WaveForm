@@ -1,6 +1,9 @@
-//! The settings every entry point runs with (stviz/config.py): config.toml, then user.json, then what the caller
-//! overrides. Later sources win; tables merge key by key, lists and plain values are replaced whole. The settings are
-//! kept as a JSON value in the order the files have them, as Python's dict keeps it.
+//! The settings every entry point runs with: config.toml, then user.json, then what the caller overrides.
+//!
+//! config.toml is written by hand and keeps its comments. user.json (beside it, optional) is written by programs: the desktop
+//! app saves the owner's choices there, in the same shape as config.toml (only the keys it changes). overrides is one run's own
+//! choices (a job from the app). Later sources win; tables merge key by key, lists and plain values are replaced whole. The
+//! settings are kept as a JSON value in the order the files have them.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +12,7 @@ use serde_json::{Map, Value, json};
 /// The song files read (a songs folder, songs added).
 pub const EXTS: [&str; 5] = ["flac", "m4a", "mp3", "mp4", "wav"];
 
-/// Keys added after config.toml was first written, with the value that changes nothing (config.DEFAULTS).
+/// Keys added after config.toml was first written, with the value that changes nothing.
 pub fn defaults() -> Value {
     json!({
         "timing": {"drops": true},
@@ -26,8 +29,9 @@ pub fn defaults() -> Value {
     })
 }
 
-/// `merge(base, over)`: over laid on base, in place: tables key by key, everything else replaced. An error when over
-/// puts a plain value where base has a table, or a table where base has a plain value.
+/// over laid on base, in place: tables key by key, everything else replaced. An error when over puts a plain value where base
+/// has a table (a hand-edited "video": "high" would break every later look at cfg["video"]), or a table where base has a plain
+/// value.
 pub fn merge(base: &mut Value, over: &Value) -> Result<(), String> {
     let Value::Object(over) = over else { return Err("settings must be a table".into()) };
     let Value::Object(base) = base else { return Err("settings must be a table".into()) };
@@ -107,7 +111,7 @@ pub fn normpath(path: &str) -> String {
     if out.is_empty() { ".".into() } else { out }
 }
 
-/// `load(overrides, root, user)`: the settings (user=false: config.toml alone).
+/// The settings (user = false: config.toml alone).
 pub fn load(root: &Path, overrides: Option<&Value>, user: bool) -> Result<Value, String> {
     let mut cfg = defaults();
     let text = std::fs::read_to_string(root.join("config.toml")).map_err(|e| format!("{}: {e}", root.join("config.toml").display()))?;
@@ -134,8 +138,8 @@ pub fn load(root: &Path, overrides: Option<&Value>, user: bool) -> Result<Value,
     Ok(cfg)
 }
 
-/// `replace(src, dst)`: rename over dst, tried again for a moment while Windows refuses it (another process has dst
-/// open), 20 times 50 ms apart.
+/// Rename over dst, tried again for a moment while Windows refuses it because another process has dst open (every engine
+/// command reads user.json; info reads looks.json): 20 times, 50 ms apart.
 pub fn replace(src: &Path, dst: &Path) -> std::io::Result<()> {
     let mut last = None;
     for k in 0..20 {
@@ -153,7 +157,8 @@ pub fn replace(src: &Path, dst: &Path) -> std::io::Result<()> {
     Err(last.unwrap())
 }
 
-/// `write_atomic(path, data)`: written whole or not at all: a temp file beside it, flushed to disk, renamed over it.
+/// Written whole or not at all: a temp file beside it, flushed to disk, renamed over it. A crash, a killed process or two
+/// writers at once never leave half a file (user.json, looks.json, a sidecar, a picture).
 pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(dir) = path.parent() {
@@ -201,7 +206,7 @@ fn real(path: &Path) -> String {
     }
 }
 
-/// `inside(path, folder)`: path is folder or somewhere inside it (case and `..` ignored, as Windows does).
+/// path is folder or somewhere inside it (case and `..` ignored, as Windows does).
 pub fn inside(path: &Path, folder: &Path) -> bool {
     let (p, f) = (real(path), real(folder));
     p == f || p.starts_with(&format!("{}\\", f.trim_end_matches(['\\', '/'])))
@@ -226,9 +231,10 @@ fn look_names(root: &Path) -> std::collections::HashSet<String> {
     titles.chain(crate::scenes::scene_files(root, true)).map(|n| n.to_lowercase()).collect()
 }
 
-/// {song: its video} for the songs that have one in out_dir: under the song's own name, else another video of it
-/// ("Song (Opal).mp4", "Song (Opal 2).mp4"), the newest. Only a look's name counts in the brackets: "Unseen (Halloween
-/// Edition)" is a song of its own, not Unseen made again.
+/// {song: its video} for the songs that have one in out_dir: under the song's own name, else another video of it ("Song
+/// (Opal).mp4", "Song (Opal 2).mp4"), the newest, as when the first was moved or deleted (the owner: "Not made" wanted to make
+/// again a song that had only "Unseen (Halloween Edition) (Nebula).mp4"). Only a look's name counts in the brackets: "Unseen
+/// (Halloween Edition)" is a song of its own, not Unseen made again.
 pub fn made(root: &Path, out_dir: &Path, songs: &[PathBuf]) -> std::collections::HashMap<PathBuf, PathBuf> {
     let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let files: Vec<(String, PathBuf)> =

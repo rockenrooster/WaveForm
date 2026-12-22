@@ -1,6 +1,9 @@
-//! The badge's motion in loud passages (stviz/badge.py): bass sets its resting size, kicks move it from there, with
-//! held notes softened and quieter copies of the song's own kicks found by their shape. Built once a song from the
-//! same analysis as the picture; every decision made from each kick's own tick at FINE, as Python makes it.
+//! The badge's motion in loud passages: bass sets its resting size, kicks move it from there. Built once a song from the same analysis
+//! as the picture. Its extra matches belong only to the badge: they never move a drop, add a ring, flash the lights or push the camera.
+//!
+//! Every decision (a held note softened, a kick next to a drop's ring, a quieter copy of a kick found) is made from each kick's own
+//! tick at FINE and the analysis' own length and 60 Hz bass, and only then put on the video's frames: the badge does the same at every
+//! frame rate (docs/AUDIO_TIMING_REVIEW.md 4).
 
 use crate::analysis::curves::env_f32;
 use crate::analysis::hits::band;
@@ -10,7 +13,8 @@ use crate::fft::Rfft;
 use crate::motion::Row;
 use crate::np::{self, Mode};
 
-/// `_punch(f)`: (the 90-250 Hz body of the low-passed mono at 1200 Hz, its 10 ms power at 240 Hz in dB, the mono's).
+/// (the 90-250 Hz body of a kick at 1200 Hz, its 10 ms power at 240 Hz in dB, the low-passed mono's). The oscilloscope already has
+/// low-passed mono, with 4096 samples of padding at each end; a box average before decimation further suppresses high frequencies.
 fn punch(f: &Features) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let rate = FINE * 5;
     let step = SR / rate;
@@ -44,7 +48,7 @@ fn punch(f: &Features) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     (y, db, low)
 }
 
-/// `_locmax` of a double curve.
+/// hits::locmax of a double curve.
 fn locmax64(o: &[f64], r: usize) -> Vec<usize> {
     let n = o.len();
     (0..n)
@@ -70,7 +74,9 @@ fn unit(v: &[f64]) -> Vec<f64> {
     v.iter().map(|x| x / d).collect()
 }
 
-/// `_recover(f, weights, known, wave, db)`: quieter repetitions of the song's own kicks, [(tick at FINE, weight)].
+/// Quieter repetitions of the song's own kicks, even between beats: [(tick at FINE, weight)]. A held bass can hide the low-end jump, and
+/// there may be no click at all: so the shape of each short, prominent punch is compared with two or more separate known kicks. A beat
+/// position or a peak in the bass alone is not enough. known: the kicks' own ticks at FINE, in time order; weights: theirs.
 fn recover(f: &Features, weights: &[f64], known: &[i64], wave: &[f64], db: &[f64]) -> Vec<(i64, f64)> {
     if weights.iter().filter(|&&w| w >= 0.60).count() < 2 {
         return Vec::new();
@@ -151,7 +157,7 @@ fn recover(f: &Features, weights: &[f64], known: &[i64], wave: &[f64], db: &[f64
     out
 }
 
-/// `kick_weights(f, hits)`: one weight per attack frame, held notes softened, quieter copies found.
+/// One weight per attack frame, held notes softened, quieter copies found. The hit table stays as it is for the camera and the lights.
 pub fn kick_weights(f: &Features, tab: &[Row]) -> Vec<f32> {
     let mut weights = vec![0f32; f.n];
     let kicks: Vec<&Row> = tab.iter().filter(|r| r[5] > 0.0).collect();
@@ -209,7 +215,7 @@ pub fn kick_weights(f: &Features, tab: &[Row]) -> Vec<f32> {
     weights
 }
 
-/// `motion(f, hits)`: (the loud-section radius change, before scene and song gain; the kicks' weights).
+/// (the loud-section radius change, before scene and song gain; the kicks' weights).
 pub fn motion(f: &Features, tab: &[Row]) -> (Vec<f32>, Vec<f32>) {
     let bass = env_f32(f.get("bass"), 0.080, 0.090, f.fps);
     let weights = kick_weights(f, tab);

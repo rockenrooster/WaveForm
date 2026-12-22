@@ -1,5 +1,5 @@
-//! GPU core (stviz/gl.py): scene shader(s) -> bloom -> composite -> RGB bytes ready for ffmpeg. All of the look lives in
-//! shaders/. This only moves data: uniforms and textures in, pixels out. The whole per-frame API is Engine::frame().
+//! GPU core: scene shader(s) -> bloom -> composite -> RGB bytes ready for ffmpeg. All of the look lives in shaders/. This only moves
+//! data: uniforms and textures in, pixels out. The whole per-frame API is Engine::frame().
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,10 @@ use crate::gl::{Kind, Program, Target, Texture};
 use crate::lyrics::Track;
 use crate::shaders::{self, FULL, STRIPS};
 
-/// Per-scene post settings (a scene's meta "post" overrides any of these); stviz/gl.py says what each is.
+/// Per-scene post settings (a scene's meta "post" overrides any of these; between two scenes they are mixed). punch: the house zoom-in
+/// on each kick, times this (0: none, for a world whose camera flies: there it reads as the camera jolting forward). punch_impact: the
+/// same for a drop's zoom (1 unless a world asks for none: whole-scene zoom can read as camera shake, and the kick's and the drop's
+/// light do the work). flash: the drop's white flash times this (Voltage: its own strikes are the flash). ca: chromatic aberration.
 #[derive(Clone, Copy, Debug)]
 pub struct Post {
     pub bloom: f64,
@@ -71,20 +74,22 @@ impl Post {
     }
 }
 
-/// House style: reactions every scene gets for free, so even a quiet scene lands the big moments. Everything a kick does is
-/// scaled by how big the moment is (motion::hit_gain).
+/// House style: reactions every scene gets for free, so even a quiet scene lands the big moments. Everything a kick does is scaled by
+/// how big the moment is (motion::hit_gain): the owner found the old flat reactions "too much in quiet parts and quiet songs and not
+/// enough in big drops".
 mod house {
-    /// zoom-in on a kick at full size, fraction of the frame
+    /// zoom-in on a kick at full size (the song's heaviest kicks inside a drop of an intense song), fraction of the frame. Was 0.019:
+    /// "camera shake/zoom for normal kicks is still a little much, reduce 35%"
     pub const PUNCH: f64 = 0.0124;
     /// ... and on a drop impact
     pub const PUNCH_IMPACT: f64 = 0.045;
-    /// white flash on drop impact
+    /// white flash on drop impact (hides the scene cut)
     pub const FLASH: f64 = 1.0;
     /// resting chromatic aberration at the corners, uv units
     pub const CA: f64 = 0.0015;
     pub const CA_KICK: f64 = 0.006;
     pub const CA_IMPACT: f64 = 0.02;
-    /// bloom pump at full size
+    /// bloom pump at full size. Not more: on a bright scene it lifts the whole frame on every kick (preview qa, "flash")
     pub const BLOOM_KICK: f64 = 0.14;
     pub const BLOOM_IMPACT: f64 = 0.8;
     /// exposure dip while a drop builds
@@ -92,10 +97,14 @@ mod house {
     pub const BUILD_VIGNETTE: f64 = 0.25;
     pub const BUILD_DESAT: f64 = 0.15;
     pub const GRAIN: f64 = 0.018;
+    /// share of the frame's bloom screened over the album cover, so a hot ring glows onto it
     pub const COVER_HAZE: f64 = 0.3;
 }
 
-/// How much of a kick's light a world shows, unless its meta says ("kick_light").
+/// How much of a kick's light a world shows: its u_kick, the bloom pump and the colour fringe on a kick are all times this. 0.75 since
+/// the owner asked for "less intense normal kick brightness changes, maybe 25% less" in the channel look and then "apply same 25%
+/// reduction as we did to default to rest of them". A world that is tuned by hand says its own in meta "kick_light" (emblem: 1, its
+/// numbers already hold the reduction). The drop's ring is not a kick: it comes from u_hits and is untouched.
 pub const KICK_LIGHT: f64 = 0.75;
 
 /// A scene compiled for one engine, with the textures it draws into.
@@ -513,7 +522,9 @@ impl Engine {
             }
         }
         // A world may bring a soft drop in gradually (meta "soft_rise", seconds): the drop's light in the world and the
-        // engine's flash, bloom, colour fringe and drop zoom swell in over that long, and a build-up lets go over it.
+        // engine's flash, bloom, colour fringe and drop zoom swell in over that long, and a build-up lets go over it, where a drop
+        // lands in one frame. Nebula (the owner: its soft drop's flash "should be more soft/gradual", "only for nebula"). A main
+        // drop always lands in one.
         let rise = a.meta.num("soft_rise", 0.0);
         if rise > 0.0
             && let Some(fa) = motion::soft_drop_start(f, i)

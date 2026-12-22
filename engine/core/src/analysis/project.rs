@@ -1,5 +1,6 @@
-//! What the analysis heard and the drops found, on a video's frames (`analyze.project`, `Features`): the continuous
-//! curves read at each frame's moment, every event put on its nearest frame once, the envelopes built on those frames.
+//! What the analysis heard and the drops found, on a video's frames (Features): the continuous curves read at each frame's moment,
+//! every event put on its nearest frame once, the envelopes built on those frames. The spectrum stays at RATE (spec_slab reads it in
+//! seconds).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -150,7 +151,7 @@ pub fn drop_scalars(events: &[(usize, usize, bool)], fps: usize, n: usize) -> (V
     (env_f32(&mask, 0.06, 1.2, fps), build, impact)
 }
 
-/// `project(h, part, fps)`.
+/// What listen() heard and drop_part() found, on the frames of a video at fps.
 pub fn project(h: &Arc<Heard>, part: &Part, fps: usize) -> Features {
     assert!(SR.is_multiple_of(fps), "fps must divide 48000 (24, 25, 30, 50, 60)");
     let n = frame_at(h.n_out as i64, RATE, fps).max(1) as usize;
@@ -218,8 +219,11 @@ pub fn project(h: &Arc<Heard>, part: &Part, fps: usize) -> Features {
     }
 }
 
-/// `drop_mix(f, share, min_len)`: how much of the drop scene is on screen, 0..1 a frame: the opening of each drop, at
-/// most `share` of the song, cut in at once and eased out over about 2.5 s, leaving on a strong hit.
+/// How much of the *drop scene* is on screen, 0..1 a frame (0: the main scene).
+///
+/// It shows off the opening of each drop instead of the whole of it, so the main scene keeps at least 1 - share of the screen time:
+/// the drop scene stays a reward, not the new normal. It cuts in within about 4 frames (the impact flash hides the cut) and eases
+/// back out over about 2.5 s, on the drops' own frames, leaving on a strong hit.
 pub fn drop_mix(f: &Features, share: f64, min_len: f64) -> Vec<f32> {
     let mut mask = vec![0f32; f.n];
     if f.events.is_empty() {

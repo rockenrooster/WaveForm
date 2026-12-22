@@ -1,4 +1,4 @@
-//! Title card: song title and artist in the bottom-left corner (stviz/overlay.py).
+//! Title card: song title and artist in the bottom-left corner.
 
 use std::path::Path;
 use std::sync::Arc;

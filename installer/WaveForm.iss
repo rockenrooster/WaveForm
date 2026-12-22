@@ -1,4 +1,4 @@
-; WaveForm: the app, its engine and the engine's own Python and ffmpeg, installed for the current
+; WaveForm: the app, its engine, the program that times lyrics and their own ffmpeg, installed for the current
 ; user (no administrator rights), so the app can update itself silently and the engine can write
 ; its settings, looks and videos beside itself.
 #define AppName "WaveForm"
@@ -34,7 +34,8 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
-CloseApplicationsFilter={#ExeName},python.exe,ffmpeg.exe
+; python.exe: the engine of the versions before this one, which an update may find at work.
+CloseApplicationsFilter={#ExeName},waveform-engine.exe,waveform-speech.exe,python.exe,ffmpeg.exe
 RestartApplications=no
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany=StaticTrapeze
@@ -49,9 +50,13 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 ; The program's own folders are replaced whole, so a file a new version no longer has (a retired
 ; scene, an old package) cannot linger. user.json, looks.json, state.json and output\ are the
 ; owner's and are never touched.
-Type: filesandordirs; Name: "{app}\stviz"
 Type: filesandordirs; Name: "{app}\shaders"
 Type: filesandordirs; Name: "{app}\runtime"
+; What the Python engine of earlier versions had: itself, and its analyses and covers (caches: made again when needed).
+Type: filesandordirs; Name: "{app}\stviz"
+Type: files; Name: "{app}\requirements.txt"
+Type: filesandordirs; Name: "{app}\.cache\analysis"
+Type: filesandordirs; Name: "{app}\.cache\covers"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -65,7 +70,6 @@ Filename: "{app}\{#ExeName}"; Description: "Launch {#AppName}"; Flags: nowait po
 Filename: "{app}\{#ExeName}"; Flags: nowait skipifnotsilent
 
 [UninstallDelete]
-; What the engine wrote that is not the owner's: compiled Python and the analysis cache.
-Type: filesandordirs; Name: "{app}\stviz\__pycache__"
+; What the engine wrote that is not the owner's: its caches.
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\.cache"

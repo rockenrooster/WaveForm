@@ -1,5 +1,7 @@
-//! The picture of a line of lyrics (stviz/lyrics.py, Track.pic): its letters, a tight blur for the shadow and a wide one
-//! for the glow, as the final pass reads them (shaders/post/composite.glsl).
+//! The picture of a line of lyrics: its letters, a tight blur for the shadow and a wide one for the glow, as the final pass
+//! reads them (shaders/post/composite.glsl). Each word glows on its own as it is sung: B holds the glow of the 1st, 3rd, 5th
+//! ... word, A of the 2nd, 4th ... So a word's glow never carries its neighbours' (one not shown yet would show through it),
+//! and nothing has to be cut out of a shared glow, which is what drew boxes round the words.
 
 use crate::pil::Img;
 use crate::text::{Face, fit};

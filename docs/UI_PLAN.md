@@ -9,8 +9,9 @@ Read `HANDOFF.md` first (the whole project, its rules, where everything is). Thi
 ## 1. What it is
 
 One window that does what `Make Videos.bat` does today, without typing: pick songs, pick a look, press Render,
-watch it happen. Plus the options the owner asked for. The app draws nothing of the videos itself: the Python
-engine in this folder does all of that, and the app drives it as a child process.
+watch it happen. Plus the options the owner asked for. The app draws nothing of the videos itself: the
+engine in this folder does all of that, and the app drives it as a child process. (The engine was Python until 2026-12;
+it is Rust now, `engine\`, and speaks the same contract: `docs/RUST_PORT_PLAN.md`.)
 
 The owner is not a programmer in this role: they follow from a phone and send short notes. The app has to be
 obvious without a manual. Their taste, from two days of notes on the visuals: clean, calm, nothing "too much",
@@ -25,18 +26,18 @@ is a new plan.
 |---|---|---|
 | Language | Rust | The owner's choice. |
 | Toolkit | `eframe`/`egui` | Rust only, quick to iterate, easy to theme, shows images, testable with screenshots. A native Win32 UI (the owner's FastTaskMgr route) is lighter but several times the work, and nothing here needs it: the app idles next to a renderer that uses the whole GPU. Check the current crate versions before starting (`cargo search eframe`); do not trust version numbers from memory. If egui turns out unable to give the look in section 5, say so before switching. |
-| Engine link | child process, JSON lines | The engine already speaks it: `python -m stviz.api` (section 3). No Python embedded in the app, no ports, no server. |
+| Engine link | child process, JSON lines | The engine already speaks it: `waveform-engine api` (section 3). A crash in the graphics driver takes down only the engine; no ports, no server. |
 | Where it lives | `ui/` in this folder (a Cargo package), built to `WaveForm.exe` in the project root | The exe finds the engine beside itself. |
-| Settings | the engine's `user.json`, written only through `stviz.api settings` | One place for settings, checked by the engine. The app keeps only its own window state (`ui/state.json` or `%LOCALAPPDATA%\WaveForm`). |
+| Settings | the engine's `user.json`, written only through `waveform-engine api settings` | One place for settings, checked by the engine. The app keeps only its own window state (`ui/state.json` or `%LOCALAPPDATA%\WaveForm`). |
 | Name | WaveForm | The folder's name. Working title: the owner may change it; keep it in one constant. |
 
-## 3. The engine contract (`stviz/api.py`, tested by `tests/api_test.py`)
+## 3. The engine contract (`engine\cli\src\api.rs`, tested by `engine\cli\tests\engine.rs`)
 
-Run with the project's interpreter and the project folder as working directory:
+Run with the project folder (or the installed app's) as working directory:
 
-    .venv\Scripts\python.exe -m stviz.api <command>
+    waveform-engine.exe api <command>
 
-Every line on stdout is one UTF-8 JSON object. Nothing else is written there. stderr is tracebacks: log it, never
+Every line on stdout is one UTF-8 JSON object. Nothing else is written there. stderr is for the log: keep it, never
 parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request was wrong (one
 `{"event":"error","message":...}` says why, in words fit to show). Requests go in on stdin as one JSON object.
 
@@ -49,11 +50,11 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 | `covers` | `{"out_dir", "size"}` | `{"title", "path"}` per song, then `{"event":"end","count"}` |
 | `settings` | settings object | `{"saved", "settings"}`: user.json keeps what differs from config.toml (so a later default still arrives) and what was chosen before until it is changed back to the default, and the drops placed in the app; a quality or default look that no longer exists is let go; a videos folder in the songs folder is refused |
 | `timeline` | `{"song", "points"}` | `{"title", "seconds", "level": [0..1], "hits": [[s, strength]], "found": [{"t", "main"}], "pinned", "source"}` |
-| `colors` | `{"song"}`, or `{"song", "set": {...} \| null}` | what the song's colours start from (`cover`, `emblem`, `palettes`: five `#rrggbb` each), its own (`colors`, user.json `colors`) and the tested `lightness` per stop; with `set`, saves its own (`from`, `hue` -180..180, `vivid` 0..2, `stops`: five colours or null, `badge`, `react`: the song's own camera, kick_light, flash 0..2; `stviz.cover.tuning`) -> `{"saved", "colors"}`. A `still` item's `colors` draws it with colours not saved yet |
+| `colors` | `{"song"}`, or `{"song", "set": {...} \| null}` | what the song's colours start from (`cover`, `emblem`, `palettes`: five `#rrggbb` each), its own (`colors`, user.json `colors`) and the tested `lightness` per stop; with `set`, saves its own (`from`, `hue` -180..180, `vivid` 0..2, `stops`: five colours or null, `badge`, `react`: the song's own camera, kick_light, flash 0..2; `waveform_core::colors`) -> `{"saved", "colors"}`. A `still` item's `colors` draws it with colours not saved yet |
 | `encoders` | `{}` | `{"gpu": {"maker", "codec"} \| null}`: the graphics card encoder a render would use with `video.encoder` "gpu" (NVIDIA, AMD, Intel: the first whose test encode decodes right; a second or two) |
 | `drops` | `{"song", "drops": [73.4, "113.0 soft"] \| null}` | `{"saved", "pinned", "source"}`: the song's list goes to user.json `drops` and wins over config.toml's; `[]` means no drops; null removes it |
 | `audio` | `{"song", "start", "seconds", "out"}` | `{"path", "start", "seconds"}`: that stretch as a WAV (at most 900 s: the timing editor takes the whole song), to listen round a drop |
-| `lyrics` | `{"song"}` and a change: `text`, `on`, `style`, `skip_parens`, `time`, `timing: {"lines"}` (a timing by hand), `forget_timing` | the song's lyrics as they stand: `lines`, `timed` (auto, hand, own or null), `timed_lines` (every line with `t0` or null, `words`, `end`, `check`), `written_lines`, `marked`, `before`, ... (the docstring of `stviz/api.py lyrics`) |
+| `lyrics` | `{"song"}` and a change: `text`, `on`, `style`, `skip_parens`, `time`, `timing: {"lines"}` (a timing by hand), `forget_timing` | the song's lyrics as they stand: `lines`, `timed` (auto, hand, own or null), `timed_lines` (every line with `t0` or null, `words`, `end`, `check`), `written_lines`, `marked`, `before`, ... (the words above `lyrics` in `engine\cli\src\api_lyrics.rs`) |
 
 `info.songs[]`: `title`, `file`, `done` (has a video), `video` (its path or null), `look` (the saved look or
 null: `main`, `circle`, `palette`, `seed`), `drops` (the owner's list for the song or null).
@@ -109,8 +110,8 @@ empty object puts everything back to `config.toml`. `timing.drops: false` turns 
 detection for every song (the app no longer offers it: drops are per song in the Drops sheet; it only offers to
 turn it back on). `react` values are multipliers from 0 to 2.
 
-If the app needs something the engine does not say, add it to `stviz/api.py`, its docstring, this section and
-`tests/api_test.py` together. Do not read the engine's files (`looks.json`, sidecars, `config.toml`) from Rust.
+If the app needs something the engine does not say, add it to `engine\cli\src\api.rs`, this section and
+`engine\cli\tests\engine.rs` together. Do not read the engine's files (`looks.json`, sidecars, `config.toml`) from Rust.
 
 ## 4. How the app is put together
 
@@ -122,7 +123,7 @@ If the app needs something the engine does not say, add it to `stviz/api.py`, it
       src/theme.rs       every colour, size and radius in one place
       src/views/         songs.rs  looks.rs  run.rs  settings.rs  problems.rs
       src/cache.rs       pictures on disk: covers and look stills, keyed and aged
-      assets/            the app icon (icon.png, WaveForm.ico; tools\app_icon.py draws them, not the channel emblem), fonts if any are bundled
+      assets/            the app icon (icon.png, WaveForm.ico; `waveform-engine dev app-icon` draws them, not the channel emblem), fonts if any are bundled
 
 - The UI thread never waits for the engine. `engine.rs` owns the process and a thread per pipe; it sends typed
   messages over a channel and asks egui for a repaint. One render process at a time; `still` and `covers`
@@ -132,8 +133,9 @@ If the app needs something the engine does not say, add it to `stviz/api.py`, it
   ends that one (and its batch), and the spare takes over. Stop, 90 s with nothing asked or a failure end them.
 - No panic may take the window down while a render runs: no `unwrap` on anything that comes from the engine or
   the disk. A line that is not JSON is logged and skipped.
-- The engine is found at `<exe folder>\.venv\Scripts\python.exe` with `<exe folder>` as working directory; when
-  it is not there, the problems view says so and offers a folder picker (stored in the app's own state).
+- The engine is `<exe folder>\waveform-engine.exe` (in a development folder `engine\target\release\waveform-engine.exe`
+  first), with `<exe folder>` as working directory; when it is not there, the problems view says so and offers a folder
+  picker (stored in the app's own state).
 - Pictures: `covers` once per start into the cache (it skips what is there). Look stills are made on demand,
   one at a time, 640x360, and kept on disk keyed by song title, visual id, moment and the modified time of
   `shaders/scenes/<id>.glsl`, so a changed shader gets a new picture and nothing else is redone.
@@ -267,8 +269,8 @@ the song at a moment on the left, on the right where the colours start from (the
 palettes, each as five chips; the look's own is the one outlined while the song has none), Hue and Vividness, and
 the five colours in a row (each a colour picker; one picked shows "× ", which lets it follow again). Saved 350 ms
 after a change has settled; the still lane draws the picture with those colours (`StillItem.colors`), and the Look
-column asks only for that picture while the sheet is open. `ui/src/colors.rs` repeats the engine's arithmetic for
-the chips; `tests/api_test.py` and its tests share one example. A colour picked brighter than the looks were made
+column asks only for that picture while the sheet is open. The chips are worked out with the engine's own arithmetic
+(`ui/src/colors.rs` calls `waveform_core::colors`). A colour picked brighter than the looks were made
 for (Oklab lightness 0.12 over the stop's, or a background over 0.30) is said in amber. Under the picture, "In the
 middle of the Default looks" (the owner: "an option to replace the emblem with cover art, default waveform or
 something else, off by default"): As in Settings, the song's cover, WaveForm's badge or a picture; it is the song's
@@ -292,13 +294,13 @@ time (the owner: a way to "delete" a line "if its way to short or has overlappin
 ## 6. Order of work, and how to know each step is done
 
 1. **Skeleton.** The window, the theme, `engine.rs`, `info` on start, the problems view. *Done when* the window
-   lists 38 songs with "25 made", and renaming `.venv` shows the problems view instead of a crash.
+   lists 38 songs with "25 made", and taking the engine away shows the problems view instead of a crash.
 2. **Songs.** List, covers, search, selection, the three buttons. *Done when* 38 covers show within three seconds
    of a second start and selection survives a search.
 3. **Look.** The segmented control, the gallery with its cache, the large picture. *Done when* picking a song
    fills the gallery tile by tile without the window stalling, and a second visit is instant.
 4. **Render.** Job, events, progress, Stop, the finished list. *Done when* a draft render of one song runs to the
-   end from the app; Stop in the middle leaves no `ffmpeg.exe` or `python.exe` behind and the next render of that
+   end from the app; Stop in the middle leaves no `ffmpeg.exe` or `waveform-engine.exe` behind and the next render of that
    song works; a song that fails shows why and the batch goes on.
 5. **Settings.** The sheet, saved through the engine. *Done when* turning Find drops off and rendering shows
    `"rings":[]` in the `look` event, and Reset puts `info.settings` back to what `config.toml` says.
@@ -306,8 +308,8 @@ time (the owner: a way to "delete" a line "if its way to short or has overlappin
    a release build copied to `WaveForm.exe` in the project root, a section in `README.md`.
 
 Check each step by running the app and looking at it: screenshots at 100 % and 150 %, compared with section 5.
-A step is not done because it compiles. `python tests\api_test.py` and `python tests\acceptance.py` must still
-pass at the end (they test the engine; the app must not have needed to break it).
+A step is not done because it compiles. The engine's own tests (`cd engine; cargo test --release -- --include-ignored`)
+must still pass at the end (the app must not have needed to break it).
 
 ### Status (2026-12-08): every step built, each "done when" checked
 
@@ -341,6 +343,6 @@ They are in `HANDOFF.md` and `CLAUDE.md`; the ones the app can trip over:
   there, and a folder picker for it must not create folders.
 - Never delete videos or looks. "Make again" is the engine's job; the app only asks for it.
 - Rendering uses the whole GPU for minutes per song: never start a render the owner did not ask for, in the app
-  or to test it. Test renders are draft quality, one short song, into a temp folder (see `tests/api_test.py`).
+  or to test it. Test renders are draft quality, one short song, into a temp folder (see `engine\cli\tests\engine.rs`).
 - Commits and releases only when the owner asks (2026-12-08 they asked for the public repository
   `rockenrooster/WaveForm` with releases and built-in updates).

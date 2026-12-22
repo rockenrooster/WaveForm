@@ -1,14 +1,13 @@
-//! ffmpeg and ffprobe as child processes, with stviz/encode.py's and stviz/analyze.py's argument lists. ffmpeg is found
-//! as Python's subprocess finds it: on PATH (the app puts its own copy first).
+//! ffmpeg and ffprobe as child processes. ffmpeg is found on PATH (the app puts its own copy first).
 
 pub mod encode;
 
 use std::process::{Command, Stdio};
 
-/// The analysis' sample rate: ffmpeg resamples every song to it (analyze.SR).
+/// The analysis' sample rate: ffmpeg resamples every song to it.
 pub const SR: u32 = 48000;
 
-/// Any media file -> interleaved stereo float32 at SR, as `analyze.decode` asks ffmpeg for it. ffmpeg honours the MP4
+/// Any media file -> interleaved stereo float32 at SR. ffmpeg honours the MP4
 /// edit list, so sample 0 is presentation time 0 (no AAC priming offset).
 pub fn decode(path: &str) -> Result<Vec<f32>, String> {
     let out = Command::new("ffmpeg")

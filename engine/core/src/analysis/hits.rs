@@ -1,6 +1,6 @@
-//! The drum hits the picture answers (`analyze._hits`), read at FINE frames a second from three curves
-//! (`_fine_curves`): the broadband transients, the low band's rise and the 90-250 Hz punch. numpy's precision and order
-//! throughout, so a hit lands on the same fine frame with the same strength.
+//! The drum hits the picture answers, read at FINE frames a second from three curves (fine_curves): the broadband transients, the
+//! low band's rise and the 90-250 Hz punch. numpy's precision and order throughout, so a hit lands on the same fine frame with the
+//! same strength as in the songs the owner checked.
 
 use std::collections::BTreeMap;
 
@@ -137,7 +137,16 @@ pub fn low_curves(mono: &[f32], n: usize) -> (Vec<f64>, Vec<f64>) {
     (lowrise, punch)
 }
 
-/// `_fine_curves(mono)`: (perc, lowrise, punch) as float32, n = len / FINE_HOP frames at FINE.
+/// (perc, lowrise, punch) as float32: two onset curves and one level at FINE frames a second, whatever the video's frame rate.
+///
+/// - perc: dB that at least half of the bands between 150 Hz and 16 kHz rise within 12 ms. A drum is a vertical line in a
+///   spectrogram, a note is a horizontal one: the median over the bands is blind to notes and to hi-hats (too few bands) and sees
+///   a kick's click, a snare or a clap however loud the bass and the chords under it are.
+/// - lowrise: dB the 30-150 Hz band rises over what was there: over the quietest of the 30 ms before, and over the usual level of
+///   the 40-120 ms before (a held bass that dips for an instant and comes back has not been hit again).
+/// - punch: the 90-250 Hz band's level in dB over 10 ms: where a kick's punch is, a held bass's upper part, and little of a
+///   snare. A kick under a loud bass hardly lifts the 30-150 Hz band, but its punch here rises 15-30 dB in a few milliseconds and
+///   dies within 0.2 s (hits: attack and decay).
 pub fn fine_curves(mono: &[f32]) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
     let n = mono.len() / FINE_HOP;
     let (perc, (lowrise, punch)) = rayon::join(|| perc_curve(mono, n), || low_curves(mono, n));
@@ -170,14 +179,39 @@ fn py_min(v: f32, cap: f32) -> f64 {
     f64::from(if cap < v { cap } else { v })
 }
 
-/// `_hits(mono)`: the drum hits the picture answers, rows of (time in FINE frames, strength, punch, kick, attack,
-/// decay), in time order.
+/// The drum hits the picture answers -> rows of (time in FINE frames, strength, punch, kick, attack, decay), in time order
+/// (project::project puts each on a video's frame). One row per hit: the engine builds its kick impulse from these
+/// (motion::hit_table), so that every hit is answered once, on its frame, and equal hits are answered equally.
+///
+/// A hit is a broadband transient (perc: a kick's click, a snare, a clap) or a jump of the low band (a kick with no click, an
+/// 808). Both are read in dB against what was sounding just before, with fixed marks, so a hit is worth the same wherever it
+/// falls: broadband, 3 dB is nothing and 4.6 dB a hit at full size (a busy mix's own flutter reaches 3.4 dB); in the low band,
+/// 6 dB is nothing and 13 dB a hit at full size (a kick in a gap rises 15 dB and more).
+///
+/// The rule before this one measured each band's mean rise against the song's own strongest peaks. Under a held bass or a wall of
+/// chords the same drum then measured a half or a quarter of itself (Velvet Eclipse's first drop: the six hits of its two-bar
+/// pattern came out 1.0 1.0 0.85 1.0 0.26 0.63), and a bass line's notes came out as full kicks (Unseen at 1:03). The owner:
+/// "detection for normal kicks seem to be off in places".
+///
+/// - strength: 0.4 at the lower mark, 0.9 at the upper one (motion::hit_table: 0.4 is no reaction, 0.9 all of it), to 1.5.
+/// - punch: 0..1, how sharp: 1 from the upper mark on. A hit under it is drawn softer as well as smaller.
+/// - kick: the low band's share on the same scale; 0 for a hit that is all snare or clap.
+/// - attack: dB the 90-250 Hz band rises over the quietest of the 25 ms before; decay: dB it falls from that peak to its level
+///   0.12-0.22 s later. A kick under a held bass lifts the low band too little to be a kick above (The Infinite Inside's drop:
+///   0-5 dB where it needs 6), but its punch rises 20-26 dB and dies 18-40 (a snare 2-12 and little; a vocal or synth coming in
+///   rises and stays). motion::hit_table counts such a hit on the beat as a kick (the owner: "its like we are missing some
+///   kicks").
+///
+/// Time: the click's when there is one within 40 ms of the low band's jump, else where that jump was half done. Two hits less than
+/// 0.06 s apart are one, the stronger, at its own time: up to about 16 a second, so the fastest double bass drum runs (12 and 13 a
+/// second) are seen kick by kick. It was 0.12 s, which merged them in pairs; the owner: "seeing all the kicks is important even
+/// rapid ones", "limit should be high".
 pub fn hits(mono: &[f32]) -> Vec<[f32; 6]> {
     let (perc, lowrise, pdb) = fine_curves(mono);
     hits_from(&perc, &lowrise, &pdb)
 }
 
-/// `_hits` on its three curves.
+/// hits() on its three curves.
 pub fn hits_from(perc: &[f32], lowrise: &[f32], pdb: &[f32]) -> Vec<[f32; 6]> {
     let mut ev: BTreeMap<usize, [f64; 3]> = BTreeMap::new();
     let r = (0.05 * FINE as f64) as usize;

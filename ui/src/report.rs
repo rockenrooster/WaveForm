@@ -52,7 +52,7 @@ Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER') -Directory -
         New-Item -ItemType Directory $to -Force | Out-Null
         Get-ChildItem $_.FullName -File | Where-Object { $_.Length -lt 50MB } | Copy-Item -Destination $to
     }
-Get-ChildItem (Join-Path $env:LOCALAPPDATA 'CrashDumps') -File -Filter 'WaveForm.exe*' | Where-Object { $_.Length -lt 50MB } |
+Get-ChildItem (Join-Path $env:LOCALAPPDATA 'CrashDumps') -File -Filter 'WaveForm*.exe*' | Where-Object { $_.Length -lt 50MB } |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Copy-Item -Destination $dest
 Remove-Item $env:WF_ZIP -Force
 Compress-Archive -Path (Join-Path $env:WF_STAGE '*') -DestinationPath $env:WF_ZIP -Force -ErrorAction Stop

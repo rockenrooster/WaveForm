@@ -1,0 +1,35 @@
+# waveform-speech.exe: lyrics timed by listening (docs/RUST_PORT_PLAN.md, phase 6). A project of its own: it uses the dynamic C
+# runtime, as the library it calls does (ctranslate2.dll), and the engine the static one.
+[package]
+name = "waveform-speech"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+rust-version = "1.96"
+description = "WaveForm's lyric timing by listening: Whisper through CTranslate2's own library, answering the engine in JSON lines."
+
+[workspace]
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] } # what Python 3.14's zlib is: the same lengths
+rayon = "1.12"
+regex = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+waveform-core = { path = "../engine/core" } # numpy's FFT and arithmetic
+
+[dependencies.windows-sys]
+version = "0.101"
+features = ["Win32_Foundation", "Win32_System_LibraryLoader"]
+
+[build-dependencies]
+cc = "1"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

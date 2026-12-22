@@ -1,6 +1,25 @@
-# Handoff (2026-12-08, night: the app is built)
+# Handoff
 
-## The app (newest; read this first)
+## The engine is Rust (2026-12-21; read this first)
+
+The owner, 2026-12-19: "Ok ffmpeg and glsl is fine, but lets try to rustify everything else". Python is gone from the
+project: `stviz\`, `tests\*.py` and `tools\*.py` became `engine\` and `speech\` (`docs/RUST_PORT_PLAN.md` says how, what was
+measured against the Python engine, and which commit still holds both). The looks, the videos, the settings and what the app
+says to its engine are the same. Everything below this section was written while the engine was Python: where it names a
+Python file, this is where that lives now.
+
+| Then | Now |
+|---|---|
+| `python -m stviz.api`, `python -m stviz.preview`, `python -m stviz` | `waveform-engine api`, `preview`, `make` (`engine\cli`) |
+| `stviz/analyze.py`, `badge.py`, `mood.py`, `voltage.py`, `config.py`, `looks.py`, `timing.py` | `engine\core\src\` (`analysis\`, and a file by each name) |
+| `stviz/gl.py` | the frame's numbers in `engine\core\src\motion.rs`, scenes and palettes in `scenes.rs`; the drawing in `engine\gpu\src\` |
+| `stviz/cover.py`, `text.py`, `overlay.py`, `lyrics.py` | `engine\image\src\` (`cover.rs`, `text.rs`, `title.rs`, `lyric.rs`), reading LRC files in `engine\core\src\lyrics.rs` |
+| `stviz/encode.py`, `pipeline.py` | `engine\media\src\encode.rs`, `engine\cli\src\pipeline.rs` |
+| faster-whisper | `speech\` (`waveform-speech.exe`), driven by `engine\cli\src\speech.rs` |
+| `tests\acceptance.py`, `tests\api_test.py` | `cargo test --release -- --include-ignored` in `engine\` |
+| `tools\<name>.py` | `waveform-engine dev <name>` (`drop-score`, `drop-rules`, `drop-reel`, `all-visuals`, `encoder-check`, `app-icon`) |
+
+## The app
 
 The owner asked: "implement the UI plan ... a self contained windows application ... public repo, releases, builtin
 update handling", and mid-way "make sure we add options like manual drop (hard and soft) placement on a nice timeline".
@@ -10,14 +29,14 @@ update handling", and mid-way "make sure we add options like manual drop (hard a
   (`stviz/api.py`, `tests/api_test.py`). Drops placed in the app go to `user.json` `drops` and win over config.toml.
 - `config.toml` `songs_dir` is now `~/Videos/StaticTrapeze Youtube` (`config.load()` expands `~`), so the repository
   carries no personal path; the tools read settings through `config.load()`.
-- Self-contained: `build.ps1` bundles the Windows embeddable Python 3.14.10, numpy, Pillow, moderngl and gyan.dev's
-  ffmpeg 8.0.1 (pinned by SHA-256) into `runtime\`; `installer\WaveForm.iss` installs per user. Updates are FastTaskMgr
+- Self-contained: `build.ps1` puts the engine, the program that times lyrics and gyan.dev's ffmpeg 8.0.1 (pinned by
+  SHA-256, in `runtime\`) beside the app; `installer\WaveForm.iss` installs per user. Updates are FastTaskMgr
   Rust's pattern: a signed manifest per release (`keys\update-signing-private.pem`, git-ignored; the GitHub environment
   `release`, open only to `v*` tags, holds the same key as a secret), checked with WinHTTP and Windows' own crypto.
 - Videos folder: `build.ps1` sets the installed copy's `output_dir` to `~/Videos/WaveForm` (owner's yes, 2026-12-09);
   this folder's `config.toml` keeps `output`. Settings → Folders → Videos folder changes either (`user.json`).
 - Checks: `cd ui; cargo test` (unit tests), `cargo test -- --ignored` (renders, Stop, a failing song, through the app's
-  engine link), `tests\api_test.py`, and screenshots taken with `WAVEFORM_SCREENSHOT=file.png` (see `ui\src\main.rs`).
+  engine link and its real buttons), the engine's own (Commands), and screenshots taken with `WAVEFORM_SCREENSHOT=file.png` (see `ui\src\main.rs`).
 - Not done: nothing was rendered for the owner ("stop all generation" still holds); the owner has not seen the app.
 
 
@@ -1009,9 +1028,9 @@ D:\Stuff\DevFolder\WaveForm folder as the new project folder." You are that agen
 ## What this is
 
 A renderer for the owner's YouTube music channel, StaticTrapeze: 38 songs, each becomes a 1440p60 video of a
-"world" built round its album cover and driven by the music (GLSL fragment shaders rendered with moderngl, encoded
-with ffmpeg, everything decided offline from an analysis of the song). `Make Videos.bat` / `python -m stviz` is the
-runner; `python -m stviz.api` is the same engine for a program to drive.
+"world" built round its album cover and driven by the music (GLSL fragment shaders rendered with OpenGL, encoded
+with ffmpeg, everything decided offline from an analysis of the song). `Make Videos.bat` / `waveform-engine make` is the
+runner; `waveform-engine api` is the same engine for a program to drive.
 
 ## Where things stand
 
@@ -1070,16 +1089,15 @@ full quality, moved there as each finishes, and a line of text saying what is th
 sent to them.
 
 ```powershell
-$env:PYTHONPATH = (Get-Location).Path
+$engine = ".\engine\target\release\waveform-engine.exe"
 # one song in every visual (the review set they use): output\all visuals\<song>\NN name.mp4, about 5 min each
-.\.venv\Scripts\python.exe tools\all_visuals.py "Velvet Eclipse"
-.\.venv\Scripts\python.exe tools\all_visuals.py "Velvet Eclipse" emblem,ocean      # only these; numbers and seeds stay
+& $engine dev all-visuals "Velvet Eclipse"
+& $engine dev all-visuals "Velvet Eclipse" emblem,ocean      # only these; numbers and seeds stay
 # all 38 with their saved looks, about 3 hours
-.\.venv\Scripts\python.exe -m stviz --all --keep-look
-.\.venv\Scripts\python.exe tools\verify_batch.py output "$env:USERPROFILE\Videos\StaticTrapeze Youtube" previews\output_contact_sheet.jpg
+& $engine make --all --keep-look
 ```
 
-A visual keeps its number in `all_visuals.py` (01 default ... 15 skyline, 16 default_v2, 17 default_v3; 13 was
+A visual keeps its number in `dev all-visuals` (01 default ... 15 skyline, 16 default_v2, 17 default_v3; 13 was
 ridgeline), so a new file replaces the old one in the shared folder. Copy as `<song> - NN name.mp4`.
 
 While a render runs: edit no existing shader and add no scene whose name does not start with `_` (the renderer
@@ -1093,18 +1111,18 @@ reads the shaders and every scene's meta again for each song). A render that is 
   their badge is WaveForm's `assets/badge.png` or the picture chosen in Settings (`[look] badge`); only when asked
   for), `pick` (by hand only: new worlds, and looks of the badge's own such as Glasswing and Cymatics), `legacy`
   (retired, kept, only by name: `ridgeline`). A name starting with `_` is hidden.
-- **Analysis** (`stviz/analyze.py`): per-frame levels, the spectrum history, the drum hits for the picture
+- **Analysis** (`engine\core\src\analysis`): per-frame levels, the spectrum history, the drum hits for the picture
   (`_hits`), the drops (`_drops_from`, on the beat grid; main ones get the ring, soft ones the flash only). All 38
   songs' drops are pinned in `config.toml [drops]` from the owner's ear; that list is also the answer key for the
-  finder (`tools\drop_score.py`). Bump `preview._CACHE_V` whenever the analysis changes what it computes.
-- **Engine** (`stviz/gl.py`): draws the ring layer, then the world (which may mirror the ring: `u_ring`), blooms,
+  finder (`dev drop-score`). Bump `ANALYSIS_V` (`engine\core\src\cache.rs`) whenever the analysis changes what it computes.
+- **Engine** (`engine\gpu\src\engine.rs`, its numbers in `engine\core\src\motion.rs`): draws the ring layer, then the world (which may mirror the ring: `u_ring`), blooms,
   grades, lays the cover in at `u_disc`, adds the title. `HOUSE` holds the house reactions; `[react]` in the
   settings multiplies them. One number says how big a moment is (`u_big`); every kick reaction is times it.
-- **Looks** (`stviz/looks.py`): which world, ring, colours and seed a song gets; saved beside each video
+- **Looks** (`engine\core\src\looks.rs`): which world, ring, colours and seed a song gets; saved beside each video
   (`.look.json`) and in `looks.json`. `--keep-look` renders a song again exactly as it was.
-- **Settings**: `config.toml` (by hand, commented) <- `user.json` (written by the app through `stviz.api`) <- a
-  job's own overrides. `stviz/config.py` is the only reader.
-- **Preview tool** (`python -m stviz.preview`): stills, strips, review sheets, clips, whole-song flash numbers.
+- **Settings**: `config.toml` (by hand, commented) <- `user.json` (written by the app through `waveform-engine api`) <- a
+  job's own overrides. `engine\core\src\config.rs` is the only reader.
+- **Preview tool** (`waveform-engine preview`): stills, strips, review sheets, clips, whole-song flash numbers.
   It is how every picture in this project was judged before a render.
 
 ## Looks (the sidecars, 2026-12-08)
@@ -1151,25 +1169,25 @@ reads the shaders and every scene's meta again for each song). A render that is 
 | Where the Sky Breaks | 0.60 | 0.42 | default_v2 + spikes | no |
 
 A saved ring that a world no longer lists is picked again at render time (ocean now has `spikes`, skyline `dots`
-or `spikes`). `tools\replan_looks.py` would re-plan all 38 from the mood map and undo the hand placements.
+or `spikes`).
 
 ## Commands
 
 ```powershell
-$env:PYTHONPATH = (Get-Location).Path
-.\.venv\Scripts\python.exe -m stviz.analyze --selftest
-.\.venv\Scripts\python.exe tests\acceptance.py
-.\.venv\Scripts\python.exe tests\api_test.py
-.\.venv\Scripts\python.exe tools\drop_score.py                      # after any change to drops, beat grid or _drums
-.\.venv\Scripts\python.exe -m stviz.api info
-.\.venv\Scripts\python.exe -m stviz.preview still ocean --song "Velvet Eclipse" --at drop --out x.png
-.\.venv\Scripts\python.exe -m stviz.preview strip mandala --song "Velvet Eclipse" --at 52.6 --step 0.12 --n 8 --out x.png
-.\.venv\Scripts\python.exe -m stviz.preview qa --scenes cubes,eclipse --song "Velvet Eclipse" --where 3
-.\.venv\Scripts\python.exe -m stviz --songs "Sea of Glass" --quality draft --keep-look
+.\build.ps1 -ExeOnly                                                # the app, its engine and its listener
+cd engine; cargo test --release -- --include-ignored; cd ..         # every check of the engine; needs the graphics card
+$engine = ".\engine\target\release\waveform-engine.exe"
+& $engine dev selftest                                              # the analysis on a synthetic song
+& $engine dev drop-score                                            # after any change to drops, beat grid or the drums
+& $engine api info
+& $engine preview still ocean --song "Velvet Eclipse" --at drop --out x.png
+& $engine preview strip mandala --song "Velvet Eclipse" --at 52.6 --step 0.12 --n 8 --out x.png
+& $engine preview qa --scenes cubes,eclipse --song "Velvet Eclipse" --where 3
+& $engine make --songs "Sea of Glass" --quality draft --keep-look
 ```
 
-Run them from PowerShell: python started from Git Bash does not find ffmpeg, and bare `python` in Git Bash is the
-Windows Store stub and hangs. The interpreter is always `.\.venv\Scripts\python.exe`.
+Run them from PowerShell: programs started from Git Bash may not find ffmpeg. `& $engine preview` and `& $engine make --help`
+list every command and option.
 
 ---
 

@@ -1,6 +1,6 @@
-//! What must hold before anything is published, one sentence each; empty when all is well (stviz.api.checks). No GPU and no
-//! songs needed: every scene's meta, and config.toml's own quality, default look and presets (an installed copy gets this
-//! config.toml, and with an unknown one no setting could be saved).
+//! What must hold before anything is published, one sentence each; empty when all is well. No GPU and no songs needed: every
+//! scene's meta, and config.toml's own quality, default look and presets (an installed copy gets this config.toml, and with an
+//! unknown one no setting could be saved).
 
 use std::path::Path;
 

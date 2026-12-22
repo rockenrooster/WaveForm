@@ -38,14 +38,14 @@
 *.key
 *.pfx
 
-# Python
+# The Python environment of the engine before the Rust one (a folder that still has it)
 /.venv/
 __pycache__/
-*.pyc
 
 # Builds
 /ui/target/
 /engine/target/
+/speech/target/
 /artifacts/
 /WaveForm.exe
 /.claude/settings.local.json

@@ -1,4 +1,4 @@
-//! `waveform-engine dev drop-score`: tools\drop_score.py on the Rust engine, with its options, its report and its
+//! `waveform-engine dev drop-score`: how well the finder does against marks by ear, with its options, its report and its
 //! JSON, so `--compare` compares a run of one engine with a run of the other (docs/RUST_PORT_PLAN.md phase 2).
 //!
 //!   waveform-engine dev drop-score --songs "D:\A" --songs "D:\B" --labels labels.json --out after.json --compare before.json

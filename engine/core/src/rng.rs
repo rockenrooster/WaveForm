@@ -1,7 +1,7 @@
 //! numpy's random numbers, as far as the engine uses them (`np.random.default_rng(seed)`): PCG64 seeded through
 //! SeedSequence, `integers` (numpy's own method for each integer width, its 32-bit buffering included) and `uniform`
 //! (53-bit doubles). The draws are numpy's own to the bit (docs/RUST_PORT_PLAN.md 4.4): the 64x64x64 noise texture
-//! (gl.py, seed 7), mood's 300 windows (seed 0), Voltage's arcs (seeds from 734).
+//! (seed 7), mood's 300 windows (seed 0), Voltage's arcs (seeds from 734).
 
 const INIT_A: u32 = 0x43b0_d7e5;
 const MULT_A: u32 = 0x931e_8875;

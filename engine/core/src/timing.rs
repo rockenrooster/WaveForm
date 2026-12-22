@@ -1,5 +1,11 @@
-//! Lyrics timed to the singing, without the listening (stviz/timing.py): the written words of a song, matched to the words
-//! a speech model heard; the LRC made of that, with the lines in doubt marked; and timings set by hand in the app's editor.
+//! Lyrics timed to the singing, automatically, without the listening itself (waveform-speech's; trait Ear).
+//!
+//! A song's words come from its own tags (LYRICS in a FLAC, the lyrics atom of an MP4, USLT in an MP3) or from
+//! lyrics/<title>.txt. A speech model listens to the song and gives the words it hears with their times; those are matched to
+//! the written words in order (a global alignment that allows for words it misheard or missed and for words it heard that are
+//! not written), so every written word gets the time it is sung. Words it missed take their time from their neighbours. The
+//! result is lyrics/<title>.lrc with word times, the lines in doubt marked; a song whose tag already holds timed lyrics (LRC)
+//! needs no listening. Here too: timings set by hand in the app's editor.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,6 +31,10 @@ pub type Span = (f64, f64);
 // A section label, not a sung line: any line in [ ] that starts with one of these words ("[Verse 1: name]"), or the word
 // with no more than a number, a repeat or another such word after it, bare, in ( ) or quotes, and a colon ("Chorus x2",
 // "(Verse 2)", "Instrumental break", "Intro:"), or one ending in a colon ("Verse 1 (live):").
+/// A section label, not a sung line: any line in [ ] that starts with one of these words ("[Verse 1: name]"), or the word with
+/// no more than a number, a repeat or another such word after it, bare, in ( ) or quotes, and a colon ("Chorus x2", "(Verse
+/// 2)", "Instrumental break", "Intro:"), or one ending in a colon ("Verse 1 (live):"). Until 0.1.0.67 a line that only started
+/// with one was taken for a label: "Break the silence" never reached the timing.
 static SECTION: LazyLock<Regex> = LazyLock::new(|| {
     const KIND: &str = "(?:intro|verse|pre-?chorus|chorus|hook|bridge|drop|break|breakdown|build|outro|instrumental|interlude|refrain|post-?chorus|solo|end)";
     let after = format!(r"\d+(?:st|nd|rd|th)?\s*x?|x\s*\d+|[ivx]+|one|two|three|four|repeat|reprise|again|part|final|{KIND}");
@@ -39,8 +49,10 @@ static TIME_IN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d:\d").unwrap()
 static LRC_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]").unwrap());
 static RULES_IN: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\[re:{}(?: \((\d+)\))?\]", regex::escape(AUTO))).unwrap());
 
-/// The sung lines of a lyrics text: section labels ("[Chorus]", "Intro:") and empty lines left out, and with skip_parens
-/// words in ( ) too: a song's own choice. ( ) may run over a line's end.
+/// The sung lines of a lyrics text: section labels ("[Chorus]", "Intro:") and empty lines left out, and with skip_parens words
+/// in ( ) too: backing vocals and echoes sung over or under the line, which the model can place badly. That is a song's own
+/// choice, off unless asked for (the owner: "make the () rule opt in"; user.json "lyrics_no_parens"). ( ) may run over a line's
+/// end.
 pub fn written_lines(text: &str, skip_parens: bool) -> Vec<String> {
     let text = if skip_parens { PARENS.replace_all(text, " ").replace(['(', ')'], " ") } else { text.to_owned() };
     let mut out = Vec::new();
@@ -60,9 +72,10 @@ fn norm(w: &str) -> String {
     w.to_lowercase().chars().filter(|&c| py::is_word(c) && c != '_').collect()
 }
 
-/// Each written word's (start, end) from the heard words, in order; None where nothing heard matches it. A global alignment:
-/// a pair scores by how alike the two words are, a written word not heard and a heard word not written cost a little, and
-/// heard words before the first and after the last written one are free. The times, and how many were matched.
+/// Each written word's (start, end) from the heard words, in order; None where nothing heard matches it. A global alignment: a
+/// pair scores by how alike the two words are, a written word not heard and a heard word not written cost a little, and heard
+/// words before the first and after the last written one are free (an intro the model mistook for words, a repeat at the end).
+/// The times, and how many were matched.
 pub fn matched(written: &[&str], heard: &[(String, f64, f64)]) -> (Vec<Option<Span>>, usize) {
     const MISS: f64 = -1.0;
     const EXTRA: f64 = -0.45;
@@ -257,7 +270,8 @@ fn window(times: &[Option<Span>], k: usize, n: usize, duration: f64) -> (f64, f6
 pub trait Ear {
     /// Seconds of sound.
     fn seconds(&self) -> f64;
-    /// The words it hears, (word, start, end), in order; say: how far through the song, 0..1.
+    /// The words it hears, (word, start, end), in order; say: how far through the song, 0..1. Not told the lyrics: told, it can write
+    /// them into an instrumental stretch, and a wrong word does no harm here (place() fixes the line).
     fn hear(&mut self, say: &mut dyn FnMut(f64)) -> Result<Vec<(String, f64, f64)>, String>;
     /// The words of a written line aligned to the sound between t0 and t1 (at most 30 s), or None when it cannot say.
     fn place(&mut self, text: &str, t0: f64, t1: f64) -> Result<Option<Vec<Span>>, String>;
@@ -317,8 +331,10 @@ pub fn time_lyrics(ear: &mut dyn Ear, text: &str, duration: f64, title: &str, sa
     Ok((to_lrc(&lines, &full, title, &format!("{AUTO} ({RULES})"), &marks), hits as f64 / words.len() as f64))
 }
 
-/// Line number (from 1) -> "unheard" or "odd" for the lines whose timing is in doubt. heard: each word's times as the model
-/// heard them; placed: the line was aligned to the sound again; full: the final times.
+/// Line number (from 1) -> "unheard" or "odd" for the lines whose time may be wrong, for the app's timing editor to point at
+/// (the art director's starting rule, docs/LYRIC_TIMING_PLAN.md 10.4). Not tuned against lines known right or wrong: no song
+/// has exact timed lyrics yet. heard: each word's times as the model heard them; placed: the line was aligned to the sound
+/// again; full: the final times.
 pub fn doubts(lines: &[String], heard: &[Option<Span>], placed: &[bool], full: &[Span]) -> BTreeMap<usize, String> {
     let mut out = BTreeMap::new();
     let mut k = 0;
@@ -465,12 +481,13 @@ pub fn write_if_unchanged(path: &Path, text: &str, seen: Option<&str>) -> Result
     Ok(true)
 }
 
-/// The LRC times the lines of the song's written words. An automatic timing that does not is timed again.
+/// The LRC times the lines of the song's written words. An automatic timing that does not (made before 0.1.0.67, when a line
+/// such as "Break the silence" was taken for a section label) is timed again.
 pub fn times_written(lrc: &str, text: Option<&str>, skip: bool) -> bool {
     text.is_none_or(|t| is_lrc(t) || times_lines(&editor_lines(lrc), &written_lines(t, skip)))
 }
 
-/// python -m stviz.timing: the matching checked, no model needed.
+/// The matching checked, no model needed (`dev timing-selfcheck`, and a test).
 pub fn selfcheck() -> Result<&'static str, String> {
     use crate::lyrics::parse_lrc;
     let check = |ok: bool, what: &str| if ok { Ok(()) } else { Err(format!("timing: {what}")) };

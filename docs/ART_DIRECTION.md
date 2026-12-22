@@ -243,9 +243,9 @@ float disc_sd(vec2 p);   // signed distance to the disc edge, negative inside
 vec3  disc_art(vec2 p);  // the cover as it sits in the disc, linear rgb, for reflections. The caller masks to the disc.
 ```
 
-- `gl.disc_radius` sets `u_disc.z` for both the shader and the cover. In calm passages the
+- `motion::disc_radius` sets `u_disc.z` for both the shader and the cover. In calm passages the
   bass and camera kick contribute up to 4.5% and 3.5% of the resting radius. In loud passages
-  `stviz/badge.py` gives the smoothed bass up to 2.5% and each kick up to 5.5%, before the
+  `engine/core/src/badge.rs` gives the smoothed bass up to 2.5% and each kick up to 5.5%, before the
   scene's pulse and the song's gain. The pulse settles before the next kick, even in a roll.
   A short attack under held bass can move the badge if its 90–250 Hz waveform matches two
   known kicks in this song. These matches have no effect on drops, camera motion or lighting.
@@ -297,7 +297,7 @@ Rules learned on the 38 covers:
 - Where the picture goes, the world's own light source goes too: re-light the scene from the
   cover (horizon haze, tint of gas or lights), or it looks pasted in.
 
-`tests/acceptance.py` checks both kinds: a disc world keeps 88 % of the cover visible, a
+`engine/gpu/tests/scenes.rs` checks both kinds: a disc world keeps 88 % of the cover visible, a
 "cover": "world" scene returns alpha 0 everywhere, takes no ring, and reddens when given a red cover.
 
 ### Cover
@@ -322,7 +322,7 @@ Rules learned on the 38 covers:
   the plan scripts hard-code move there.
 - `affinity` lists shrink to the obvious words only: the scene's subject and its plain synonyms.
 
-### Look-dev tool (`python -m stviz.preview`)
+### Look-dev tool (`waveform-engine preview`)
 
 Every command renders what a video will show: world + ring + cover, colours from the song's
 cover.

@@ -1,7 +1,13 @@
-//! What the music does to Voltage's electricity (stviz/voltage.py): u_discharge, worked out once a song from its own
-//! drum hits, drops, loudness and spectrum, on the analysis' own ticks and read at each video frame's moment. numpy's
-//! precision and summation order throughout (measured: a mean over two axes is one pairwise sum, reduceat a segment's
-//! first value plus the pairwise sum of the rest, a boolean column mask's sums left to right).
+//! What the music does to Voltage's electricity (shaders/scenes/voltage.glsl), worked out once a song.
+//!
+//! A discharge has a life: it strikes, holds for as long as the music feeds it, lets go and cools. A shader sees one frame and
+//! remembers nothing, so those lives are written out here: a block of vec4s for every frame (u_discharge). Nothing is added to the
+//! song. It all comes from its own drum hits, drops, loudness and spectrum.
+//!
+//! Everything is worked out on the analysis' own ticks (RATE, 60 a second) and read at each video frame's moment. A Draft and a High
+//! render show the same strikes, and a seek, a still or an export can start in the middle of one. numpy's precision and summation order
+//! throughout (measured: a mean over two axes is one pairwise sum, reduceat a segment's first value plus the pairwise sum of the rest, a
+//! boolean column mask's sums left to right).
 
 use rayon::prelude::*;
 
@@ -13,10 +19,15 @@ use crate::fft::{Rfft, cabs32};
 use crate::np::{self, Mode};
 use crate::rng::Pcg64;
 
+/// Arcs that reach the cage, at most.
 pub const ARCS: usize = 12;
+/// Bolts far behind, at most.
 pub const SKY: usize = 10;
+/// Notes that hold a spark of their own.
 pub const NOTES: usize = 5;
+/// The vec4s of a frame (timeline); the array's size in common.glsl must agree.
 pub const ROWS: usize = 4 + 2 * ARCS + SKY + NOTES;
+/// Where the notes are looked for, Hz, and how finely.
 const NOTE_LOW: f64 = 70.0;
 const NOTE_HIGH: f64 = 5200.0;
 const PER_OCTAVE: usize = 24;
@@ -26,7 +37,7 @@ fn ramp32(x: f32, lo: f64, hi: f64) -> f32 {
     t * t * (3.0f32 - 2.0f32 * t)
 }
 
-/// `_level(power, span)`: a power curve on this mix's own scale, 1 at its loud moments, 0 `span` dB under them.
+/// A power curve on this mix's own scale, 1 at its loud moments, 0 `span` dB under them.
 fn level(power: &[f32], span: i32) -> Vec<f32> {
     let db: Vec<f32> = power.iter().map(|&p| 10.0f32 * (p + 1e-12f32).log10()).collect();
     let p97 = f64::from(np::percentile(&db, 97.0));
@@ -39,7 +50,10 @@ fn pw(v: &[f32]) -> f32 {
     np::pairwise_sum(v)
 }
 
-/// `_listen(pcm, n)`: (volume, voice, syllable, starts, pan [n, 16]) per tick from the padded stereo mix.
+/// (volume, voice, syllable, starts, pan) per tick, from the stereo mix. volume follows how loud it is within a few hundredths of a
+/// second. voice is the sound both channels share in the range a voice or a lead plays in, syllable each new vowel, consonant or note
+/// of it: they move in a passage so loud that a level meter no longer does. starts: where one of those begins. pan: -1 left .. 1 right,
+/// for 16 bands.
 #[allow(clippy::type_complexity)]
 fn listen(pcm: &[f32], n: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<bool>, Vec<[f32; 16]>) {
     let size = 2048;
@@ -151,7 +165,10 @@ fn listen(pcm: &[f32], n: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<bool>, Ve
     (volume, voice, syllable, starts, pan)
 }
 
-/// `_notes(pcm, n, pan, starts, volume)`: [ticks, NOTES, 4] the notes sounding now, each with a spark of its own.
+/// [ticks, NOTES, 4]: the notes sounding now, each with a spark of its own: its place from the song's lowest notes to its highest
+/// (0..1), how far its spark reaches (0..1), its age in seconds, its number (+ where it is panned, 0..1). A note begins where something
+/// can be heard to begin (starts), at a peak that stands out of the octave round it and has just risen. It keeps its place while it
+/// sounds, follows a voice that glides, leaps again when it is struck again, and lets go when it dies away.
 fn notes(pcm: &[f32], n: usize, pan: &[[f32; 16]], starts: &[bool], volume: &[f32]) -> Vec<[[f32; 4]; NOTES]> {
     let s64: Vec<f64> = starts.iter().map(|&b| f64::from(u8::from(b))).collect();
     let full = np::convolve(&s64, &[1.0; 6], Mode::Full);
@@ -335,7 +352,11 @@ struct Arc_ {
     cold: usize,
 }
 
-/// `_arcs(wanted, strike, drop)`: the arcs that reach the cage.
+/// The arcs that reach the cage: ([ticks, ARCS, 4] path number, age, current, cooling 0..1; [ticks, ARCS, 4] where on the cage it lands,
+/// its size, seconds since it let go, unused). wanted: how many the music can feed. Each arc asks for more than the one before, so they
+/// come and go one by one. An arc holds through small dips, then lets go and cools where it is; a hard hit can feed it again before it is
+/// cold. On a hit one arc is the strike itself, the rest are smaller the later they come; successive strikes go to opposite sides and
+/// work their way round the frame.
 #[allow(clippy::type_complexity)]
 fn arcs(wanted: &[f32], strike: &[f32], drop: &[bool]) -> (Vec<[[f32; 4]; ARCS]>, Vec<[[f32; 4]; ARCS]>) {
     let n = wanted.len();
@@ -422,7 +443,10 @@ fn arcs(wanted: &[f32], strike: &[f32], drop: &[bool]) -> (Vec<[[f32; 4]; ARCS]>
     (a, b)
 }
 
-/// `_sky(volume, kicks, snap, syllable, drop)`: the storm far behind.
+/// [ticks, SKY, 4]: the storm far behind: each bolt's number, age, strength, and how far it is spent (0..1). How many a hit lights, how
+/// bright they are and how long they last all go with the volume it lands in: one faint bolt for a soft kick in a quiet passage, half the
+/// sky for a hard one at full volume, every step between. The owner, 2026-12-16: "tune down the background bolts to be 20% less bright
+/// and fire 20% less often": every fifth hit that would light the sky (a drop's never) lights nothing, and every bolt is 0.8 as strong.
 fn sky(volume: &[f32], kicks: &[f32], snap: &[f32], syllable: &[f32], drop: &[bool]) -> Vec<[[f32; 4]; SKY]> {
     let n = volume.len();
     let mut out = vec![[[0f32; 4]; SKY]; n];
@@ -469,7 +493,7 @@ fn sky(volume: &[f32], kicks: &[f32], snap: &[f32], syllable: &[f32], drop: &[bo
     out
 }
 
-/// `_last(events, n, volume)`: the newest of these events: its number, how long ago, how hard, the volume then.
+/// The newest of these events: its number, how long ago, how hard, the volume then.
 fn last(events: &[f32], volume: &[f32]) -> Vec<[f32; 4]> {
     let mut l = 0usize;
     events
@@ -484,8 +508,13 @@ fn last(events: &[f32], volume: &[f32]) -> Vec<[f32; 4]> {
         .collect()
 }
 
-/// `timeline(f, weights)`: [frames, ROWS, 4] float32, u_discharge for every frame. weights: the kick on each frame,
-/// 0..1 (badge::motion's).
+/// [frames, ROWS, 4] float32: u_discharge for every frame. weights: the kick on each frame, 0..1 (badge::motion). The rows:
+///
+/// - 0: volume, voice, syllable
+/// - 1: thump, snap, pull
+/// - 2: the last kick: its number, age, weight, the volume then
+/// - 3: the last snare or stab, the same
+/// - from 4: the arcs, then the arcs again (arcs()), the sky (sky()), the notes (notes())
 pub fn timeline(f: &Features, weights: &[f32]) -> Vec<[[f32; 4]; ROWS]> {
     let frames: Vec<usize> = (0..f.n).map(|i| frame_at(i as i64, f.fps, RATE) as usize).collect();
     let n = frames[frames.len() - 1] + 1;

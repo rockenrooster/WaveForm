@@ -1,5 +1,9 @@
-//! Text set properly for the video (stviz/text.py): the font's own pair kerning read from its GPOS table, its weights,
-//! and a fallback for letters it does not have. Every letter is placed by hand at its hinted advance.
+//! Text set properly for the video: the font's own pair kerning read from its GPOS table, its weights, and a fallback for
+//! letters it does not have. Every letter is placed by hand at its hinted advance: at a letter's plain advance "AV", "To" or
+//! "Ty" keep gaps a typesetter would close, and at the size lyrics are shown that looks cheap.
+//!
+//! A variable font's kerning is read at its default instance (its variation deltas are left out): for the weights in between
+//! the difference is a fraction of a pixel.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -22,7 +26,7 @@ pub const FALLBACKS: [&str; 8] = [
     r"C:\Windows\Fonts\seguiemj.ttf",
 ];
 
-/// The tables of a TrueType or OpenType file (the first font of a collection), read as text._Sfnt reads them.
+/// The tables of a TrueType or OpenType file (the first font of a collection).
 struct Sfnt {
     data: &'static [u8],
     tables: HashMap<[u8; 4], usize>,

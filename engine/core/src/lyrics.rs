@@ -1,5 +1,17 @@
-//! A song's lyrics as files (stviz/lyrics.py without its pictures): LRC text to timed lines, for the video (parse_lrc) and
-//! for the app's timing editor (editor_lines).
+//! A song's lyrics as files: LRC text to timed lines, for the video (parse_lrc) and for the app's timing editor (editor_lines).
+//! They come from lyrics/<song title>.lrc (the app writes it; any LRC editor can too):
+//!
+//! ```text
+//! [00:12.40]Take me to your light            a line starts at 12.4 s
+//! [00:16.90]<00:16.90>Every <00:17.30>signal <00:18.20>   word times (enhanced LRC), and when the line has been sung
+//! [00:21.00]                                  an empty line: a pause (the line before ends here)
+//! [offset:+250]                               every time 250 ms earlier ("+" shows lyrics sooner)
+//! ```
+//!
+//! Word times read as other programs write them too (words): a time after each word, one on each syllable, [00:17.30] in the
+//! line, a first word without its own. A line ends where the next one starts, or when it has been sung and held a moment,
+//! whichever is first: in a long instrumental stretch the screen is clear. Without word times the words are spread over the
+//! time the line is sung, in proportion to their length. What the styles look like: waveform-gpu's lyrics.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -92,9 +104,12 @@ fn split_stamps(token: &str) -> (Vec<String>, Vec<f64>) {
     (bits, times)
 }
 
-/// A line's text (after its time t) and, when the file times every word (enhanced LRC), each word's start and when the
-/// line has been sung; else none. A time in the text times what follows it: a word, or a syllable within one (the word
-/// keeps its first); a time with no word after it, when the line has been sung. Times that go backwards are not used.
+/// A line's text (after its time t) and, when the file times every word (enhanced LRC), each word's start and when the line has
+/// been sung; else none. A time in the text times what follows it: a word, or a syllable within one (the word keeps its first);
+/// a time with no word after it, when the line has been sung. So the usual `<00:16.90>Every <00:17.30>signal <00:18.20>` reads,
+/// and so do a time after each word (`Every<00:17.30> signal<00:18.20>`), syllables (`<00:16.90>Ev<00:17.05>ery`), `[00:17.30]`
+/// in the line and a first word without its own (it starts with the line). Times that go backwards are not used: the words are
+/// spread instead.
 fn words(rest: &str, t: f64) -> (String, Vec<f64>, Option<f64>) {
     let (mut words, mut starts, mut pending): (Vec<String>, Vec<Option<f64>>, Option<f64>) = Default::default();
     let mut stamped = false;
@@ -364,7 +379,7 @@ mod tests {
         ls.iter().map(|l| l.t0).collect()
     }
 
-    // stviz.lyrics' own checks
+    // a small file, by hand
     const SRC: &str = "[ti:Test]\n[offset:+500]\n[00:10.00]First line here\n[00:14.00][00:40.00]Said twice\n[00:18.00]<00:18.00>Timed <00:18.50>words <00:19.25>here\n[00:21.00]\n[00:30.00]After a pause\n";
     const HAND: &str = "[ti:Test]\n[re:WaveForm, timed by hand]\n[check:2 moved,3 unheard]\n[00:05.00]<00:05.00>One <00:05.50>two <00:06.20>\n[00:08.00]Three four\n[--:--.--]Not yet timed\n[00:12.00]Five\n";
 

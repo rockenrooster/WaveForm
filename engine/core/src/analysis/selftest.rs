@@ -1,4 +1,4 @@
-//! `analyze.selftest()`: the analysis on the synthetic song, and the frame oracles (`dev selftest`, and a test).
+//! The analysis on the synthetic song, and the frame oracles (`dev selftest`, and a test).
 
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ fn check(ok: bool, what: impl FnOnce() -> String) -> Result<(), String> {
     if ok { Ok(()) } else { Err(what()) }
 }
 
-/// The checks of `python -m stviz.analyze --selftest`, in its order; Ok with its line, or the first that fails.
+/// Ok with a line that sums it up, or the first check that fails.
 pub fn selftest() -> Result<String, String> {
     let fps = 60usize;
     let kicks: Vec<f64> = (0..98).map(|i| 1.0 + 0.5 * i as f64).collect();

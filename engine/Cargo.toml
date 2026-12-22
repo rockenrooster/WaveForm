@@ -2,7 +2,7 @@
 # conflict with it.
 [workspace]
 resolver = "3"
-members = ["core", "image", "gpu", "media", "cli", "speech"]
+members = ["core", "image", "gpu", "media", "cli"]
 exclude = ["vendor"]
 
 [workspace.package]

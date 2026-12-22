@@ -1,4 +1,4 @@
-//! One song, start to finish (stviz/pipeline.py): analysis, render, encode, flash check, sidecar.
+//! One song, start to finish: analysis, render, encode, flash check, sidecar.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -68,7 +68,8 @@ impl From<String> for Failed {
 /// interrupted render never leaves a half video behind.
 ///
 /// With [video] encoder = "gpu" the graphics card encodes, when one here can, at the quality preset's gpu_qp. Its video is
-/// checked against the frames that were rendered; if the encoder stopped or its video does not show what was rendered, the
+/// checked against the frames that were rendered; if the encoder stopped (AMD's driver crashed once while it was being measured,
+/// 2026-12-12, and not again on the same clip) or its video does not show what was rendered, the
 /// song is made again on the CPU, and the note says why.
 pub fn render_song(
     root: &Path,
