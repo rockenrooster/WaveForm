@@ -707,7 +707,7 @@ mod tests {
         // Paused: the time left stands still, and goes on from there.
         run.current.as_mut().unwrap().at -= std::time::Duration::from_secs(10);
         run.apply(serde_json::from_str(r#"{"event":"paused"}"#).unwrap());
-        run.current.as_mut().unwrap().at -= std::time::Duration::from_secs(500);
+        run.current.as_mut().unwrap().at -= std::time::Duration::from_secs(20); // (not minutes: a PC just started has no moment that long ago)
         assert!(run.paused && (run.time_left(0.0, 2.0).unwrap().0 - 180.0).abs() < 1.0);
         run.apply(serde_json::from_str(r#"{"event":"resumed"}"#).unwrap());
         assert!(!run.paused && (run.time_left(0.0, 2.0).unwrap().0 - 180.0).abs() < 1.0);
