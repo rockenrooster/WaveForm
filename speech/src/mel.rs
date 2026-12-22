@@ -40,6 +40,15 @@ fn filters(bands: usize) -> Vec<f32> {
     out
 }
 
+/// A frame's power in one band, added up as OpenBLAS's matrix product does it here: the even and the odd bins apart, or, in the last
+/// frames past a multiple of 8, one after the other. The model rounds what it reads to 8 bits: a last bit that differs here moves a
+/// word by a hundredth of a second, so the times are faster-whisper's own only when these sums are.
+fn band(weights: &[f32], power: &[f32], apart: bool) -> f32 {
+    let add = |from: usize, step: usize| (from..BINS - 1).step_by(step).fold(0f32, |sum, k| weights[k].mul_add(power[k], sum));
+    let sum = if apart { add(0, 2) + add(1, 2) } else { add(0, 1) };
+    weights[BINS - 1].mul_add(power[BINS - 1], sum)
+}
+
 /// The spectrogram of a sound at RATE.
 pub fn mel(audio: &[f32], bands: usize) -> Mel {
     let half = N_FFT / 2;
@@ -60,8 +69,7 @@ pub fn mel(audio: &[f32], bands: usize) -> Mel {
         .map_init(Vec::new, |scratch, i| {
             let x: Vec<f32> = padded[i * HOP..][..N_FFT].iter().zip(&window).map(|(a, w)| a * w).collect();
             let power: Vec<f32> = rfft32(&plan, &x, scratch).into_iter().map(|(re, im)| cabs32(re, im)).map(|m| m * m).collect();
-            let band = |w: &[f32]| w.iter().zip(&power).fold(0f32, |sum, (w, p)| w.mul_add(*p, sum)); // OpenBLAS's order
-            weights.chunks_exact(BINS).map(|w| band(w).max(1e-10).log10()).collect()
+            weights.chunks_exact(BINS).map(|w| band(w, &power, i < frames / 8 * 8).max(1e-10).log10()).collect()
         })
         .collect();
     let floor = columns.iter().flatten().copied().fold(f32::NEG_INFINITY, f32::max) - 8.0;
@@ -88,5 +96,19 @@ impl Mel {
     /// The bands one after the other, for the parity check.
     pub fn data(&self) -> &[f32] {
         &self.data
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A made-up sound, against the hash of faster-whisper's own spectrogram of it: the same bits.
+    #[test]
+    fn the_spectrogram_is_faster_whispers() {
+        let sound: Vec<f32> = (0..33000u64).map(|i| ((i * i * 31 % 65521) as f64 / 65521.0 - 0.5) as f32 * 0.25).collect();
+        let m = mel(&sound, 128);
+        let hash = m.data.iter().flat_map(|v| v.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+        assert_eq!((m.bands, m.frames, hash), (128, 207, 0xcde7_f969_31d0_39c8));
     }
 }
