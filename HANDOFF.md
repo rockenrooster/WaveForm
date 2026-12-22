@@ -22,8 +22,10 @@ repository, and other people use it.
 - `speech\`: `waveform-speech.exe`, which listens to a song to time its lyrics.
 - `Make Videos.bat`, `waveform-engine make`: the older runner in a console, the same engine.
 
-## Now (2026-12-21)
+## Now (2026-12-22)
 
+- **The Rust engine is merged, not released** (the owner, 2026-12-22: "Merge, no release yet"): do not run `release.ps1` until
+  they say so. It has not run on an NVIDIA or Intel card yet.
 - `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. It has two entries that are
   not out: 0.1.0.75 (the review) and 0.2.0.0 (the Rust engine). A release shows only its own version's entry, so if both go
   out at once, make them one.
