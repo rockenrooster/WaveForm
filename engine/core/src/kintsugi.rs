@@ -208,11 +208,11 @@ fn on_the_sheet(q: V2) -> V2 {
 }
 
 /// A piece in the plane, its plate's number, and whether it is a sliver.
-pub struct Piece {
-    pub outline: Vec<V2>,
-    pub tags: Vec<u8>,
+struct Piece {
+    outline: Vec<V2>,
+    tags: Vec<u8>,
     plate: i64,
-    pub sliver: bool,
+    sliver: bool,
 }
 
 /// Every piece, and the generator where the cracks left it.

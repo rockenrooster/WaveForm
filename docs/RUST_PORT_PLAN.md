@@ -1,5 +1,9 @@
 # WaveForm: plan for the Rust engine
 
+**Carried out by 2026-12-22: the engine on this branch is Rust, and nothing of Python is left.** What waits for the owner:
+merging it into `main`, a release, and decision 3 (section 9). This file is now the record of how it was done and what each
+phase measured (section 11).
+
 Written 2026-12-19 for the agents who port the engine, after the owner was shown what it would cost: "Ok ffmpeg and
 glsl is fine, but lets try to rustify everything else. new branch. write the plan".
 
@@ -573,13 +577,15 @@ explained, and each gate's measurements go here as the phases are done.
 - The spike: CTranslate2's own published library does it (section 5, phase 6), so nothing of it is built and the arithmetic
   is faster-whisper's own.
 - `tools\parity\speech.py`: the tokens and word pieces of all 5,128 lines tried (every written line in the songs' tags, and
-  made-up ones) the same; the spectrogram the same to the bit; songs heard and their written lines timed by both engines: the
-  same words, every time 0 ms apart, every line placed the same, the LRC files identical (29 songs have written lyrics; the
-  ones done so far are 9 of 9).
+  made-up ones) the same; the spectrogram the same to the bit. All 32 songs with written lyrics heard and their lines timed by
+  both engines: 7,009 words, 263 lines, the same words, every time 0 ms apart, every line placed the same, the LRC files
+  identical.
 - At first a third of the words came out 10 to 20 ms away: 2.4 % of the spectrogram's last bits differed, and Whisper rounds
   what it reads to 8 bits. `speech\src\mel.rs` adds a band's bins as OpenBLAS does, and a test holds it to that.
-- Listening takes as long as before: it is the same library doing the same work (on a busy PC 6 to 29 s to load, 120 to
-  150 s to hear a song, in either engine).
+- Listening is the same library doing the same work, and takes as long in either engine. The Rust engine lets the library's
+  threads sleep while they wait (`KMP_BLOCKTIME=0`): on a PC half busy a song took 96 and 68 s instead of 133 and 114, the
+  same file each time.
+- The shipped listener, started by the engine, makes the very file the Python engine makes of a song.
 - The download, tried in an empty folder: 23,391,005 bytes, the two DLLs the same as the package's, a missing model file
   fetched again by itself.
 
@@ -587,11 +593,13 @@ explained, and each gate's measurements go here as the phases are done.
 
 - `build.ps1` builds, stages and tries the app folder: the staged programs answer with nothing but Windows and the bundled
   ffmpeg to lean on, an installed copy carries none of this channel's own settings, and an unknown file stops the build. The
-  installer is 56.8 MB (0.1.0.74: 74.4 MB), the app folder 214 MB, most of it ffmpeg.
+  installer is 56.8 MB (0.1.0.74: 74.4 MB), the app folder 213 MB, most of it ffmpeg. Built and tried again without Python in
+  the project (2026-12-22), the upgrade below too.
 - An upgrade of a copy of the installed 0.1.0.74 in a temp folder with a LOCALAPPDATA of its own: the owner's 34 files
   unchanged, the Python parts and the old caches gone, every answer of the API the same but for the space left on the drive,
   the speech model taken over with nothing to download, the app open with all its songs.
 - Start-up, with the computer busy: `api info` 7.1 s with Python, 1.5 s now; one still 9.3 s and 3.7 s.
 - `Make Videos.bat` asks its questions and makes a video with the new program.
+- A synthetic song of four and a half minutes at draft: memory (520 MB) and handles the same from its first minute to its last.
 - After the review's changes (the ledger, `6e3dda7`): `dev drop-score` with the frozen marks says what `CLAUDE.md` asks for:
   74 of 76 main drops with the ring, 3 false rings, 12 of 15 soft drops; 30 fps 73 of 76 and 4; 91 pinned marks clean.

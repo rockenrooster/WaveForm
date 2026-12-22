@@ -27,10 +27,12 @@ repository, and other people use it.
 - **Kintsugi is approved, its release on hold.** The owner, 2026-12-21: "looks good enough for release / but not yet". Its
   commits are on `main`, not pushed: do not push `main` or run `release.ps1` here until they say so. Something else that
   must go out first is released from a worktree of `origin/main` with only that change (the review of 2026-12-21 is on the
-  branch `review-fixes` for that, and in `main` too). Its part of the Rust engine is on the local
-  branch `rust-kintsugi` (from `rust-engine`): not pushed either. When they say go: `docs/HISTORY.md`, "Kintsugi", and then
-  take this note out.
-- `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought.
+  branch `review-fixes` for that, and in `main` too). The same with the Rust engine: `rust-engine` is without
+  Kintsugi (`origin/main` fast-forwards to it), the local branch `rust-kintsugi` is with it (`main` fast-forwards to that one;
+  not pushed). When they say go: `docs/HISTORY.md`, "Kintsugi", and then take this note out.
+- `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. It has two entries that are
+  not out: 0.1.0.75 (the review) and 0.2.0.0 (the Rust engine). A release shows only its own version's entry, so if both go
+  out at once, make them one.
 - **Looks.** Default: Emblem, v2, v3. Worlds ("Fits each song" picks from them): Aurora, Blob, Bokeh, Clouds, Cubes,
   Eclipse, Gridrun, Mandala, Nebula, Ocean, Orbit, Saturn, Skyline. Under Pick only, until the owner moves them:
   Glasswing (`default_v4`), Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II,

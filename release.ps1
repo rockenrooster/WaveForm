@@ -56,12 +56,14 @@ try {
     if (git ls-remote --tags origin "refs/tags/$tag") { throw "Remote tag $tag exists already." }
 
     # What CI cannot check: every scene and post shader compiles and draws on this machine's graphics card, the engine's
-    # videos come out right, and the app drives it. (--include-ignored: the tests that need the card and ffmpeg.)
-    foreach ($tests in @("engine", @("--release", "--locked", "--", "--include-ignored")), @("ui", @("--release", "--locked", "--", "--ignored", "engine::tests", "screen::"))) {
-        Push-Location $tests[0]
+    # videos come out right, it and its listener time words (the listener is built first), and the app drives it.
+    # (--include-ignored: the tests that need the card, ffmpeg and the speech model.)
+    foreach ($step in @("speech", @("build", "--release", "--locked")), @("engine", @("test", "--release", "--locked", "--", "--include-ignored")),
+        @("ui", @("test", "--release", "--locked", "--", "--ignored", "engine::tests", "screen::"))) {
+        Push-Location $step[0]
         try {
-            & cargo test @($tests[1])
-            if ($LASTEXITCODE -ne 0) { throw "The tests in $($tests[0]) failed: nothing was released." }
+            & cargo @($step[1])
+            if ($LASTEXITCODE -ne 0) { throw "cargo $($step[1][0]) in $($step[0]) failed: nothing was released." }
         }
         finally { Pop-Location }
     }

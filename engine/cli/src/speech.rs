@@ -193,6 +193,9 @@ impl Listener {
         let mut child = Command::new(&exe)
             .arg(library)
             .arg(model_dir())
+            // The library's threads sleep while they wait for each other: they spin otherwise, 0.2 s at a time, on cores other programs
+            // want. The same words and times, in a third less time on a PC half busy, a fifth of it on a busy one (docs/HISTORY.md).
+            .env("KMP_BLOCKTIME", "0")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
