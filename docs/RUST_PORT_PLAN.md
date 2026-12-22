@@ -115,11 +115,12 @@ Decisions made here:
   text is put together exactly as `gl.py` does it (`common.glsl`, the scene, `_VERT`, `_POINT_VERT`, `_FOOT`, the same
   defines). Uniforms are set by name and skipped when the compiler took them out (`gl._set`); arrays are cut to the
   length the program reports. Textures, formats, filters, blending and the readback are as `gl.py` has them.
-- Numbers: plain vectors and a small 2-D array type, no BLAS. FFT with `realfft`. Threads with `rayon`, never more
+- Numbers: plain vectors, no BLAS. The FFT is pocketfft's, ported (`core::fft`). Threads with `rayon`, never more
   than `_workers` allows (half the processors: a render may be running).
 - Pictures: the `png` and `image` crates for files; Pillow's own operations are ported (4.4), not approximated.
-- Text: fonts read and drawn in Rust (`skrifa` for outlines, the font's tables and variable-font instances; a coverage
-  rasterizer such as `zeno`), laid out exactly as `text.py` lays it out.
+- Text: fonts read in Rust (`skrifa`: outlines, TrueType hinting, variable-font instances; a copy in `engine\vendor`
+  with two of FreeType's rules it lacks), drawn by a port of FreeType's own rasterizer (`image::raster`, from
+  `ftgrays.c`), laid out exactly as `text.py` lays it out.
 - Files: `serde_json` keeping key order, with Python's layout where Python sets one (`indent=1` for `user.json` and
   `looks.json`); `toml` for `config.toml`. Every write as `config.write_atomic` does it: a temp file, flushed to disk,
   renamed over the old one, retried 20 times 50 ms apart while Windows refuses.
@@ -238,10 +239,13 @@ Pillow:
   true Gaussian.
 - `convert` from RGB to L with Pillow's integer weights; RGBA flattened on black with `alpha_composite`; `paste` with
   a mask; `crop` beyond the picture's edge.
-- Text as Pillow and FreeType draw it: each advance exactly as Pillow's `getlength` gives it at the layout size
-  (FreeType's hinted advance: find out whether it comes in whole pixels, and match it), glyphs placed at fractional
-  positions, variable-font instances by name (`set_variation_by_name`). The kerning stays `text.py`'s own (the GPOS
-  pair adjustments of the "kern" feature), not full shaping. Shaping can come later (section 8).
+- Text as Pillow and FreeType draw it. Without libraqm (the wheels have none that is used here) Pillow lays text out
+  itself: each letter's hinted advance is a whole number of pixels, and each letter's bitmap is put on whole pixels (this
+  plan said fractional positions: wrong). FreeType draws outlines flagged as overlapping at 4x4 oversampling, works out a
+  curve's implied midpoints after moving the outline to its bitmap, cuts (does not round) variation coordinates to 2.14,
+  and, for a font that opts out of backward compatibility (Bahnschrift), rounds the x offsets inside a composite letter to
+  whole pixels. A named default instance ("Regular") still goes through the variation code. The kerning stays `text.py`'s
+  own (the GPOS pair adjustments of the "kern" feature), not full shaping. Shaping can come later (section 8).
 
 ## 5. Order of work, and how to know each step is done
 
@@ -380,8 +384,8 @@ engine made on `main` after the branch point is ported before the switch.
 | main commit | What changed in the engine | Ported in | Checked |
 |---|---|---|---|
 | `37263b6` (the branch point) | | | |
-| `115c833` | `gl.py`: every full-screen pass is `STRIPS` (4) bands (`_GRID` in `_VERT` and `_POINT_VERT`; `FULL` = 24 vertices, particles start at vertex `FULL`). A scene's pass and its particles go to the card in 4 draws, each followed by `glFlush` (`Engine._pass`); bloom and the composite draw their `FULL` vertices in one draw. Frames the same to the bit. The app starts the engine below normal priority (`engine.rs`): nothing for the engine. Phases 1 and 4. | | |
-| `0aedbab` | Match colors: `[look] badge_recolor` (true) and `cover_recolor` (false) in `config.toml`, `config.DEFAULTS` and `api.SETTINGS`; `cover.dress` takes both (`the_badge`, `the_cover`; None reads Settings, `_settings_recolor`); new `cover.tint` and `_toward(vivid=True)`; `pipeline._render` and `preview.pictures` pass them. Tests: acceptance 5b, `api_test` (settings). Phases 3 and 5. | | |
+| `115c833` | `gl.py`: every full-screen pass is `STRIPS` (4) bands (`_GRID` in `_VERT` and `_POINT_VERT`; `FULL` = 24 vertices, particles start at vertex `FULL`). A scene's pass and its particles go to the card in 4 draws, each followed by `glFlush` (`Engine._pass`); bloom and the composite draw their `FULL` vertices in one draw. Frames the same to the bit. The app starts the engine below normal priority (`engine.rs`): nothing for the engine. Phases 1 and 4. | `gpu::engine` (`STRIPS`, a `glFlush` after each of a scene's draws) | phase 4's frames |
+| `0aedbab` | Match colors: `[look] badge_recolor` (true) and `cover_recolor` (false) in `config.toml`, `config.DEFAULTS` and `api.SETTINGS`; `cover.dress` takes both (`the_badge`, `the_cover`; None reads Settings, `_settings_recolor`); new `cover.tint` and `_toward(vivid=True)`; `pipeline._render` and `preview.pictures` pass them. Tests: acceptance 5b, `api_test` (settings). Phases 3 and 5. | `image::cover::Dress`, `cli::{pipeline, stage, api}` | `image\tests\covers.rs`, `cli\tests\engine.rs` |
 | `e368709`, `bd7d6e7`, `f504227`, `2c24420` | Astrolux, a new scene: no new uniform, texture or meta key. | nothing to port | its uniforms are all in `common.glsl`, unchanged since `37263b6` |
 
 ## 7. Risks
@@ -420,9 +424,10 @@ The defaults hold until the owner says otherwise.
 2. **Pause engine changes on `main` while the port runs?** **Default no:** they are ported as they come, which costs
    time.
 3. **A real song at draft by both engines** (a render), compared frame by frame: asked when phase 5 is done.
-4. **Tools.** Ported: `drop_score`, `drop_rules`, `drop_reel`, `encoder_check`, `plan_looks`, `replan_looks`,
-   `all_visuals`, `app_icon`. Retired: `phone_clips` ("no more sends"), `verify_batch` (a one-off), `batch_sheet`,
-   `plan_sheet` and `circle_sheet` (`preview sheet` and `catalog` do their work). **Default as listed.**
+4. **Tools.** Ported: `drop_score`, `drop_rules`, `drop_reel`, `encoder_check`, `all_visuals`, `app_icon`. Retired:
+   `phone_clips` ("no more sends"), `verify_batch` (a one-off), `batch_sheet`, `plan_sheet` and `circle_sheet` (`preview
+   sheet` and `catalog` do their work), `plan_looks` and `replan_looks` (they read `.mp4` songs only, which are FLACs
+   now, and would undo the looks placed by hand). **Default as listed.**
 5. **Merging and releasing the switch:** on their word.
 
 ## 10. Commands, before and after
@@ -445,10 +450,10 @@ The defaults hold until the owner says otherwise.
 |---|---|---|
 | 0 Set-up | half | Done 2026-12-21: `engine\` with its six crates, CI (`.github\workflows\engine.yml`), the worktree's `.venv` with the versions `build.ps1` and `timing.py` pin (numpy 2.5.5, Pillow 13.0.0, moderngl 5.13.0, glcontext 3.2.0, faster-whisper 1.2.1). The line in main's `CLAUDE.md` waits for the owner's yes. |
 | 1 Spike | 1 to 2 | Done 2026-12-21: go on (below). |
-| 2 Analysis | 4 to 7 | Done 2026-12-21 but mood, which reads the cover through Pillow's resize (phase 3) (below). |
-| 3 Pictures | 3 to 4 | |
-| 4 GPU and preview | 2 to 4 | |
-| 5 Pipeline, API, runner | 3 to 4 | |
+| 2 Analysis | 4 to 7 | Done 2026-12-21 (below). |
+| 3 Pictures | 3 to 4 | Done 2026-12-21 (below). |
+| 4 GPU and preview | 2 to 4 | Done 2026-12-21 (below). |
+| 5 Pipeline, API, runner | 3 to 4 | Done 2026-12-21 (below); decision 3 is the owner's. |
 | 6 Lyric timing | 2 to 4 | |
 | 7 Switch | 1 to 2 | |
 | All | 16 to 27 | |
@@ -501,4 +506,45 @@ explained, and each gate's measurements go here as the phases are done.
 - The cache (`core::cache`, `.cache\analysis-rs\`): a song's listening once per file and trim, its samples kept as
   float16 and handed out so also the first time (as `preview.heard`), a small file per drop list with its kept
   snapshot; drop-score's approval report runs through it.
-- Not yet: mood (`mood.measure` reads the cover through Pillow's resize: with phase 3).
+- Mood (with phase 3's pictures): every measure identical on 49 of 49 songs, all placed the same (`tools\parity\mood.py`).
+
+### Phase 3 (2026-12-21)
+
+- Pillow's operations (`image::pil`): 663 of 663 cases the same bytes (LANCZOS, BOX and BICUBIC resizing, the box blur
+  behind GaussianBlur, L, crop, paste, flattening on black). Font metrics 168 of 168. Texts 11,146 of 11,172 the same bytes,
+  the rest at most 4 of 255 on a few edge pixels (Bahnschrift SemiBold).
+- Covers, palettes with every source, sprites, backdrops, tints, the recoloured badge, the badge's equalizer, title cards and
+  lyric pictures in every style on 49 of 49 songs (`tools\parity\covers.py`): everything the same bytes but the "rise"
+  lyric pictures at 1080 lines (at most 3 of 255, in 7 to 33 bytes).
+- The look picker, handed Python's random numbers: 640 of 640 picks the same, its shuffle bags included. `dev checks` says
+  what `api.checks()` says, word for word, on a broken copy too.
+- `engine\fixtures` holds made-up inputs and what Python made of them, so CI checks all of this without Python.
+
+### Phase 4 (2026-12-21)
+
+- Whole frames, each engine from the song file on (`tools\parity\frames.py`: every visual at calm, groove and drop on
+  Velvet Eclipse, Cosmic and Aetheria at 1280x720 with 4 samples, strips of 16 for six looks, palettes, own colours, rings,
+  lyrics): 780 of 816 identical to the bit. The other 36 all show lyrics and differ by 1 of 255 in at most 12 values.
+- `preview qa` on Velvet Eclipse and Cosmic for `emblem`, `default_v4`, `nebula`, `magnetar` and `saturn`: every number
+  printed is the same.
+- Every scene file compiles, the `_` ones too (`gpu\tests\scenes.rs`, with the acceptance test's checks of the disc, the
+  cover, the badge's equalizer LED by LED, the particles and Voltage).
+- `bench`, both engines taking turns (`tools\parity\bench.py`, the best of 5, the computer busy): at 2560x1440 the same
+  (98 to 104 % of Python's time, Magnetar 89 %): the graphics card is the limit. At 1280x720 70 to 98 %.
+
+### Phase 5 (2026-12-21)
+
+- `tools\parity\api.py` asks both engines the same 158 things (three songs, wrong requests among them): 157 answers the same
+  in every key and value; the other is the line that names the program.
+- `tools\parity\render.py` renders four synthetic songs with both (a drop, a ring, lyrics, own colours): the videos' H.264
+  streams, the sound, the events and the sidecars identical.
+- The Python suites as Rust tests: `core\tests` (timing, looks), `image\tests\covers.rs`, `gpu\tests\scenes.rs`,
+  `cli\tests\engine.rs` (the API, driven as the app drives it) and the pipeline's own. Those that need a graphics card or
+  ffmpeg run with `--include-ignored`.
+- The app starts the Rust engine on this branch (no `WAVEFORM_ENGINE` switch: `main` still has the Python one to compare
+  with). Its ignored tests pass, and a new one (`main.rs`, `mod screen`) walks a copy of the engine through the real buttons:
+  the songs, their covers, the gallery, Drops, Appearance, lyrics, a draft render, a song that cannot be read, and Stop, with
+  no process left.
+- Found on the way: `read_to_end` on a child's pipe (the 0xC0000409 crash of 0.1.0.11) was about to come back in the
+  engine: `media::encode::output` reads with `read`. A graphics card that refuses a context is asked twice more. Listing the
+  looks asked the disk 265 questions each time: now the folder is read once and kept while it is unchanged.

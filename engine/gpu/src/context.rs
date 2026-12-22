@@ -8,7 +8,7 @@ use std::ffi::{CStr, c_void};
 use std::ptr::null;
 
 use glow::HasContext;
-use windows_sys::Win32::Foundation::{HMODULE, HWND};
+use windows_sys::Win32::Foundation::{GetLastError, HMODULE, HWND};
 use windows_sys::Win32::Graphics::Gdi::{GetDC, HDC, ReleaseDC};
 use windows_sys::Win32::Graphics::OpenGL::{
     ChoosePixelFormat, HGLRC, PFD_DOUBLEBUFFER, PFD_DRAW_TO_WINDOW, PFD_GENERIC_ACCELERATED, PFD_MAIN_PLANE, PFD_SUPPORT_OPENGL, PFD_TYPE_RGBA,
@@ -42,8 +42,21 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 impl Context {
-    /// A core 3.3 context (or later, as the driver gives it) with moderngl's defaults.
+    /// A core 3.3 context (or later, as the driver gives it) with moderngl's defaults. A card that refuses is asked twice more, a
+    /// moment later: a busy computer short of memory refused one once (2026-12-21) and gave it a second after.
     pub fn new() -> Result<Context, String> {
+        let mut tried = Context::made();
+        for wait in [400, 1500] {
+            if tried.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            tried = Context::made();
+        }
+        tried
+    }
+
+    fn made() -> Result<Context, String> {
         // SAFETY: plain Win32 and WGL calls on handles made here; each failure is checked before the next call uses it.
         unsafe {
             let inst = GetModuleHandleW(null());
@@ -77,15 +90,20 @@ impl Context {
             };
             let format = ChoosePixelFormat(hdc, &pfd);
             if format == 0 || SetPixelFormat(hdc, format, &pfd) == 0 {
+                let error = GetLastError();
                 ReleaseDC(hwnd, hdc);
                 DestroyWindow(hwnd);
-                return Err("no pixel format for OpenGL".into());
+                return Err(format!("no pixel format for OpenGL (Windows error {error})"));
             }
             let legacy = wglCreateContext(hdc);
             if legacy.is_null() || wglMakeCurrent(hdc, legacy) == 0 {
+                let error = GetLastError();
+                if !legacy.is_null() {
+                    wglDeleteContext(legacy);
+                }
                 ReleaseDC(hwnd, hdc);
                 DestroyWindow(hwnd);
-                return Err("OpenGL is not available (wglCreateContext)".into());
+                return Err(format!("OpenGL is not available (wglCreateContext, Windows error {error})"));
             }
             let create = wglGetProcAddress(c"wglCreateContextAttribsARB".as_ptr().cast());
             wglMakeCurrent(std::ptr::null_mut(), std::ptr::null_mut());
@@ -100,12 +118,13 @@ impl Context {
                 [WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB, WGL_CONTEXT_MAJOR_VERSION_ARB, 3, WGL_CONTEXT_MINOR_VERSION_ARB, 3, 0, 0];
             let hglrc = create(hdc, std::ptr::null_mut(), attribs.as_ptr());
             if hglrc.is_null() || wglMakeCurrent(hdc, hglrc) == 0 {
+                let error = GetLastError();
                 if !hglrc.is_null() {
                     wglDeleteContext(hglrc);
                 }
                 ReleaseDC(hwnd, hdc);
                 DestroyWindow(hwnd);
-                return Err("the graphics driver cannot make an OpenGL 3.3 core context".into());
+                return Err(format!("the graphics driver cannot make an OpenGL 3.3 core context (Windows error {error})"));
             }
             let opengl32: HMODULE = LoadLibraryA(c"opengl32.dll".as_ptr().cast());
             let load = |name: &CStr| -> *const c_void {

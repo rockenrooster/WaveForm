@@ -1622,4 +1622,226 @@ mod screen {
         s.settle();
         assert!(s.find("Spikes").is_none(), "rings off in Settings: no Ring row");
     }
+
+    /// Copies a folder with all that is in it.
+    fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            let there = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy_folder(&e.path(), &there);
+            } else {
+                std::fs::copy(e.path(), there).unwrap();
+            }
+        }
+    }
+
+    impl Screen {
+        /// Frames, the engine's answers taken and changes saved as they settle, until `done`: at most so many seconds.
+        fn until(&mut self, what: &str, seconds: u64, done: impl Fn(&App) -> bool) {
+            let end = Instant::now() + Duration::from_secs(seconds);
+            while !done(&self.app) {
+                assert!(Instant::now() < end, "{what}: not in {seconds} s; on the screen: {:?}", self.words());
+                self.live();
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            self.live();
+        }
+
+        /// One frame as App::logic and App::ui make it.
+        fn live(&mut self) {
+            let ctx = self.ctx.clone();
+            while let Ok(msg) = self.app.rx.try_recv() {
+                self.app.handle(&ctx, msg);
+            }
+            self.app.save_settings_when_settled(&ctx);
+            self.app.save_drops_when_settled(&ctx);
+            self.app.save_colors_when_settled(&ctx);
+            self.app.save_lyric_timing_when_settled(&ctx);
+            self.frame(vec![]);
+        }
+
+        fn words(&self) -> Vec<&str> {
+            self.named.iter().map(|(n, ..)| n.as_str()).collect()
+        }
+
+        /// Clicks a control that comes when the engine has answered, once its sheet has slid in.
+        fn click_soon(&mut self, name: &str) {
+            for _ in 0..400 {
+                if self.find(name).is_some() {
+                    break;
+                }
+                self.live();
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            self.settle();
+            self.click(name);
+        }
+    }
+
+    /// The app on a real engine, through its real buttons: the songs and their covers, the gallery's pictures, Drops, Colors, the
+    /// lyrics, a draft render, a song that cannot be read, and Stop. On a copy of the engine in a temp folder, laid out as an
+    /// installed one, and with an app data folder of its own (this test starts itself again with it).
+    #[test]
+    #[ignore = "needs a graphics card, ffmpeg and engine\\target\\release\\waveform-engine.exe"]
+    fn the_real_buttons_drive_the_real_engine() {
+        const HOME: &str = "WAVEFORM_TEST_HOME";
+        let Some(dir) = std::env::var_os(HOME).map(PathBuf::from) else {
+            let dir = std::env::temp_dir().join(format!("waveform-app-test-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let me = std::env::current_exe().unwrap();
+            let name = "screen::the_real_buttons_drive_the_real_engine";
+            let run = std::process::Command::new(me).args([name, "--exact", "--ignored", "--nocapture"]).env(HOME, &dir).env("LOCALAPPDATA", &dir).status();
+            let ok = run.unwrap().success();
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(ok, "see above");
+            return;
+        };
+        let (here, root) = (PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."), dir.join("app"));
+        for folder in ["shaders", "assets"] {
+            copy_folder(&here.join(folder), &root.join(folder));
+        }
+        std::fs::copy(here.join("palettes.json"), root.join("palettes.json")).unwrap();
+        std::fs::copy(engine::program(&here).expect("engine\\target\\release\\waveform-engine.exe"), root.join("waveform-engine.exe")).unwrap();
+        let toml = std::fs::read_to_string(here.join("config.toml")).unwrap();
+        let line = |l: &str| match l.split_once('=').map(|l| l.0.trim()) {
+            Some("songs_dir") => format!("songs_dir = '{}'", dir.join("songs").display()),
+            Some("output_dir") => format!("output_dir = '{}'", dir.join("videos").display()),
+            _ => l.to_owned(),
+        };
+        std::fs::write(root.join("config.toml"), toml.lines().map(line).collect::<Vec<_>>().join("\n")).unwrap();
+        std::fs::create_dir_all(dir.join("songs")).unwrap();
+        for (song, seconds) in [("Alpha", "24"), ("Beta", "50")] {
+            let out = dir.join("songs").join(format!("{song}.wav"));
+            assert!(std::process::Command::new(root.join("waveform-engine.exe")).args(["dev", "synth-song"]).arg(&out).arg(seconds).status().unwrap().success());
+        }
+        std::fs::write(dir.join("songs").join("Broken.wav"), b"not a wave file").unwrap();
+
+        let app = App::for_test();
+        let mut s = Screen::new(app);
+        let location = Location::at(&root).expect("the engine's copy");
+        s.app.engine = Some(Engine::new(location, s.app.tx.clone(), s.ctx.clone()));
+        s.app.refresh();
+        s.until("the song list", 60, |a| a.info.is_some());
+        assert_eq!(s.app.info.as_ref().unwrap().problems, Vec::<String>::new());
+        let there = |p: PathBuf| move |_: &App| std::fs::metadata(&p).is_ok_and(|m| m.len() > 0);
+        s.until("a song's cover", 60, there(cache::cover_path("Beta")));
+        let only = |s: &mut Screen, song: &str| {
+            s.settle();
+            s.click("None");
+            s.click(song);
+            assert_eq!(s.app.selected.iter().collect::<Vec<_>>(), [song]);
+        };
+
+        // the gallery: a picture of every look on the song
+        only(&mut s, "Beta");
+        s.click("Pick");
+        s.until("the gallery's pictures", 180, |a| a.lane_song.is_some() && a.pending.is_empty());
+        let info = s.app.info.clone().unwrap();
+        let song = info.songs.iter().find(|s| s.title == "Beta").unwrap();
+        let pictures: Vec<PathBuf> = info.visuals.iter().map(|v| s.app.still(song, &v.id, s.app.moment)).collect();
+        let made = pictures.iter().filter(|p| p.is_file()).count();
+        assert!(made >= 14 && !pictures.iter().any(|p| s.app.failed.contains(p)), "{made} pictures made");
+        s.click("Aurora"); // in view without scrolling
+        assert_eq!(s.app.picked, "aurora");
+
+        // Drops: the finder's, kept as right
+        let user = |key: &str| -> Value {
+            let text = std::fs::read_to_string(root.join("user.json")).unwrap_or_default();
+            serde_json::from_str::<Value>(&text).unwrap_or_default()[key].clone()
+        };
+        let edit = |s: &Screen, right: bool| {
+            let mut all: Vec<Rect> = s.named.iter().filter(|(n, ..)| n == "Edit…").map(|(.., r)| *r).collect();
+            all.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            all[usize::from(right)].center() // the song's drops, then its lyrics
+        };
+        let at = edit(&s, false);
+        s.click_at(at);
+        s.click_soon("They're right");
+        s.until("the drops saved", 30, |_| !user("drops")["Beta"].is_null());
+        assert_eq!(user("drops")["Beta"], serde_json::json!([20.0]));
+        assert_eq!(user("found_drops")["Beta"]["drops"][0]["tick"], 1200, "kept as found");
+        s.click("Close");
+        s.settle();
+
+        // Appearance: how the song's picture reacts
+        s.click("Appearance…");
+        s.until("its sheet", 30, |a| a.colors.start.is_some());
+        s.settle();
+        let slow = s.slider_at("Camera movement", 0.5);
+        s.click_at(slow);
+        s.until("the song's own reaction saved", 30, |_| !user("colors")["Beta"].is_null());
+        let own = user("colors")["Beta"].clone();
+        let camera = own["react"]["camera"].as_f64().unwrap();
+        assert!((camera - 0.5).abs() < 0.11, "{own}");
+        s.click("Close");
+        s.settle();
+
+        // Lyrics: pasted, saved, there again
+        let at = edit(&s, true);
+        s.click_at(at);
+        s.click_soon("Paste lyrics…");
+        s.settle();
+        let save = s.rect("Save");
+        s.click_at(save.center() - egui::vec2(0.0, 120.0)); // into the box above it
+        s.frame(vec![Event::Text("[00:02.00]Sung first\n[00:06.50]Sung second\n".into())]);
+        s.settle();
+        s.click("Save");
+        s.until("the lyrics saved", 30, there(root.join("lyrics").join("Beta.lrc")));
+        s.until("the lyrics read back", 30, |a| a.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == "Beta" && s.lyrics.as_deref() == Some("timed"))));
+        s.click("Close");
+        s.settle();
+
+        // a render, from Render to its video
+        s.click("Draft");
+        s.until("the settings saved", 30, |a| a.settings_settled());
+        s.click("Render");
+        s.until("the render under way", 60, |a| a.run.as_ref().is_some_and(|r| r.current.as_ref().is_some_and(|c| c.frame > 30.0)));
+        s.until("the video", 300, |a| !a.rendering());
+        // (rendered, failed, what is said about the songs)
+        let ended = |a: &App| {
+            let run = a.run.as_ref().unwrap();
+            assert!(run.ended && run.error.is_none(), "{:?}", run.error);
+            (run.rendered, run.failed, run.finished.iter().filter_map(|f| f.message.clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(ended(&s.app), (1, 0, vec![]));
+        assert!(std::fs::metadata(dir.join("videos").join("Beta.mp4")).unwrap().len() > 100_000);
+        let side: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("videos").join("Beta.look.json")).unwrap()).unwrap();
+        assert_eq!((&side["main"], &side["own_colors"], &side["drops"][0][0]), (&"aurora".into(), &own, &20.0.into()));
+        s.until("the song made", 30, |a| a.info.as_ref().is_some_and(|i| i.songs.iter().any(|s| s.title == "Beta" && s.done)));
+
+        // a song that cannot be read says why
+        only(&mut s, "Broken");
+        s.click("Render");
+        s.until("the failure", 60, |a| a.rendering());
+        s.until("the failure", 60, |a| !a.rendering());
+        let (rendered, failed, said) = ended(&s.app);
+        assert!(rendered == 0 && failed == 1 && said.iter().any(|m| m.contains("ffmpeg could not read Broken.wav")), "{said:?}");
+
+        // Stop, once asked: nothing of the engine is left at work
+        only(&mut s, "Alpha");
+        s.click("Render");
+        s.until("the render under way", 60, |a| a.run.as_ref().is_some_and(|r| r.current.as_ref().is_some_and(|c| c.frame > 30.0)));
+        s.click("Stop");
+        std::thread::sleep(Duration::from_millis(600));
+        s.settle();
+        s.click("Stop the render?");
+        s.until("the stop", 30, |a| !a.rendering());
+        assert!(!dir.join("videos").join("Alpha.mp4").exists());
+        s.app.engine.take().unwrap().shut_down();
+        // Windows deletes neither a program that runs nor a file that is being written
+        for p in [dir.join("videos").join("Alpha.part.mp4"), root.join("waveform-engine.exe")] {
+            let mut left = std::fs::remove_file(&p);
+            for _ in 0..100 {
+                if !p.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+                left = std::fs::remove_file(&p);
+            }
+            assert!(!p.exists(), "{} is still in use: {left:?}", p.display());
+        }
+        assert!(s.clashes.is_empty(), "two controls share an Id: {:?}", s.clashes);
+    }
 }
