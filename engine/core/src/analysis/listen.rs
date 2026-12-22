@@ -87,7 +87,7 @@ impl Heard {
     }
 }
 
-/// The intermediates of `_listened` the parity harness compares (tools\parity\heard.py), kept when asked for.
+/// What listen() works out on its way, kept when asked for (`dev dump`).
 #[derive(Default)]
 pub struct Trace {
     pub f32s: Vec<(&'static str, Vec<f32>, Vec<usize>)>,

@@ -378,9 +378,9 @@ Prepared whole on the branch, so that the owner's word is all that is left:
   Python's docstrings explained (what a drop is, what each column of the hit table does and why, in the owner's words) is now
   beside the Rust code.
 - Removed, in a commit of its own: `stviz\`, `tests\*.py`, `tools\*.py`, `tools\parity\`, `requirements.txt`, and the parts of
-  `dev` that only served the comparison. The commit before it still holds both engines and the harness. If `main`'s Python
-  engine changes before the merge: revert that commit, merge, port the change and check it with the harness, then revert the
-  revert.
+  `dev` that only served the comparison. The commit before it, `b7c8a2f`, still holds both engines and the harness. If
+  `main`'s Python engine changes before the merge: check that commit out in a worktree of its own, merge `main` there, port
+  the change, check it with the harness, and bring the port here.
 
 *Done when* all of that is checked and the owner says merge. A release follows when they ask for one.
 

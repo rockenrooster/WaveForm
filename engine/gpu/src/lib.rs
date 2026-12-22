@@ -4,7 +4,6 @@ pub mod context;
 pub mod engine;
 pub mod gl;
 pub mod lyrics;
-pub mod replay;
 pub mod shaders;
 
 pub use context::Context;

@@ -292,11 +292,6 @@ impl Listener {
         let whole = words.len() == py::split(text).count();
         Ok(whole.then(|| words.iter().map(|w| (at + w.start, at + w.end)).collect()))
     }
-
-    /// The spectrogram, for the parity check.
-    pub fn mel(&self) -> &Mel {
-        &self.song
-    }
 }
 
 /// The language sung in the first four stretches of 30 s: the first the model is surer of than not, else the one it named most.

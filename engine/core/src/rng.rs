@@ -221,7 +221,7 @@ mod tests {
 
     fn fixture() -> serde_json::Value {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/rng.json");
-        serde_json::from_str(&std::fs::read_to_string(path).expect("fixtures/rng.json (tools\\parity\\dump.py rng)")).expect("rng.json")
+        serde_json::from_str(&std::fs::read_to_string(path).expect("fixtures/rng.json")).expect("rng.json")
     }
 
     fn u64s(v: &serde_json::Value) -> Vec<u64> {

@@ -1,5 +1,5 @@
-//! What waveform-image makes of a made-up cover, against the hashes of what Pillow and stviz/cover.py made of it
-//! (fixtures\pictures.json, by tools\parity\dump.py pictures): the same bytes.
+//! What waveform-image makes of a made-up cover, against the hashes of what Pillow and the Python engine made of it
+//! (fixtures\pictures.json): the same bytes.
 
 use std::path::{Path, PathBuf};
 
@@ -77,7 +77,7 @@ fn a_title_card() {
         let (w, h) = (case[0].as_u64().unwrap() as usize, case[1].as_u64().unwrap() as usize);
         assert_eq!(hash(&title::title_card(w, h, "Velvet AV To Ty\u{f6}", "Some One", "").unwrap()), case[2], "{case}");
     }
-    // the font's kerning is found and used (stviz.text's own check)
+    // the font's kerning is found and used (the pairs a typesetter closes)
     let face = text::Face::new("").unwrap();
     assert!(face.kerning('A', 'V') < 0 && face.kerning('T', 'o') < 0);
     let plain: f64 = "AV To".chars().map(|c| face.layout(&c.to_string(), 200, "SemiBold", 0.0).unwrap().glyphs[0].advance).sum();

@@ -1,5 +1,5 @@
 //! `waveform-engine dev drop-score`: how well the finder does against marks by ear, with its options, its report and its
-//! JSON, so `--compare` compares a run of one engine with a run of the other (docs/RUST_PORT_PLAN.md phase 2).
+//! JSON, so that `--compare` shows what a change to the analysis did.
 //!
 //!   waveform-engine dev drop-score --songs "D:\A" --songs "D:\B" --labels labels.json --out after.json --compare before.json
 
@@ -733,7 +733,7 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `waveform-engine dev drop-rules --songs A --songs B --labels labels.json [--out rules.json]`: tools\drop_rules.py:
+/// `waveform-engine dev drop-rules --songs A --songs B --labels labels.json [--out rules.json]`:
 /// what each of the finder's optional rules does, every rule switched off in turn.
 pub fn rules_main(args: &[String]) -> Result<ExitCode, String> {
     let (mut songs, mut labels_path, mut out) = (Vec::new(), None, None);

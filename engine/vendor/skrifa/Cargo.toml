@@ -3,7 +3,7 @@
 # - src/outline/glyf/mod.rs: a composite glyph's parts are rounded to whole pixels sideways too when the font has signed
 #   off from backward compatibility (Bahnschrift does); skrifa 0.50 never does.
 # - src/instance.rs: a named instance goes the variable font's way even when it is the default one (its rounding differs).
-# Drop this copy (and [patch.crates-io] in ..\..\Cargo.toml) once skrifa has them. tools\parity\pictures.py showed them.
+# Drop this copy (and [patch.crates-io] in ..\..\Cargo.toml) once skrifa has them. Found by comparing with Pillow's pictures.
 [package]
 edition = "2021"
 rust-version = "1.85"

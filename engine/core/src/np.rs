@@ -255,7 +255,7 @@ pub fn geomspace(start: f64, stop: f64, num: usize) -> Vec<f64> {
 
 /// OpenBLAS's Haswell `ddot` (numpy's float64 `dot` of two contiguous vectors, as `np.convolve` calls it for every
 /// output): blocks of 16 in four 4-lane accumulators with FMA, those added lane by lane as the kernel's assembly does,
-/// then the rest one by one without FMA. Measured equal to numpy's on this machine (tools\parity: kernels of 12 to 61).
+/// then the rest one by one without FMA. Measured equal to numpy's (kernels of 12 to 61).
 pub fn ddot(x: &[f64], y: &[f64]) -> f64 {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("fma") {
@@ -566,7 +566,7 @@ pub fn pad_zeros<T: Float>(x: &[T], before: usize, after: usize) -> Vec<T> {
 mod tests {
     use super::*;
 
-    /// numpy's own sums, means and percentiles (tools\\parity\\dump.py np) of default_rng(n).random(n), made here again.
+    /// numpy's own sums, means and percentiles (fixtures/np.json) of default_rng(n).random(n), made here again.
     #[test]
     fn reductions_are_numpys() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/np.json");
@@ -598,7 +598,7 @@ mod tests {
         unsafe { std::slice::from_raw_parts(v.as_ptr().cast::<u8>(), std::mem::size_of_val(v)) }.to_vec()
     }
 
-    /// numpy's convolve, median, interp, cumsum and pad (tools\\parity\\dump.py np), to the bit.
+    /// numpy's convolve, median, interp, cumsum and pad (fixtures/np.json), to the bit.
     #[test]
     fn convolve_and_the_rest_are_numpys() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/np.json");
