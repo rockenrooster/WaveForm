@@ -381,7 +381,7 @@ pub struct Queued {
     /// The settings object as it was (the engine's SETTINGS), without the folders.
     pub settings: Value,
     /// The variation of the look its picture showed (0..1): the video is made with it. None: the engine draws one (Fits
-    /// each song, whose look is not known yet, or a queue kept from before 0.1.0.75).
+    /// each song, whose look is not known yet, or a queue kept from before 0.2.0.0).
     #[serde(default)]
     pub seed: Option<f64>,
 }
@@ -579,7 +579,7 @@ mod tests {
         // Kept across a restart (main.rs Saved.queue).
         let back: Vec<Queued> = serde_json::from_str(&serde_json::to_string(&[&queued]).unwrap()).unwrap();
         assert_eq!(back[0].job(), job);
-        // A queue kept from before 0.1.0.75 has no variation: the engine draws one, as it did then.
+        // A queue kept from before 0.2.0.0 has no variation: the engine draws one, as it did then.
         let mut old = serde_json::to_value(&queued).unwrap();
         old.as_object_mut().unwrap().remove("seed");
         let old: Queued = serde_json::from_value(old).unwrap();

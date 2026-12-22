@@ -2,20 +2,17 @@
 
 ## 0.2.0.0
 
-- WaveForm's engine, the part that listens to your songs and makes the pictures and videos, is now written in Rust, as the window always was. It was written in Python until now, and a whole Python came with it. Nothing about your songs changes: looks, drops, lyrics, colors, settings and the queue are as they were, and videos come out the same. The installer is 57 MB (it was 74), WaveForm takes about 75 MB less on your disk, and it is ready sooner after a start. The gallery's pictures are made once more after this update.
-- Lyrics: what times them is part of WaveForm now, so there is less to download with the speech model. A WaveForm that has the model already keeps it and downloads nothing. A song timed twice gets the same times both times; in passages that are hard to make out they could differ before. Timing a song is quicker while the PC is busy with other things.
-- **Save a report** includes the engine's own crash files.
-
-## 0.1.0.75
-
+- WaveForm's engine, the part that listens to your songs and makes the pictures and videos, is now written in Rust, as the window always was. It was written in Python until now, and a whole Python came with it. The installer is 57 MB (it was 74), WaveForm takes about 75 MB less on your disk, and it is ready sooner after a start. Rust by itself changes nothing about your songs: their looks, drops, lyrics, colors and settings, and the queue, are as they were. What does look different in a video is listed below. The gallery's pictures are made once more after this update.
 - The picture of a look is now the video you get. Each song has its own variation of a look (other shapes, another ring), and until now the picture showed one and the video was made with another, picked by chance. **Shuffle**, beside calm, groove and drop, shows another variation, **Back** returns to the one before, and the video is made with the one shown.
 - The bass bars show the notes. A third of every ring and spectrum, its bass end, rose and fell as one lump, because the sound was heard in slices too short to tell low notes apart. The bass is now shared out by a longer listen, halfway, so separate notes stand as separate bars. Kicks come exactly when they did.
 - Glasswing, Magnetar, Mandala II, Astrolux and Cymatics keep a warm cover's colors. A gold, orange or red cover got pink, purple or blue light in them; now it stays gold, orange or red, with the cover's own second color beside it. Cool covers look as they did.
 - WaveForm no longer puts another artist's drops on your song. It came with the drop times of the songs it was made with, kept by title, so your own song of the same name got them. Drops you placed yourself are not touched. Nor does it start with that artist's name on your title card, or by asking for their songs folder: a title card without an artist name shows the title alone.
+- Lyrics: what times them is part of WaveForm now, so there is less to download with the speech model. A WaveForm that has the model already keeps it and downloads nothing. A song timed twice gets the same times both times; in passages that are hard to make out they could differ before. Timing a song is quicker while the PC is busy with other things.
 - A song that is in a folder in two formats (FLAC and MP3, say) is listed and made once, from the better file. It was listed twice and made twice, both times from the lesser one.
 - Songs dropped from a folder whose name begins like the videos folder's ("WaveForm Songs" beside "WaveForm") are no longer turned away.
 - Old analyses are cleared after an update: they stayed for two months, a few GB on a busy PC.
 - The Look column is no longer cut off at its right edge in the smallest window.
+- **Save a report** includes the engine's own crash files.
 
 ## 0.1.0.74
 
