@@ -87,9 +87,17 @@ black pool that mirrors them. Crystal blades stand round the inner ring, each to
 braid round the two inner rings and carry each note along them, and the outer ring draws the sound wave. On drops the
 rings open out, a ring of colored light spreads from the cover and a lattice of arcs opens round it like a globe.
 
+**Kintsugi**, under **Pick**, makes the cover a sheet of black lacquer with your badge set in it, and lets the music break
+it. Cracks run out from the badge and fill with gold. In a groove the plates between them stand ajar, every kick lifts them
+in a wave, and light gets out between. The sheet bulges while a drop builds; when it lands the sheet bursts into hundreds of
+solid shards that drift round the badge, still tied together by threads of gold, and each kick runs out through them as a
+ring of light. Then the pieces settle home one after another and molten gold runs in behind them, so the sheet carries more
+gold after each drop. Slivers of lacquer round the badge, pushed out by beams of light, are the spectrum, and the ring the
+badge is set in is gilded once round per song.
+
 If your logo has an equalizer printed above and below its name, a song's **Appearance** sheet has **Play its
 equalizer** beside its badge: its bars then light up with that song's music in the Default looks, Glasswing,
-Cymatics, Voltage, Magnetar, Mandala II and Eclipse II. It is off until you switch it on for a song, and it only shows
+Cymatics, Voltage, Magnetar, Mandala II, Eclipse II and Kintsugi. It is off until you switch it on for a song, and it only shows
 for such a logo.
 
 **Appearance…**, beside Drops and Lyrics in the Look column, gives a song its own colors, in every look it is made with.
@@ -100,7 +108,7 @@ Settings (your logo in the looks made round a logo, the cover in the others), or
 WaveForm's badge or a picture of your own. It also chooses how its picture reacts: camera movement, kick brightness
 and drop flash of its own, in place of Settings' (each slider is as in Settings until you move it; **Use Settings'**
 or a double-click gives it back). Under **The cover behind**, the looks that spread the cover behind them (the Default
-looks, Glasswing, Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua, Eclipse II and Astrolux) can show
+looks, Glasswing, Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua, Eclipse II, Astrolux and Kintsugi) can show
 more of it: **Size** goes from **Fill** (the cover fills the picture and its top and bottom are cut, as the looks were made) to
 **Whole** (all of a square cover, its sides dark, its edges fading into them). **Brightness** makes that cover darker or
 brighter than the look has it.
