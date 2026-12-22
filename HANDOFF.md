@@ -29,9 +29,11 @@ repository, and other people use it.
   branch `rust-engine` (the worktree `..\WaveForm-rust`), the same without Kintsugi. What may go out before Kintsugi is
   committed and released there, and merged into this `main`. When they say go: `docs/HISTORY.md`, "Kintsugi", and then take
   this note out.
-- **The Rust engine is merged, not released** (the owner, 2026-12-22: "Merge, no release yet"). It has not run on an NVIDIA or
-  Intel card yet. A branch from before that day with something for the Python engine has to be ported: `flat-looks` (three looks,
-  which merge as they are) has a tool, `tools\response_check.py`, that needs a place in `engine\cli` (`waveform-engine dev`).
+- **The Rust engine is merged, not released** (the owner, 2026-12-22: "Merge, no release yet"): do not run `release.ps1` until
+  they say so. It has not run on an NVIDIA or Intel card yet.
+- **Leave the branch `flat-looks` alone** (Faultline, Laser Wall, Pressure) until the owner has looked at it: "You can ignore
+  the three new visualizations as I have not looked at them yet" (2026-12-22). When it is merged: the looks go in as they are, and
+  its tool, `tools\response_check.py`, is ported to `waveform-engine dev`, as anything made for the Python engine must be.
 - `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. It has two entries that are
   not out: 0.1.0.75 (the review) and 0.2.0.0 (the Rust engine). A release shows only its own version's entry, so if both go
   out at once, make them one.
