@@ -21,7 +21,7 @@ pub fn defaults() -> Value {
     json!({
         "timing": {"drops": true},
         "video": {"encoder": "cpu"},
-        "react": {"camera": 1.0, "kick_light": 1.0, "flash": 1.0},
+        "react": {"camera": 1.0, "kick_light": 1.0, "flash": 1.0, "voice": 1.0, "stereo": false},
         "title": {"tags": true},
         "look": {"favourites": [], "hidden": [], "default": "emblem", "emblem_colors": "cover", "badge": "", "badge_recolor": true, "cover_recolor": false,
                  "lyrics": true, "lyrics_style": "highlight", "lyrics_room": true},

@@ -17,6 +17,7 @@ pub mod beats;
 pub mod curves;
 pub mod drops;
 pub mod hits;
+pub mod lead;
 pub mod listen;
 pub mod project;
 pub mod selftest;

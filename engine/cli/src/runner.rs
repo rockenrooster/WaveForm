@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use waveform_core::analysis::project::Features;
 use waveform_core::looks::{self, Look, Picker};
 use waveform_core::random::Random;
 use waveform_core::{config, mood, py, scenes};
@@ -148,6 +149,8 @@ pub struct Job {
     pub quality: String,
     /// the variation of the look asked for, 0..1 (the app: the one its picture shows); None: each song draws one
     pub seed: Option<f64>,
+    /// the mood scale the picture of a look asked for was made on (the app); None: the one in force
+    pub scale: Option<mood::Scale>,
 }
 
 pub fn fmt(seconds: f64) -> String {
@@ -281,6 +284,14 @@ pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool
 
     let state_path = root.join("state.json");
     let (mut rng, mut state) = (Random::from_system(), looks::load_state(&state_path));
+    // A song's place on the mood map. A look picked here is picked on the library's newest scale.
+    let moods = mood::Book::new(root);
+    let place = |f: &Features, song: &Path| -> Result<(f64, f64), String> {
+        let m = mood::measure(f, cover::lightness(&load_cover(root, cfg, song)?));
+        moods.note(song, &m);
+        let scale = if job.look.is_none() { moods.renew(&world.songs) } else { job.scale.clone().unwrap_or_else(|| moods.scale()) };
+        Ok(mood::place(&m, &scale))
+    };
     let (mut rendered, mut failed, mut checks) = (0, 0, 0);
     let t_all = Instant::now();
     win::awake(true);
@@ -297,7 +308,7 @@ pub fn run(root: &Path, job: &Job, cfg: &mut Value, world: &World, confirm: bool
             // A song keeps its look when asked to, and when its video is simply gone (it is made again as it was)
             let keeps = job.look.is_none() && *known && (job.redo == Redo::Keep || (job.redo == Redo::Skip && !world.done.contains_key(*song)));
             let saved = if keeps { saved_look(root, &base) } else { None };
-            let feel = || -> Result<(f64, f64), String> { Ok(mood::place(&mood::measure(&f, cover::lightness(&load_cover(root, cfg, song)?)))) };
+            let feel = || place(&f, song);
             let look = match &saved {
                 None => {
                     if keeps {

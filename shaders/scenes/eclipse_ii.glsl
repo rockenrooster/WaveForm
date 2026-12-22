@@ -1,5 +1,5 @@
 /* meta
-{"title":"Eclipse II", "family":"channel", "roles":["pick"], "energy":2, "mood":[0.63,0.24],
+{"title":"Eclipse II", "family":"channel", "roles":["main"], "energy":2, "mood":[0.42,0.24],
  "demo_palette":"ember", "disc_art":"emblem", "disc_meter":true, "disc":[0.0,0.026,0.344], "rings":["none"],
  "particles":778240, "clock":[0.13,0.40,0.94], "ring_hold":3.2, "soft_rise":0.14,
  "ring_fx":{"shade":0.0,"rays":0.0,"dust":0.0,"rim":0.0,"shock":0.0},
@@ -52,9 +52,9 @@ float note(float pitch,float seconds){
     vec2 n=vec2(textureSize(u_spec,0));
     vec2 p=(vec2(pitch*(n.x-1.0),60.0*(seconds-shutter()))+0.5)/n;
     vec2 a=vec2(1.45,0.70)/n, b=vec2(-0.72,1.56)/n;
-    return 0.36*textureLod(u_spec,p,0.0).r
-          +0.16*(textureLod(u_spec,p-a,0.0).r+textureLod(u_spec,p+a,0.0).r
-                +textureLod(u_spec,p-b,0.0).r+textureLod(u_spec,p+b,0.0).r);
+    return 0.36*specTex(p,0.0)
+          +0.16*(specTex(p-a,0.0)+specTex(p+a,0.0)
+                +specTex(p-b,0.0)+specTex(p+b,0.0));
 }
 float excite(float level){ return sq(sat((level-0.21)*1.39)); }
 

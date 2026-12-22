@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
-use waveform_core::analysis::drops::{Evidence, Kept, NextStart, Part, Pin, Rules, drop_part, drops_from, round3};
+use waveform_core::analysis::drops::{Evidence, Kept, NextStart, Part, Pin, Rules, Sure, drop_part, drops_from, round3};
 use waveform_core::analysis::listen::{Heard, listen};
 use waveform_core::analysis::project::{Features, drop_mix, project};
 use waveform_core::analysis::{RATE, ms_of};
@@ -351,7 +351,7 @@ fn pinned_report(marks: &[(f64, bool)], events: &[(usize, usize, bool)], rings: 
 /// What the editor saves when it keeps the finder's drops: the list as the settings write it and the snapshot.
 fn editor_entries(part: &Part) -> (Vec<Pin>, Kept) {
     let (mut entries, mut kept) = (Vec::new(), Kept::new());
-    for f in part.found.as_deref().unwrap_or(&[]) {
+    for f in part.found.iter().flatten().filter(|f| !f.suggested) {
         let q = ms_of(f.t);
         let s = format!("{:.3}", q as f64 / 1000.0);
         entries.push(if f.main {
@@ -522,13 +522,23 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         let auto = drop_part(&h, None, true, None, Rules::default());
         let pins = labels["combined"].get(title).and_then(|v| pins_of(v).ok().flatten());
         let pinned = if a.no_pinned { None } else { Some(drop_part(&h, pins.as_deref(), true, None, Rules::default())) };
+        // What a picture has of them: all but the soft drops it only suggests (Sure::suggested), which are counted apart.
+        let (drawn, only): (Vec<&Sure>, Vec<&Sure>) = auto.found.iter().flatten().partition(|s| !s.suggested);
+        let drawn: Vec<Src> = drawn.iter().map(|s| (s.tick, s.end, s.main, s.confidence.to_owned(), s.reason.map(str::to_owned))).collect();
+        let told: Vec<(f64, bool)> = only.iter().map(|s| (s.tick as f64 / RATE as f64, false)).collect();
+        let soft_marks: Vec<(f64, bool)> = marks("combined", title).into_iter().filter(|m| !m.1).collect();
+        row.insert("suggested".into(), json!({"of": told.len(), "right": matches(&told, &soft_marks, TOL).len()}));
         for &fps in &a.fps {
             let f = project(&h, &auto, fps);
             let n = frame_oracle(h.n_out as i64, RATE as i64, fps as i64).max(1);
-            let mut o = output_report(&src, &f.events, &ring_frames(&f), f.get("impact"), fps as i64, n, &marks("combined", title));
+            let mut o = output_report(&drawn, &f.events, &ring_frames(&f), f.get("impact"), fps as i64, n, &marks("combined", title));
             let op: Vec<(f64, bool)> = o["preds"].as_array().unwrap().iter().map(|p| (p[0].as_f64().unwrap(), p[1].as_bool().unwrap())).collect();
             for k in ["config", "combined"] {
-                o[k] = score(&op, &marks(k, title));
+                // (a soft drop it suggests is not missed)
+                let all = marks(k, title);
+                let seen: Vec<usize> = matches(&told, &all, TOL).into_iter().map(|m| m.1).collect();
+                let left: Vec<(f64, bool)> = all.iter().enumerate().filter(|(j, m)| m.1 || !seen.contains(j)).map(|(_, m)| *m).collect();
+                o[k] = score(&op, &left);
             }
             if auto.found.as_ref().is_some_and(|f| !f.is_empty()) {
                 o["approval"] = approval_report(&cache, path, &h, &auto, fps, trim)?;
@@ -603,6 +613,8 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
             );
         }
     }
+    let told = |k: &str| songs.values().map(|r| r["suggested"][k].as_u64().unwrap_or(0)).sum::<u64>();
+    println!("soft drops suggested, not drawn until they are put on a song's list: {} of {} right", told("right"), told("of"));
     println!();
     for &fps in &a.fps {
         let key = fps.to_string();
@@ -816,7 +828,7 @@ pub fn rules_main(args: &[String]) -> Result<ExitCode, String> {
     );
     println!("{:<16} {}", "all rules", table(&base_total));
     type Off = (&'static str, fn(&mut Rules));
-    let offs: [Off; 8] = [
+    let offs: [Off; 10] = [
         ("ARRIVAL_ONSET", |r| r.arrival_onset = false),
         ("NEW_GAP", |r| r.new_gap = 8.0),
         ("SOFT_RETURNS", |r| r.soft_returns = false),
@@ -825,6 +837,8 @@ pub fn rules_main(args: &[String]) -> Result<ExitCode, String> {
         ("PRE_DARK", |r| r.pre_dark = f64::INFINITY),
         ("PLATEAU_ARRIVAL", |r| r.plateau_arrival = false),
         ("LIFTS", |r| r.lifts = false),
+        ("PICKUPS", |r| r.pickups = false),
+        ("BARS", |r| r.bars = false),
     ];
     for (name, off) in offs {
         let mut rules = Rules::default();

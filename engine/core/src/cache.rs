@@ -9,6 +9,7 @@ use half::f16;
 use serde_json::{Value, json};
 
 use crate::analysis::drops::{Kept, NextStart, Part, Pin, Rules, Sure, drop_part, pin_time};
+use crate::analysis::lead::LEAD_V;
 use crate::analysis::listen::{Continuous, DropCurves, Heard, listen};
 use crate::analysis::project::{Features, project};
 use crate::analysis::{RATE, ms_of};
@@ -16,6 +17,9 @@ use crate::config;
 
 /// The cache's own version: bump it when the analysis changes what it computes.
 pub const ANALYSIS_V: u32 = 2;
+/// The drops' own: bump it when only what the finder makes of the analysis changes. The songs are then not listened to again (2 s and 45 MB
+/// each).
+pub const DROPS_V: u32 = 1;
 const MAGIC: &[u8; 4] = b"WFH1";
 const UNUSED_DAYS: u64 = 60;
 
@@ -161,7 +165,7 @@ fn decode_heard(b: &[u8]) -> Option<Heard> {
     let drums = rows(r.vf32()?, 4).into_iter().map(|x| x.try_into().unwrap()).collect();
     let curves = DropCurves { pl: r.vf64()?, bs: r.vf32()?, sub: r.vf32()?, air: r.vf32()? };
     let (pcm, lp) = (r.vf16()?, r.vf16()?);
-    Some(Heard { n, n_out, spec, lows, s, hits, onsets, secs, drums, curves, pcm, lp, peak })
+    Some(Heard { n, n_out, spec, lows, s, hits, onsets, secs, drums, curves, pcm, lp, peak, heard_lead: Default::default(), heard_sides: Default::default(), lead_file: None, sides_file: None })
 }
 
 fn pins_key(pins: Option<&[Pin]>) -> String {
@@ -206,7 +210,8 @@ fn part_json(p: &Part) -> Value {
         v["found"] = Value::Array(
             found
                 .iter()
-                .map(|s| json!({"t": s.t, "main": s.main, "confidence": s.confidence, "reason": s.reason, "tick": s.tick, "end": s.end, "next": s.next}))
+                .map(|s| json!({"t": s.t, "main": s.main, "confidence": s.confidence, "reason": s.reason, "tick": s.tick, "end": s.end, "next": s.next,
+                    "suggested": s.suggested}))
                 .collect(),
         );
     }
@@ -251,6 +256,7 @@ fn part_of(v: &Value) -> Option<Part> {
                         tick: f["tick"].as_u64()? as usize,
                         end: f["end"].as_u64()? as usize,
                         next: f["next"].as_u64().map(|x| x as usize),
+                        suggested: f["suggested"].as_bool()?,
                     })
                 })
                 .collect::<Option<Vec<_>>>()?,
@@ -281,14 +287,20 @@ impl Cache {
     pub fn heard(&self, song: &Path, trim: bool) -> Result<Arc<Heard>, String> {
         self.prune();
         let path = self.analyses().join(format!("heard-{}.bin", key(song, &["heard".into(), trim.to_string()])?));
-        if let Some(h) = read(&path).and_then(|b| decode_heard(&b)) {
+        let beside = |name: &str| -> Result<PathBuf, String> { Ok(self.analyses().join(format!("{name}{LEAD_V}-{}.bin", key(song, &["heard".into(), trim.to_string()])?))) };
+        let (lead, sides) = (beside("lead")?, beside("sides")?);
+        if let Some(mut h) = read(&path).and_then(|b| decode_heard(&b)) {
             touch(&path);
+            touch(&lead);
+            touch(&sides);
+            (h.lead_file, h.sides_file) = (Some(lead), Some(sides));
             return Ok(Arc::new(h));
         }
         let pcm = waveform_decode(song)?;
         let mut h = listen(&pcm, trim);
         round16(&mut h.pcm);
         round16(&mut h.lp);
+        (h.lead_file, h.sides_file) = (Some(lead), Some(sides));
         let _ = config::write_atomic(&path, &encode_heard(&h));
         Ok(Arc::new(h))
     }
@@ -296,7 +308,7 @@ impl Cache {
     /// The drop part of a song for one list (None: the finder's own), kept on disk.
     pub fn part(&self, song: &Path, h: &Heard, pins: Option<&[Pin]>, find: bool, trim: bool, kept: Option<&Kept>) -> Result<Part, String> {
         let kept_key = kept.map(|k| format!("{k:?}")).unwrap_or_default();
-        let path = self.analyses().join(format!("drops-{}.json", key(song, &[trim.to_string(), find.to_string(), pins_key(pins), kept_key])?));
+        let path = self.analyses().join(format!("drops-{}.json", key(song, &[format!("drops {DROPS_V}"), trim.to_string(), find.to_string(), pins_key(pins), kept_key])?));
         if let Some(p) = read(&path).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| part_of(&v)) {
             touch(&path);
             return Ok(p);

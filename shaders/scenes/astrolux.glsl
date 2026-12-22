@@ -1,5 +1,5 @@
 /* meta
-{"title": "Astrolux", "family": "geometry", "roles": ["pick"], "energy": 2, "mood": [0.55, 0.48],
+{"title": "Astrolux", "family": "geometry", "roles": ["main"], "energy": 2, "mood": [0.52, 0.95],
  "demo_palette": "static", "disc": [0.0, 0.14, 0.27], "rings": ["none"],
  "particles": 733184, "clock": [0.16, 0.34, 0.92], "ring_hold": 4.8, "soft_rise": 0.16,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0, "pulse": 1.0},

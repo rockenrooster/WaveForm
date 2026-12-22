@@ -9,10 +9,11 @@ pub const STOP_NAMES: [&str; 5] = ["Background", "Shadows", "Main", "Second", "H
 
 /// How the picture reacts (Settings, and a song's own in its Colors sheet): the key in the settings and in
 /// a song's own "react", its name, and what it does.
-pub const REACTIONS: [(&str, &str, &str); 3] = [
+pub const REACTIONS: [(&str, &str, &str); 4] = [
     ("camera", "Camera movement", "The zoom on kicks and on a drop."),
     ("kick_light", "Kick brightness", "How much brighter a kick makes the picture."),
     ("flash", "Drop flash", "The flash, bloom and color fringe when a drop lands."),
+    ("voice", "Voice and notes", "The glow breathes with the voice, and the notes stand out in the spectrum."),
 ];
 
 /// A song's own colours, as the engine keeps them. The default changes nothing (the look's own colours).
@@ -33,7 +34,7 @@ pub struct Own {
     /// engine says so). Off unless turned on here: the layout is one badge's.
     pub equalizer: bool,
     /// How this song's picture reacts, in REACTIONS' order, 0..2 each, in place of Settings'. None: Settings'.
-    pub react: [Option<f64>; 3],
+    pub react: [Option<f64>; 4],
     /// How much of the cover the looks that spread it behind them show, 0..1: 0 it fills the frame (its top and bottom
     /// cut, as the looks were made), 1 the whole cover, dark at its sides.
     pub fit: f64,
@@ -52,7 +53,7 @@ impl Default for Own {
             stops: Default::default(),
             badge: None,
             equalizer: false,
-            react: [None; 3],
+            react: [None; 4],
             fit: 0.0,
             vignette: 1.0,
             brightness: 1.0,
@@ -89,7 +90,7 @@ impl Own {
     /// The song has colours of its own (or its own badge): not only its own reactions, its badge's equalizer, or its
     /// cover's fit, vignette and brightness.
     pub fn recolors(&self) -> bool {
-        Own { react: [None; 3], equalizer: false, fit: 0.0, vignette: 1.0, brightness: 1.0, ..self.clone() } != Own::default()
+        Own { react: [None; 4], equalizer: false, fit: 0.0, vignette: 1.0, brightness: 1.0, ..self.clone() } != Own::default()
     }
 
     /// The song's cover fills the picture its own way or has its own brightness, or its vignette is its own.
@@ -215,14 +216,14 @@ mod tests {
     fn a_song_keeps_its_own_reactions_as_the_engine_does() {
         let engine = json!({"react": {"camera": 0.5, "flash": 0.0, "kick_light": 1.0}});
         let own = Own::from_value(Some(&engine));
-        assert_eq!(own.react, [Some(0.5), Some(1.0), Some(0.0)]);
+        assert_eq!(own.react, [Some(0.5), Some(1.0), Some(0.0), None]);
         assert_eq!(own.to_value(), Some(engine.clone()));
         assert!(!own.recolors(), "reactions alone are no colours of its own");
-        let only_camera = Own { react: [Some(1.5000004), None, None], ..Own::default() };
+        let only_camera = Own { react: [Some(1.5000004), None, None, None], ..Own::default() };
         assert_eq!(only_camera.to_value(), Some(json!({"react": {"camera": 1.5}})));
         assert_eq!(Own::key(only_camera.to_value().as_ref()), Own::key(Some(&json!({"react": {"camera": 1.5}}))));
         assert_eq!(Own::from_value(Some(&json!({"react": {"camera": 9}}))).react[0], Some(2.0), "past the end: as far as it goes");
-        assert!(Own { hue: 10.0, react: [Some(0.5), None, None], ..Own::default() }.recolors());
+        assert!(Own { hue: 10.0, react: [Some(0.5), None, None, None], ..Own::default() }.recolors());
     }
 
     /// A song's own cover fit, vignette and cover brightness, as the engine keeps them: only what changes

@@ -178,7 +178,7 @@ fn ask_job(root: &Path, cfg: &Value, w: &World) -> Result<Option<Job>, String> {
         return Ok(None);
     }
     let quality = ask_quality(cfg);
-    Ok(Some(Job { songs, look, redo, quality, seed: None }))
+    Ok(Some(Job { songs, look, redo, quality, seed: None, scale: None }))
 }
 
 #[derive(Default)]
@@ -257,7 +257,7 @@ fn from_args(root: &Path, a: &Args, cfg: &Value, w: &World) -> Result<Job, Strin
     } else {
         Redo::Skip
     }; // asking for a look makes finished songs again
-    Ok(Job { songs, look, redo, quality: cfg["video"]["quality"].as_str().unwrap_or("").to_owned(), seed: None })
+    Ok(Job { songs, look, redo, quality: cfg["video"]["quality"].as_str().unwrap_or("").to_owned(), seed: None, scale: None })
 }
 
 pub fn main(root: &Path, args: &[String]) -> Result<i32, String> {

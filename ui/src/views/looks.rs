@@ -298,9 +298,10 @@ impl App {
                 let ready = self.ready.contains(&path).then_some(path.as_path());
                 let failed = self.failed.contains(&path);
                 let label = if failed { "This picture could not be made" } else { "Making the picture" };
-                views::picture(ui, pic, ready, label, R_PANEL, if no_selection { 0.4 } else { 0.0 }, !failed);
+                self.live_picture(ui, pic, s, id, ready, label, if no_selection { 0.4 } else { 0.0 }, !failed);
             }
             _ => {
+                self.live.close();
                 ui.painter().rect_filled(pic, R_PANEL, theme::RAISED);
                 let text = if song.is_none() { "Pick a song to see the looks on it" } else { "The engine picks the world for each song when it is made" };
                 ui.painter().text(pic.center(), egui::Align2::CENTER_CENTER, text, theme::small(), QUIET);
@@ -311,14 +312,15 @@ impl App {
     /// Which variation of look `visual` this song's picture shows, and its video is made with: the one the song keeps, where
     /// its look is kept (Fits each song), else the one Shuffle was left at, else the song's own first one.
     pub fn variation(&self, song: &crate::model::Song, visual: &str) -> Variation {
+        let scale = self.info.as_ref().map_or(serde_json::Value::Null, |i| i.mood_scale.clone());
         if self.mode == LookMode::Fits
             && let Some(look) = song.look.as_ref().filter(|l| l.main == visual)
             && let Some(seed) = look.seed
         {
-            return Variation { seed, ring: look.circle.clone(), palette: look.palette.clone() };
+            return Variation { seed, ring: look.circle.clone(), palette: look.palette.clone(), mood: look.mood, scale };
         }
         let picked = self.variations.get(&variation_key(&song.title, visual)).and_then(|seeds| seeds.last().copied());
-        Variation { seed: picked.unwrap_or_else(|| first_seed(&song.title, visual)), ..Default::default() }
+        Variation { seed: picked.unwrap_or_else(|| first_seed(&song.title, visual)), scale, ..Default::default() }
     }
 
     /// Shuffle: another variation of the look for this song, clearly another one. Back takes it back.
@@ -542,10 +544,11 @@ impl App {
         let setting = |path: &str| self.settings.pointer(path).map_or(String::new(), |v| v.to_string());
         let with = self.variation(song, visual);
         let look = format!(
-            "{:.4}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{:.4}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             with.seed, // which variation of the look, and the ring and colours of one the song keeps
             with.ring.as_deref().unwrap_or(""),
             with.palette.as_deref().unwrap_or(""),
+            with.mood.map_or_else(|| with.scale.to_string(), |m| format!("{m:?}")), // how big its kicks are, and the ring that suits it
             setting("/look/emblem_colors"),
             setting("/look/badge"), // the Default looks' badge
             setting("/look/badge_recolor"), // a badge in each look's colours, or its own

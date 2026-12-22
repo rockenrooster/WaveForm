@@ -183,6 +183,7 @@ pub struct App {
     pub update_error: Option<String>,
     pub installing: bool,
     pub drops: views::drops::Editor,
+    pub live: views::live::Preview,
     pub lyrics: views::lyrics::Sheet,
     pub colors: views::colors::Sheet,
     /// A song's drop list, and the finder's drops it kept as found (`{"list", "kept"}`), as they were when its drops were
@@ -335,6 +336,7 @@ impl App {
             update_error: None,
             installing: false,
             drops: views::drops::Editor::default(),
+            live: views::live::Preview::default(),
             lyrics: views::lyrics::Sheet::default(),
             colors: views::colors::Sheet::default(),
             drops_kept: HashMap::new(),
@@ -375,6 +377,7 @@ impl App {
         self.gpu = GpuCheck::NotAsked; // another engine may find another encoder (another ffmpeg)
         if let Some(old) = self.engine.take() {
             old.shut_down(); // nothing of the old one may run on unwatched, its threads included
+            self.live.close();
         }
         self.engine = Location::find(self.engine_folder.as_deref()).map(|location| Engine::new(location, self.tx.clone(), ctx.clone()));
         self.info_error = None;
@@ -641,7 +644,10 @@ impl App {
                 }
             }
             Msg::Audio { out, result } => {
-                if !(self.lyrics.editor.sound.arrived(&out, &result, ctx) || self.drops.sound.arrived(&out, &result, ctx)) {
+                let taken = self.lyrics.editor.sound.arrived(&out, &result, ctx)
+                    || self.drops.sound.arrived(&out, &result, ctx)
+                    || self.live.sound.arrived(&out, &result, ctx);
+                if !taken {
                     sound::drop_unclaimed(&out, &result);
                 }
             }
@@ -902,6 +908,7 @@ impl App {
                     self.close_asked = false;
                 }
                 if ui.add(egui::Button::new(egui::RichText::new("Stop and close").color(theme::ERROR))).clicked() {
+                    self.live.close();
                     if let Some(engine) = &self.engine {
                         engine.stop_all();
                     }
@@ -1047,6 +1054,7 @@ impl eframe::App for App {
         if self.drops.open {
             self.drops_tick(ctx);
         }
+        self.live_tick(ctx);
         self.close_request(ctx);
         self.finish_update(ctx);
         self.fit_window(ctx);
@@ -1122,6 +1130,7 @@ impl eframe::App for App {
             let kept = if self.lyrics.editor.unsaved_dir.is_some() { "\n\nIt is kept, and WaveForm saves it when it starts again." } else { "" };
             win::message_box("WaveForm", &format!("Your timing of the lyrics of {} could not be saved:\n\n{why}{kept}", songs.join(", ")));
         }
+        self.live.close();
         if let Some(engine) = &self.engine {
             engine.shut_down();
         }
@@ -1407,7 +1416,7 @@ mod screen {
             ..Default::default()
         });
         s.app.colors.own.stops[1] = Some("#ff0000".into());
-        s.app.colors.own.react = [Some(0.5), None, Some(1.5)];
+        s.app.colors.own.react = [Some(0.5), None, Some(1.5), Some(0.0)];
         (s.app.colors.own.fit, s.app.colors.own.vignette, s.app.colors.own.brightness) = (0.5, 1.4, 0.6);
         check(&mut s, "the Appearance sheet, with colors, reactions, a cover size, a cover brightness and a vignette of the song's own");
         s.app.close_colors();
@@ -1439,6 +1448,54 @@ mod screen {
             assert_eq!(s.app.mode, m, "clicking {name}");
             assert_eq!(s.app.get_str(&["video", "quality"], ""), "draft", "clicking the look mode {name} changed the quality");
         }
+    }
+
+    /// The live preview by its own controls: Play on the large picture, Pause and Space, the strip to move in the song, the moments under
+    /// the picture, and the cross that brings the still back. A sheet, another song or no look to show close it.
+    #[test]
+    fn a_look_plays_with_its_song() {
+        let mut s = Screen::sized(app(), Vec2::new(1180.0, 760.0));
+        s.click("Pick");
+        s.settle();
+        assert!(s.find("Pause the preview").is_none() && !s.app.live.open());
+        s.click("Play the look with the song");
+        assert!(s.app.live.open(), "it opens at once, and says what is wrong");
+        s.settle();
+        assert!(s.find("Close the preview").is_some());
+        // as if the engine had answered and the sound played (no engine, no sound device here)
+        let told = views::live::Told { seconds: 180.0, drops: vec![(61.0, true), (90.0, false)], moments: views::live::Moments { calm: 10.0, groove: 30.0, drop: 65.0 } };
+        s.app.live.pretend(told, 45.0);
+        s.settle();
+        assert!(s.find("Pause the preview").is_some());
+        let strip = s.rect("Place in the song");
+        s.click_at(Pos2::new(strip.left() + 0.5 * strip.width(), strip.center().y));
+        assert!((s.app.live.sound.now().unwrap() - 90.0).abs() < 2.0, "{:?}", s.app.live.sound.now());
+        s.app.live_tick(&s.ctx.clone());
+        s.click("calm");
+        s.app.live_tick(&s.ctx.clone());
+        s.settle();
+        assert_eq!(s.app.live.sound.now(), Some(10.0), "the moment chosen under the picture");
+        s.app.live.sound.fake_at = Some(12.0);
+        s.settle();
+        s.frame(vec![Event::Key { key: Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+        assert!(!s.app.live.playing() && s.app.live.open(), "Space pauses");
+        s.settle();
+        assert!(s.find("Play on").is_some());
+        s.click("Close the preview");
+        s.settle();
+        assert!(!s.app.live.open() && s.find("Play the look with the song").is_some());
+        // Fits each song, no look known before it is made: nothing to play
+        s.click("Play the look with the song");
+        s.click("Fits each song");
+        s.settle();
+        assert!(!s.app.live.open() && s.find("Play the look with the song").is_none());
+        // a sheet over it
+        s.click("Pick");
+        s.settle();
+        s.click("Play the look with the song");
+        s.app.settings_open = true;
+        s.app.live_tick(&s.ctx.clone());
+        assert!(!s.app.live.open());
     }
 
     /// Glasswing is a look of its own, under Pick, not a version of Default (the owner, 2026-12-15); Default's versions
@@ -1475,22 +1532,22 @@ mod screen {
         let mut s = Screen::new(app);
         s.app.open_colors();
         s.settle();
-        assert_eq!(s.app.colors.own.react, [None; 3]);
+        assert_eq!(s.app.colors.own.react, [None; 4]);
         assert!(s.find("Use Settings'").is_none(), "nothing of the song's own yet");
         let at = s.slider_at("Camera movement", 1.5);
         s.click_at(at);
-        assert_eq!(s.app.colors.own.react, [Some(1.5), None, None], "a click on the camera slider at 150 %");
+        assert_eq!(s.app.colors.own.react, [Some(1.5), None, None, None], "a click on the camera slider at 150 %");
         assert!(s.app.colors.dirty.is_some(), "and it is to be saved");
         s.click("Use Settings'");
-        assert_eq!(s.app.colors.own.react, [None; 3], "Use Settings' gives it back to Settings");
+        assert_eq!(s.app.colors.own.react, [None; 4], "Use Settings' gives it back to Settings");
         let at = s.slider_at("Kick brightness", 0.5);
         s.click_at(at);
-        assert_eq!(s.app.colors.own.react, [None, Some(0.5), None], "a click on the kick slider at 50 %");
+        assert_eq!(s.app.colors.own.react, [None, Some(0.5), None, None], "a click on the kick slider at 50 %");
         s.double_click_at(at);
-        assert_eq!(s.app.colors.own.react, [None; 3], "a double-click gives it back to Settings");
+        assert_eq!(s.app.colors.own.react, [None; 4], "a double-click gives it back to Settings");
         let at = s.slider_at("Drop flash", 0.0);
         s.click_at(at);
-        assert_eq!(s.app.colors.own.react, [None, None, Some(0.0)], "the flash off for this song");
+        assert_eq!(s.app.colors.own.react, [None, None, Some(0.0), None], "the flash off for this song");
         s.app.save_colors_now();
         assert_eq!(s.app.colors.settled, Some(serde_json::json!({"react": {"flash": 0.0}})), "what is saved and drawn with");
         assert_eq!(s.app.get_f64(&["react", "flash"], 1.0), 1.0, "Settings are as they were");
@@ -1602,7 +1659,7 @@ mod screen {
         for size in [Vec2::new(1280.0, 800.0), Vec2::new(1180.0, 760.0)] {
             let mut s = Screen::sized(app(), size);
             s.app.open_colors();
-            s.app.colors.own.react = [Some(0.5), Some(0.5), Some(0.5)];
+            s.app.colors.own.react = [Some(0.5); 4];
             s.settle();
             for name in ["Camera movement", "Kick brightness", "Drop flash", "Use Settings'", "Close"] {
                 let r = s.rect(name);
@@ -1657,7 +1714,7 @@ mod screen {
         assert_eq!(kept, s.app.variations);
 
         // Fits each song: the look it keeps, as it was made.
-        let look = model::SavedLook { main: "ocean".into(), circle: Some("circle_spikes".into()), seed: Some(0.7428), palette: Some("cover".into()) };
+        let look = model::SavedLook { main: "ocean".into(), circle: Some("circle_spikes".into()), seed: Some(0.7428), palette: Some("cover".into()), mood: None };
         s.app.info.as_mut().unwrap().songs[0].look = Some(look);
         s.app.mode = LookMode::Fits;
         s.settle();

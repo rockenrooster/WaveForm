@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use glow::HasContext;
+use waveform_core::analysis::lead::{self, Lead, NOTES};
 use waveform_core::analysis::project::Features;
-use waveform_core::analysis::{HIST, N_BANDS, WAVE_N};
+use waveform_core::analysis::{HIST, N_BANDS, RATE, WAVE_N, frame_at};
 use waveform_core::motion::{self, HITS, Row};
 use waveform_core::scenes::{self, Fx, Meta, read_text};
 use waveform_core::solid::{Moment, State};
@@ -101,6 +102,12 @@ mod house {
     pub const GRAIN: f64 = 0.018;
     /// share of the frame's bloom screened over the album cover, so a hot ring glows onto it
     pub const COVER_HAZE: f64 = 0.3;
+    /// The voice (analysis::lead, since 2026-12-22; Voltage follows it in its own way): the glow and the light as a phrase swells and as it
+    /// ends, more and less than the look's own, which stays the average ...
+    pub const BLOOM_VOICE: f64 = 0.55;
+    pub const LIGHT_VOICE: f64 = 0.10;
+    /// ... and in stereo how much brighter the frame's edge is on the side the sound is on, how much darker on the other.
+    pub const LEAN: f64 = 0.40;
 }
 
 /// How much of a kick's light a world shows: its u_kick, the bloom pump and the colour fringe on a kick are all times this. 0.75 since
@@ -126,6 +133,8 @@ pub struct Scene {
     /// points drawn over it (meta "particles")
     pub particles: i32,
     prog: Program,
+    /// it follows the voice, the notes and the stereo by itself (Voltage): the house's own answers to them stay out of it
+    own_lead: bool,
     /// its solid things (meta "solid")
     solid: Option<Solid>,
     targets: Vec<Target>,
@@ -186,11 +195,14 @@ pub struct React {
     pub camera: f64,
     pub kick_light: f64,
     pub flash: f64,
+    pub voice: f64,
+    /// each side of the picture shows its own channel, and the light leans to the side the sound is on
+    pub stereo: bool,
 }
 
 impl Default for React {
     fn default() -> React {
-        React { camera: 1.0, kick_light: 1.0, flash: 1.0 }
+        React { camera: 1.0, kick_light: 1.0, flash: 1.0, voice: 1.0, stereo: false }
     }
 }
 
@@ -220,6 +232,12 @@ pub struct Scalars {
     pub dip: f64,
     pub kick_push: f64,
     pub soft: f64,
+    /// the voice, its syllables, its swell (Lead::breath) and the notes, times [react] voice; the side the sound is on, 0 without [react] stereo
+    pub voice: f64,
+    pub syllable: f64,
+    pub breath: f64,
+    pub lean: f64,
+    pub notes: [[f32; 4]; NOTES],
 }
 
 /// The song being rendered, worked out once: its hit table and the motion made of it.
@@ -232,6 +250,8 @@ struct Song {
     /// the badge's movement and each frame's kick weight
     badge: (Vec<f32>, Vec<f32>),
     discharge: Option<Vec<[[f32; 4]; voltage::ROWS]>>,
+    /// the spectrum as the looks draw it (lead::rows): how much its notes stand out, whether each side has its own channel
+    rows: Option<((f64, bool), Vec<u8>)>,
     /// what each look with solids remembers of it, by its maker
     states: HashMap<&'static str, Vec<State>>,
     clocks: HashMap<String, Vec<f64>>,
@@ -334,7 +354,7 @@ impl Engine {
             let src = read_text(&root.join("shaders").join("post").join(name))?;
             Program::new(&ctx, &shaders::vert(), &src).map_err(|e| format!("{name} failed to compile:\n{e}"))
         };
-        let spec = Texture::new(&ctx, N_BANDS, HIST, 1, Kind::Byte, None)?;
+        let spec = Texture::new(&ctx, N_BANDS, HIST, 2, Kind::Byte, None)?;
         spec.clamp();
         spec.filter(glow::LINEAR_MIPMAP_LINEAR, glow::LINEAR); // mipmapped for specSoft(); spec() and specAt() read level 0
         let wave = Texture::new(&ctx, WAVE_N, 1, 2, Kind::Float, None)?;
@@ -417,6 +437,7 @@ impl Engine {
             rings,
             fx,
             ringless: meta.str("cover") == "world" && !feedback && !prog.has("u_ring"),
+            own_lead: prog.has("u_discharge"),
             particles,
             prog,
             solid,
@@ -510,7 +531,7 @@ impl Engine {
         let old = self.heard.take().filter(|s| s.id == f.id);
         self.heard = Some(match old {
             Some(s) => Song { made, table, push, ..s },
-            None => Song { id: f.id, made, badge: badge::motion(f, &table), table, push, discharge: None, states: HashMap::new(), clocks: HashMap::new() },
+            None => Song { id: f.id, made, badge: badge::motion(f, &table), table, push, discharge: None, rows: None, states: HashMap::new(), clocks: HashMap::new() },
         });
     }
 
@@ -522,6 +543,10 @@ impl Engine {
         let (energy, drop) = (at("energy"), at("drop"));
         // the wind-up before a beat kick: in grooves and drops (energy 0.45 .. 0.65, or a drop), none in a calm part
         let loud_part = motion::smooth((energy - 0.45) / 0.2).max(motion::smooth((drop - 0.6) / 0.35));
+        let k = self.react.voice;
+        let lead = (k > 0.0 || self.react.stereo).then(|| f.heard.lead());
+        let tick = (frame_at(i as i64, f.fps, RATE) as usize).min(f.heard.n_out.saturating_sub(1));
+        let of = |x: fn(&Lead) -> &Vec<f32>| lead.map_or(0.0, |l| k * f64::from(x(l)[tick]));
         let (moves, weights) = &song.badge;
         Scalars {
             bass: at("bass"),
@@ -546,6 +571,11 @@ impl Engine {
             dip: if loud_part > 0.0 { motion::dip_at(&song.table, i, f.fps, Some(weights)) * loud_part } else { 0.0 },
             kick_push: song.push.get(i).or(song.push.last()).map_or(0.0, |&v| f64::from(v)),
             soft: self.soft,
+            voice: of(|l| &l.voice),
+            syllable: of(|l| &l.syllable),
+            breath: of(|l| &l.breath),
+            lean: lead.filter(|_| self.react.stereo).map_or(0.0, |l| f64::from(l.lean[tick])),
+            notes: lead.map_or([[0.0; 4]; NOTES], |l| l.notes[tick].map(|[at, reach, age, pan]| [at, reach * k as f32, age, pan])),
         }
     }
 
@@ -576,10 +606,18 @@ impl Engine {
 
     /// frame() without reading it back: it stays on the card (shown(), Handover).
     pub fn draw_frame(&mut self, f: &Features, i: usize, a: &mut Scene, mut b: Option<&mut Scene>, circle: Option<&mut Scene>, shot: &Shot) {
-        self.spec.write(&f.spec_slab(i));
+        let mut u = self.scalars(f, i);
+        // The notes stand out of the spectrum it draws, and in stereo each side of the picture shows its own channel, unless it follows
+        // them itself.
+        let (k, stereo) = if a.own_lead { (0.0, false) } else { (self.react.voice, self.react.stereo) };
+        let song = self.heard.as_mut().unwrap();
+        if song.rows.as_ref().is_none_or(|r| r.0 != (k, stereo)) {
+            let (lead, sides) = ((k > 0.0).then(|| (f.heard.lead(), k as f32)), stereo.then(|| f.heard.sides()));
+            song.rows = Some(((k, stereo), lead::rows(&f.heard.spec, lead, sides)));
+        }
+        self.spec.write(&f.slab_of(&song.rows.as_ref().unwrap().1, i));
         self.spec.mipmaps();
         self.wave.write(&bytes_of(&f.wave(i)));
-        let mut u = self.scalars(f, i);
         if a.prog.has("u_discharge") || b.as_ref().is_some_and(|b| b.prog.has("u_discharge")) {
             let song = self.heard.as_mut().unwrap();
             if song.discharge.is_none() {
@@ -611,6 +649,10 @@ impl Engine {
             let b: &Scene = b.as_deref().unwrap_or(a);
             ((1.0 - mix) * a.kick_light + mix * b.kick_light) * self.react.kick_light
         };
+        // the voice's glow and the lean are the house's: not on a look that does it itself
+        let own = |s: &Scene| if s.own_lead { 0.0 } else { 1.0 };
+        let house_lead = (1.0 - mix) * own(a) + mix * own(b.as_deref().unwrap_or(a));
+        (u.breath, u.lean) = (u.breath * house_lead, u.lean * house_lead);
         let mut disc = disc_uniforms(a, b.as_deref().unwrap_or(a), mix, &u);
         if self.layout != (0.0, 1.0) && a.meta.is_emblem() {
             // lyrics: the figure makes room under it
@@ -721,12 +763,16 @@ impl Engine {
                 ("u_impact", u.impact),
                 ("u_loud", u.loud),
                 ("u_soft", u.soft),
+                ("u_voice", u.voice),
+                ("u_syllable", u.syllable),
+                ("u_lean", u.lean),
                 ("u_kick", u.kick * kick_light), // a kick's light, as much as this world shows of it
             ] {
                 p.set(name, &[v]);
             }
             p.write("u_pal", shot.pal);
             p.write("u_hits", &u.hits);
+            p.write("u_notes", &u.notes);
             remember(p, &moment, 0.0);
         }
         let p = &sc.prog;
@@ -862,8 +908,9 @@ impl Engine {
         p.set("u_cover_k", &[self.cover_k]);
         p.set("u_vis_use", &vis_use);
         p.set("u_cover_haze", &[self.cover_haze]);
-        p.set("u_bloom_k", &[post.bloom * (1.0 + house::BLOOM_KICK * kl * kick * (0.2 + 0.8 * big) + house::BLOOM_IMPACT * fl * imp)]);
-        p.set("u_exposure", &[post.exposure * (1.0 - house::BUILD_DIM * build)]);
+        p.set("u_bloom_k", &[post.bloom * (1.0 + house::BLOOM_KICK * kl * kick * (0.2 + 0.8 * big) + house::BLOOM_IMPACT * fl * imp + house::BLOOM_VOICE * u.breath)]);
+        p.set("u_exposure", &[post.exposure * (1.0 - house::BUILD_DIM * build) * (1.0 + house::LIGHT_VOICE * u.breath)]);
+        p.set("u_lean", &[house::LEAN * u.lean]);
         p.set("u_vignette", &[post.vignette + house::BUILD_VIGNETTE * build]);
         p.set("u_vignette_k", &[self.vignette]);
         p.set("u_ca", &[post.ca * (house::CA + house::CA_KICK * kl * kick * big + house::CA_IMPACT * fl * imp)]);

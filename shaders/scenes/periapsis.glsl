@@ -1,5 +1,5 @@
 /* meta
-{"title":"Gargantua","family":"space","roles":["pick"],"energy":2,"mood":[0.54,0.46],
+{"title":"Gargantua","family":"space","roles":["main"],"energy":2,"mood":[0.12,0.10],
  "cover":"world","rings":["none"],"demo_palette":"ember",
  "clock":[0.48,0.065,0.61],"ring_hold":3.6,"soft_rise":0.18,
  "ring_fx":{"shade":0.0,"rays":0.0,"dust":0.0,"shock":0.0,"rim":0.0},
@@ -41,9 +41,9 @@ float note(float freq, float seconds){
     vec2 n=vec2(textureSize(u_spec,0));
     vec2 uv=(vec2(freq*(n.x-1.0),60.0*(seconds-shutter()))+0.5)/n;
     vec2 a=vec2(1.32,0.63)/n, b=vec2(-0.54,1.95)/n;
-    float x=0.34*textureLod(u_spec,uv,0.0).r
-           +0.21*(textureLod(u_spec,uv-a,0.0).r+textureLod(u_spec,uv+a,0.0).r)
-           +0.12*(textureLod(u_spec,uv-b,0.0).r+textureLod(u_spec,uv+b,0.0).r);
+    float x=0.34*specTex(uv,0.0)
+           +0.21*(specTex(uv-a,0.0)+specTex(uv+a,0.0))
+           +0.12*(specTex(uv-b,0.0)+specTex(uv+b,0.0));
     return sat((x-0.22)*1.52);
 }
 

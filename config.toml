@@ -17,11 +17,13 @@ encoder = "cpu"                    # "gpu": the graphics card encodes (NVIDIA, A
 # Nebula and Ocean (The Infinite Inside, 8 s round its drop, lossless references; AMD RX 9070 XT, 2026-12-12). gpu_size:
 # its videos' size against x264's there (mean of the three looks), for the size estimate before a render.
 
-[quality.draft]                    # quick look check, about 1 minute per song
+[quality.draft]                    # quick look check, under a minute a song
 width = 1280
 height = 720
 fps = 30
 samples = 1
+preset = "veryfast"                # its own x264 preset (and "crf", if set): 40 % of medium's processor time for the same size, a point of
+                                   # VMAF less (96 to 97 against 97 to 98 on Emblem and Nebula, 2026-12-22)
 gpu_qp = 14
 gpu_size = 3.7
 
@@ -127,6 +129,8 @@ palettes = []                      # empty = all 16 (used when palette_source = 
 camera     = 1.0                   # the zoom-in on kicks and on a drop's first hit. 0 = a still camera
 kick_light = 1.0                   # how much brighter a kick makes the picture. 0 = kicks do not change the light
 flash      = 1.0                   # the white flash, bloom and colour fringe when a drop lands. 0 = none
+voice      = 1.0                   # the glow breathes with the voice, and the notes stand out in the spectrum. 0 = neither
+stereo     = false                 # true: the left half of the picture follows the left channel and the right half the right, and the light leans to the side a sound is on
 
 [title]
 show   = "intro"                   # intro (first ~9 s) | always | off

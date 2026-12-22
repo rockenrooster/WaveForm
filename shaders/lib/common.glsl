@@ -37,6 +37,14 @@ uniform float u_big;                   // how big the moment is, 0..1 (gl.hit_ga
                                        // intense song. Multiply everything a KICK does by it (rings, pulses, flares): they are
                                        // welcome in a drop and "too much" everywhere else.
 
+// What carries the tune (analysis/lead.rs), times [react] voice. Every look has the house's answer to it already: the notes stand out in
+// spec(), the glow breathes with the voice. These are for a look that wants more of it.
+uniform float u_voice;                 // how strong the voice or lead sounds, 0..1
+uniform float u_syllable;              // 1 where a syllable or a note of it begins, falling off in 0.07 s
+uniform float u_lean;                  // the side the sound is on: -1 left .. 1 right, slow; near 0 in a song in mono, 0 unless [react] stereo is on
+uniform vec4  u_notes[5];              // the notes that sound: x where on spec()'s axis (0..1), y how much it stands out (0: none), z its age in
+                                       // seconds, w where it is panned (-1..1)
+
 uniform vec3  u_pal[5];                // linear rgb. 0 background tint, 1 low, 2 primary, 3 secondary, 4 hot accent
 #define HITS 8
 uniform vec4  u_hits[HITS];            // the drum hits still in the air, newest first (gl.hits_at): x seconds since the hit, y how bright
@@ -48,7 +56,8 @@ uniform float u_clock_ago[CLOCK_AGO];  // how far that clock stood behind, now a
                                        // use clock_age()
 uniform float u_soft;                  // the song: 0 punchy .. 1 calm (gl.song_soft). A calm song's light swells, it does not snap.
 uniform vec4 u_discharge[43];          // Voltage only: what the music does to its arcs, its sky and its notes, worked out a song ahead (stviz/voltage.py timeline)
-uniform sampler2D u_spec;              // x: 30 Hz..16 kHz log, y: age, 0 = now .. 1 = 4.27 s ago
+uniform sampler2D u_spec;              // x: 30 Hz..16 kHz log, y: age, 0 = now .. 1 = 4.27 s ago. r: how loud, both channels; g: how much louder the
+                                       // right one is than the left, 128 of 255: the same. Read it with spec(), specAt(), specSoft() or specTex()
 uniform sampler2D u_wave;              // x: 43 ms of waveform, r = left, g = right, -1..1
 uniform sampler2D u_prev;              // feedback scenes only: this scene's previous frame
 uniform sampler2D u_art;               // the album cover's centre square (sRGB); use disc_art()
@@ -158,14 +167,23 @@ vec3 palc(float t){                    // cyclic through the four colourful stop
 }
 
 // -------------------------------------------------------------------------------------- audio
+// In stereo ([react] stereo; else both sides show the same):
+// which ear a thing hears with: -1 the left channel, 1 the right, 0 both. A pixel's is that of its side of the disc (the engine sets it before
+// scene() runs; it passes from one to the other behind the disc), so that what stands on the left shows what plays on the left, in every look.
+// Points and solids hear both, unless the look says where they are: wf_ear = ear(x), x: their place across the picture. So must a thing that
+// is one piece across many pixels (a petal, a bar), by its middle, and one that both stages draw.
+float wf_ear = 0.0;
+float ear(float x){ float t = clamp((x - u_disc.x) / max(0.55 * u_disc0, 0.08), -1.0, 1.0); return t * (1.5 - 0.5 * t * t); }
+float eared(vec2 s){ return sat(s.r + 0.5 * (255.0 / 127.0) * (s.g - 128.0 / 255.0) * wf_ear); }
+float specTex(vec2 at, float lod){ return eared(textureLod(u_spec, at, lod).rg); }      // at: the texture's own place, 0..1
 // In a calm song (u_soft) both read the spectrum a little averaged, up to a tenth of a second and six
 // bands: its shapes glide where an intense song's snap. "Visuals should match mood/energy."
-float spec(float f){ return textureLod(u_spec, vec2(f * 0.992 + 0.004, 0.002), 2.5 * u_soft).r; }           // now
-float specAt(float f, float age){ return textureLod(u_spec, vec2(f * 0.992 + 0.004, age * 0.996 + 0.002), 2.5 * u_soft).r; }
+float spec(float f){ return specTex(vec2(f * 0.992 + 0.004, 0.002), 2.5 * u_soft); }           // now
+float specAt(float f, float age){ return specTex(vec2(f * 0.992 + 0.004, age * 0.996 + 0.002), 2.5 * u_soft); }
 // The same, averaged over time and pitch (the history is mipmapped): lod 3 is about an eighth of a
 // second and six bands, lod 4 a quarter of a second and twelve. For things that should heave, not
 // twitch: a blanket of cloud, a swell.
-float specSoft(float f, float age, float lod){ return textureLod(u_spec, vec2(f * 0.992 + 0.004, age * 0.996 + 0.002), lod).r; }
+float specSoft(float f, float age, float lod){ return specTex(vec2(f * 0.992 + 0.004, age * 0.996 + 0.002), lod); }
 // Seconds ago (0 .. 4.27) that the look's clock stood `back` behind where it stands now: the moment something that
 // travels on u_clock set out. Its sound is the spectrum's of that age (specSoft(f, clock_age(back) / 4.267, lod)),
 // however the clock's pace has changed since, so what travels keeps the sound it left with.
@@ -479,6 +497,8 @@ vec3 meter(vec2 q, float gain){
     // Both banks share one regular grid. A pixel belongs to one column and
     // one row of it; the cell's rectangle is antialiased, never the level.
     float col = floor(x / M_PITCH + 0.5);
+    float was = wf_ear;
+    wf_ear = clamp(sign(q.x) * col / 6.0, -1.0, 1.0);        // one ear for the whole column
     float pos = (h - M_FIRST) / M_STEP;
     float row = floor(pos);
     if(col > M_COLS + 1.0 || pos < -1.0 || pos >= M_ROWS + 1.0) return vec3(base, backing);
@@ -494,7 +514,9 @@ vec3 meter(vec2 q, float gain){
     // it, from this column and the nearer neighbour. It falls to nothing
     // within the gap, so a dark column between two bright ones stays dark.
     float next = col + (cell.x >= 0.0 ? 1.0 : -1.0);
+    wf_ear = clamp(sign(q.x) * next / 6.0, -1.0, 1.0);
     float beside = next <= M_COLS ? meterHeight(next, lower) : 0.0;
+    wf_ear = was;
     vec2 away = vec2(max(0.0, abs(cell.x) - M_LED.x) * M_PITCH, max(0.0, max(pos - height, -pos)) * M_STEP);
     vec2 awayNext = vec2((1.0 - abs(cell.x) - M_LED.x) * M_PITCH, max(0.0, max(pos - beside, -pos)) * M_STEP);
     float spill = smoothstep(0.0, 1.0, height) * meterBell(length(away) / M_SPILL.x)

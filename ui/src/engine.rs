@@ -141,7 +141,7 @@ impl Location {
         self.ffmpeg_dir.is_some()
     }
 
-    fn command(&self, api_command: &str) -> Command {
+    pub(crate) fn command(&self, api_command: &str) -> Command {
         let mut command = Command::new(&self.program);
         command
             .args(["api", api_command])
@@ -299,6 +299,9 @@ pub struct Variation {
     pub seed: f64,
     pub ring: Option<String>,
     pub palette: Option<String>,
+    /// The kept look's own mood, and the mood scale for the others (Info::mood_scale).
+    pub mood: Option<[f64; 2]>,
+    pub scale: Value,
 }
 
 #[derive(Default)]
@@ -850,7 +853,7 @@ impl Engine {
                     "song": song, "width": 640, "height": 360,
                     "items": items.iter().map(|i| json!({
                         "look": i.look, "at": i.at, "out": i.out, "colors": i.colors,
-                        "seed": i.with.seed, "ring": i.with.ring, "palette": i.with.palette,
+                        "seed": i.with.seed, "ring": i.with.ring, "palette": i.with.palette, "mood": i.with.mood, "mood_scale": i.with.scale,
                     })).collect::<Vec<_>>(),
                 });
                 let mut answered = Vec::new();

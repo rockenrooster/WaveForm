@@ -45,7 +45,7 @@ pub fn cover_art(root: &Path, cfg: &Value, song: &Path) -> Result<Img, String> {
 /// config.toml [react] with the song's own reactions in its place.
 pub fn reacting(cfg: &Value, own: Option<&Tuning>) -> React {
     let of = |key: &str| own.and_then(|t| t.react.iter().find(|r| r.0 == key)).map(|r| r.1).or(cfg["react"][key].as_f64()).unwrap_or(1.0);
-    React { camera: of("camera"), kick_light: of("kick_light"), flash: of("flash") }
+    React { camera: of("camera"), kick_light: of("kick_light"), flash: of("flash"), voice: of("voice"), stereo: cfg["react"]["stereo"].as_bool().unwrap_or(false) }
 }
 
 pub struct Song {
@@ -56,7 +56,13 @@ pub struct Song {
     pub memo: Memo,
     /// the look's colours asked for last: working them out of the cover takes a while
     palettes: Vec<(String, (String, Vec<String>))>,
-    mood: Option<(f64, f64)>,
+    measure: Option<mood::Measure>,
+    /// where its measures are kept for the library's mood scale (load_song)
+    moods: Option<mood::Book>,
+    /// the mood scale its pictures are made on
+    pub scale: mood::Scale,
+    /// the mood of the look it keeps, whose pictures are made: in place of its own
+    pub kept_mood: Option<(f64, f64)>,
 }
 
 /// What a picture is asked for with, besides the world and the moment (preview's options, an app request's item).
@@ -81,21 +87,33 @@ impl Default for Ask {
 
 impl Song {
     pub fn new(path: PathBuf, f: Features, art: Arc<Img>) -> Song {
-        Song { path, f, art, memo: Memo::default(), palettes: Vec::new(), mood: None }
+        let (memo, palettes, scale) = (Memo::default(), Vec::new(), mood::Scale::default());
+        Song { path, f, art, memo, palettes, measure: None, moods: None, scale, kept_mood: None }
     }
 
     /// Its analysis is another (its drops, a setting): the cover and the pictures made of it stay.
     pub fn heard_again(&mut self, f: Features) {
-        (self.f, self.mood) = (f, None);
+        (self.f, self.measure) = (f, None);
     }
 
     pub fn name(&self) -> String {
         config::title_of(&self.path)
     }
 
-    /// The song's place on the mood map, as a render finds it, worked out once.
+    /// The song's measures, worked out once.
+    pub fn measure(&mut self) -> mood::Measure {
+        *self.measure.get_or_insert_with(|| {
+            let m = mood::measure(&self.f, cover::lightness(&self.art));
+            if let Some(moods) = &self.moods {
+                moods.note(&self.path, &m);
+            }
+            m
+        })
+    }
+
+    /// The song's place on the mood map, as a render finds it.
     pub fn mood(&mut self) -> (f64, f64) {
-        *self.mood.get_or_insert_with(|| mood::place(&mood::measure(&self.f, cover::lightness(&self.art))))
+        self.kept_mood.unwrap_or_else(|| mood::place(&self.measure(), &self.scale))
     }
 
     /// (song_gain, song_soft) of the song's mood.
@@ -167,7 +185,10 @@ pub fn find_song(cfg: &Value, arg: Option<&str>, key: &str) -> Result<PathBuf, S
 /// A song with its analysis (the settings') and its cover, both kept on disk.
 pub fn load_song(root: &Path, cfg: &Value, path: &Path, fps: usize) -> Result<Song, String> {
     let art = Arc::new(cover_art(root, cfg, path)?);
-    Ok(Song::new(path.to_owned(), cache::features_with(root, path, fps, cfg)?, art))
+    let mut song = Song::new(path.to_owned(), cache::features_with(root, path, fps, cfg)?, art);
+    let moods = mood::Book::new(root);
+    (song.scale, song.moods) = (moods.scale(), Some(moods));
+    Ok(song)
 }
 
 /// Three representative frames: a calm one, a mid-energy one, and a kick inside the first drop.

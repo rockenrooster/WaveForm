@@ -67,6 +67,18 @@ impl Features {
         out
     }
 
+    /// The same of rows that are bytes already, two a band (lead::rows): [HIST, N_BANDS, 2]. Before the song: silence, on neither side.
+    pub fn slab_of(&self, rows: &[u8], i: usize) -> Vec<u8> {
+        const ROW: usize = 2 * N_BANDS;
+        let (now, last) = (frame_at(i as i64, self.fps, RATE) as usize, rows.len() / ROW - 1);
+        let mut out = [0u8, 128].repeat(HIST * N_BANDS);
+        for (k, to) in out.chunks_exact_mut(ROW).enumerate().take(now + 1) {
+            let r = (now - k).min(last);
+            to.copy_from_slice(&rows[r * ROW..(r + 1) * ROW]);
+        }
+        out
+    }
+
     /// [WAVE_N, 2] float32 -1..1 (left, right), aligned on a rising zero crossing so it holds still (`wave(i)`), from the
     /// padded PCM and low-passed mono as they are kept (float32 here; the cache's float16 copies: `wave16`).
     pub fn wave(&self, i: usize) -> Vec<[f32; 2]> {

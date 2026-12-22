@@ -54,12 +54,16 @@ fn a_shuffle_bag_deals_every_world_and_palette_once() {
         v
     };
     assert_eq!(sorted(looks.iter().map(|l| l.main.clone()).collect()), sorted(mains.clone()));
-    let n = mains.len().min(palettes.len());
-    assert_eq!(looks[..n].iter().map(|l| &l.palette).collect::<HashSet<_>>().len(), n);
+    // (a look with the badge has the cover's colours or WaveForm's own, never a palette)
+    let badge = |l: &Look| MAN.get(&l.main).unwrap().is_emblem();
+    let dealt: Vec<&Look> = looks.iter().filter(|l| !badge(l)).collect();
+    let n = dealt.len().min(palettes.len());
+    assert!(n > 10);
+    assert_eq!(dealt[..n].iter().map(|l| &l.palette).collect::<HashSet<_>>().len(), n);
     assert!(looks.iter().any(|l| l.drop.is_some()), "no look got a drop scene");
     for l in &looks {
         assert!(rings_of(&l.main).iter().any(|r| r == ring(l)), "{}: {} is not in its rings", l.main, ring(l));
-        assert!((0.0..=1.0).contains(&l.seed) && palettes.contains(&l.palette));
+        assert!((0.0..=1.0).contains(&l.seed) && if badge(l) { l.palette == "cover" } else { palettes.contains(&l.palette) });
         if let Some(d) = &l.drop {
             let (a, b) = (MAN.get(&l.main).unwrap(), MAN.get(d).unwrap());
             assert!(b.has_role("drop") && b.id != a.id && b.num("energy", 0.0) >= a.num("energy", 0.0) && b.str("family") != a.str("family"));
@@ -180,17 +184,34 @@ fn the_mood_chooses() {
         (0..3).map(|seed| picker.choose("x", true, &mut state, &mut Random::new(seed), Some((0.5, 0.5)), None, None).unwrap().main).collect();
     assert_eq!(mains.len(), 3, "recently used scenes must step aside");
     let middle = mood::Measure { kick: 2.286, hit: 1.855, drops: 0.415, energy: 0.623, tone: 625.0, cover: 0.396 };
-    assert_eq!(mood::place(&middle), (0.5, 0.5), "the catalogue's middle");
+    assert_eq!(mood::place(&middle, &mood::Scale::default()), (0.5, 0.5), "the catalogue's middle");
 }
 
-/// The channel's own look and the looks under Pick: asked for, never picked.
+/// Every look "Fits each song" can choose from is chosen for some songs, whatever kind of library it is: none stands so near others on the
+/// mood map that it hardly ever wins, as the ten newest did until 2026-12-22 (0.7 % of the songs, where an even share is 4.3 %).
+#[test]
+fn every_look_gets_songs() {
+    let c = cfg(json!({}));
+    let (picker, mut rng) = (Picker::new(&ROOT, &c).unwrap(), Random::new(11));
+    let mut got: std::collections::BTreeMap<String, usize> = worlds().into_iter().map(|id| (id, 0)).collect();
+    const SONGS: usize = 6000;
+    let mut state = Map::new();
+    for _ in 0..SONGS {
+        let mood = (rng.random(), rng.random());
+        *got.get_mut(&picker.choose("x", true, &mut state, &mut rng, Some(mood), None, None).unwrap().main).unwrap() += 1;
+    }
+    let share = |n: usize| n as f64 * got.len() as f64 / SONGS as f64; // 1: an even one
+    assert!(got.len() >= 23 && got.values().all(|&n| (0.45..1.9).contains(&share(n))), "{:?}", got.iter().map(|(k, &n)| (k, share(n))).collect::<Vec<_>>());
+}
+
+/// The channel's own look: asked for, never picked. The looks under Pick are among those picked for a song (the owner, 2026-12-22).
 #[test]
 fn a_look_is_asked_for_by_name() {
     let c = cfg(json!({}));
     let meta = |id: &str| MAN.get(id).unwrap();
     assert!(meta("emblem").has_role("optin") && meta("emblem").is_emblem());
-    // Glasswing and Cymatics are looks of their own, under Pick, not versions of Default (the owner, 2026-12-15)
-    assert!(["default_v4", "cymatics"].iter().all(|id| meta(id).get("roles") == &json!(["pick"])));
+    // Glasswing and Cymatics are looks of their own, not versions of Default (the owner, 2026-12-15)
+    assert!(["default_v4", "cymatics"].iter().all(|id| meta(id).get("roles") == &json!(["main"])));
     assert!(meta("default_v4").is_emblem() && rings_of("default_v4") == ["circle_none"] && meta("default_v4").str("title") == "Glasswing");
     let ask = |name: &str| resolve(name, &c, &MAN).unwrap();
     for name in ["d4", "v4", "default4", "Default v4", "default_v4", "Glasswing", "glasswing"] {
@@ -211,7 +232,7 @@ fn a_look_is_asked_for_by_name() {
         picker.choose("x", true, &mut Map::new(), &mut rng, Some(mood), None, None).unwrap().main
     };
     let picks: HashSet<String> = (0..300).map(|_| any()).collect();
-    assert!(picks.len() >= 8 && ["emblem", "default_v4", "cymatics"].iter().all(|id| !picks.contains(*id)), "{picks:?}");
+    assert!(picks.len() >= 15 && ["emblem", "default_v2", "default_v3", "ridgeline"].iter().all(|id| !picks.contains(*id)), "{picks:?}");
     let l = pick(&c, "Aurora Pulse", 3, None, Some("emblem")); // asking beats a pin
     assert_eq!((l.main.as_str(), ring(&l), l.palette.as_str()), ("emblem", "circle_none", "cover"));
     assert_eq!(pick(&cfg(json!({"emblem_colors": "emblem"})), "x", 3, None, Some("emblem")).palette, "emblem");

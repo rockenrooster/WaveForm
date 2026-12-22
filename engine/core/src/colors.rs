@@ -154,7 +154,7 @@ pub fn palette_hues(cols: &[String]) -> (f64, f64, f64, f64) {
 // ------------------------------------------------------------------- a song's own colours (user.json "colors")
 
 /// The reactions a song may have its own of (Tuning.react), as config [react] names them.
-pub const REACTIONS: [&str; 3] = ["camera", "kick_light", "flash"];
+pub const REACTIONS: [&str; 4] = ["camera", "kick_light", "flash", "voice"];
 
 /// A song's own colours, checked and reduced to what changes something (user.json "colors": {title: {...}}, set in the app's
 /// Appearance sheet). Every one may be left out. Turning and vividness keep each colour's lightness, so the flash and fog the
@@ -245,9 +245,9 @@ pub fn tuning(given: &Value, names: &[String]) -> Result<Option<Tuning>, String>
         out.badge = Some(py::strip(ok.ok_or("\"badge\" must be \"cover\", \"waveform\" or a picture's path")?).into());
     }
     if let Some(react) = set("react") {
-        let react = react.as_object().ok_or("\"react\" must be a table: camera, kick_light, flash")?;
+        let react = react.as_object().ok_or("\"react\" must be a table: camera, kick_light, flash, voice")?;
         if let Some(k) = first_unknown(react, &REACTIONS) {
-            return Err(format!("\"react\" has no {}: camera, kick_light or flash", py::text(&k)));
+            return Err(format!("\"react\" has no {}: camera, kick_light, flash or voice", py::text(&k)));
         }
         for key in REACTIONS {
             let Some(v) = react.get(key).filter(|v| !v.is_null()) else { continue }; // follows Settings

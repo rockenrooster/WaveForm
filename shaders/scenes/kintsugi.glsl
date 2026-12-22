@@ -1,5 +1,5 @@
 /* meta
-{"title": "Kintsugi", "family": "channel", "roles": ["pick"], "energy": 2, "mood": [0.60, 0.40], "demo_palette": "static",
+{"title": "Kintsugi", "family": "channel", "roles": ["main"], "energy": 2, "mood": [0.82, 0.50], "demo_palette": "static",
  "disc_art": "emblem", "disc_meter": true, "disc": [0.0, 0.0, 0.30], "rings": ["none"], "solid": "kintsugi", "particles": 708608,
  "hit_soft": 0.3, "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0, "pulse": 1.0},
  "post": {"bloom": 0.70, "threshold": 0.95, "vignette": 0.45, "ca": 0.35, "grain": 0.55, "punch": 0.25, "flash": 0.06}}
@@ -197,7 +197,9 @@ Pose poseOf(vec2 c, vec2 pc, float rnd, float prnd, float size, float kind){
     vec3 at;
     if(kind > 0.5){                                                        // a sliver round the badge: one note's own piece
         dir = c / r;
+        wf_ear = ear(u_disc.x + c.x * unitK());                            // it hears the channel of its side
         float f = band(c), lv = noteOf(f), out_ = pushedOut(lv, r);
+        wf_ear = 0.0;                                                      // the plates under it hear both
         at = vec3(c + dir * out_, standing(f, lv, r));
         M = about(vec3(-dir.y, dir.x, 0.0), -0.10 * smoothstep(0.0, 0.08, out_));
         return Pose(at, M[0], M[1], M[2]);
@@ -463,6 +465,7 @@ void main(){
         vec3 g = goldLit(gn, V, M, toHeart, arrives * open, sh, 0.18);
         // ---- what the music sends along it: every seam carries its direction's notes outward
         float lag = max(length(v_q) - 0.33, 0.0) / 0.62;
+        wf_ear = ear(u_disc.x + v_q.x * unitK());
         float note = lag < 4.0 ? pow(specSoft(band(v_q) * 0.80, lag / 4.267, 2.0), 2.6) : 0.0;
         g += M * note * 1.7 * exp(-0.55 * lag) * (0.35 + 0.65 * SWELL) * (1.0 - 0.80 * burst);
         g += M * v_beat * mix(0.85, 1.7, burst) * exp(-0.55 * length(v_q)) * (0.5 + 0.5 * (1.0 - s * s));

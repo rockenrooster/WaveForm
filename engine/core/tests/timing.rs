@@ -126,6 +126,30 @@ fn kinds(p: &Part) -> Vec<bool> {
     p.events.iter().map(|e| e.2).collect()
 }
 
+/// What it found, its suggestions too: (main, only suggested).
+fn told(p: &Part) -> Vec<(bool, bool)> {
+    p.found.as_ref().unwrap().iter().map(|s| (s.main, s.suggested)).collect()
+}
+
+/// A soft drop the finder is not sure of, inside a main one, is only suggested: the picture has the main drop, to its own end. Put on the song's
+/// list with what the finder said of it, it is there, and the main drop ends where it begins.
+fn suggested_until_it_is_on_the_list(h: &Heard, p: &Part) {
+    assert_eq!((told(p), kinds(p)), (vec![(true, false), (false, true)], vec![true]), "{p:?}");
+    let [main, soft] = &p.found.as_ref().unwrap()[..] else { panic!() };
+    assert!(main.end == soft.end && main.next.is_none() && soft.next.is_none(), "{p:?}");
+    assert_eq!(p.exact, [(main.tick as i64 * 50, soft.end as i64 * 50)]);
+    let kept = |all: &[&waveform_core::analysis::drops::Sure]| -> Kept {
+        all.iter().map(|s| (ms_of(s.t), (s.tick, s.end, s.next.map(NextStart::Tick)))).collect()
+    };
+    // They're right: the drops of the picture and no suggestion. The same picture.
+    let one = [Pin::Seconds(main.t)];
+    assert_eq!(drop_part(h, Some(&one), true, Some(&kept(&[main])), Rules::default()).exact, p.exact);
+    let two = [Pin::Seconds(main.t), Pin::Text(format!("{:.3} soft", soft.t))];
+    let own = drop_part(h, Some(&two), true, Some(&kept(&[main, soft])), Rules::default());
+    assert_eq!(kinds(&own), [true, false]);
+    assert!(own.exact[0].1 <= own.exact[1].0 && own.exact[1] == (soft.tick as i64 * 50, soft.end as i64 * 50), "{:?}", own.exact);
+}
+
 /// A break of a second or more inside a drop, the music back after it, is a soft drop: the owner's returns on Unseen (Halloween
 /// Edition) follow breaks of 1.1 and 2.6 s; the dips other songs come back from unmarked last 0.9 s at most.
 #[test]
@@ -144,11 +168,11 @@ fn a_return_inside_a_drop_is_a_soft_drop() {
     };
     let (long_break, dip) = (gap(30.75), gap(31.5));
     let p = found(&long_break, Rules::default());
-    assert_eq!(kinds(&p), [true, false], "{:?}", p.events);
-    assert!((p.events[1].0 - 32.0).abs() < 0.02 && p.events[0].1 < p.events[1].0, "{:?}", p.events);
-    assert_eq!(p.found.unwrap()[1].reason, Some("A return inside a drop: soft or none"));
-    assert_eq!(kinds(&found(&dip, Rules::default())), [true], "a half-second dip is no drop");
-    assert_eq!(kinds(&found(&long_break, Rules { returns_inside: false, ..Rules::default() })), [true], "the rule is what finds it");
+    suggested_until_it_is_on_the_list(&long_break, &p);
+    let soft = &p.found.as_ref().unwrap()[1];
+    assert!((soft.t - 32.0).abs() < 0.02 && soft.reason == Some("A return inside a drop: soft or none"), "{soft:?}");
+    assert_eq!(told(&found(&dip, Rules::default())), [(true, false)], "a half-second dip is no drop");
+    assert_eq!(told(&found(&long_break, Rules { returns_inside: false, ..Rules::default() })), [(true, false)], "the rule is what finds it");
 }
 
 /// A sustained lift inside a drop (louder, brighter, the bass stepping back, another spectrum) is a soft drop: Unseen
@@ -171,11 +195,44 @@ fn a_lift_inside_a_drop_is_a_soft_drop() {
     };
     let (lift, louder) = (song(0.05, 0.7), song(0.0, 1.0));
     let p = found(&lift, Rules::default());
-    assert_eq!(kinds(&p), [true, false], "{:?}", p.events);
-    assert!((p.events[1].0 - 32.0).abs() < 0.02, "{:?}", p.events);
-    assert_eq!(p.found.unwrap()[1].reason, Some("A lift inside a drop: soft or none"));
-    assert_eq!(kinds(&found(&louder, Rules::default())), [true], "only louder is no drop");
-    assert_eq!(kinds(&found(&lift, Rules { lifts: false, ..Rules::default() })), [true], "the rule is what finds it");
+    suggested_until_it_is_on_the_list(&lift, &p);
+    let soft = &p.found.as_ref().unwrap()[1];
+    assert!((soft.t - 32.0).abs() < 0.02 && soft.reason == Some("A lift inside a drop: soft or none"), "{soft:?}");
+    assert_eq!(told(&found(&louder, Rules::default())), [(true, false)], "only louder is no drop");
+    assert_eq!(told(&found(&lift, Rules { lifts: false, ..Rules::default() })), [(true, false)], "the rule is what finds it");
+}
+
+/// A note of the fill a sixteenth before the drop, in a song slow enough for the beat's grid to take sixteenths for beats: its
+/// sub-bass is the drop's, a third of a second on. The drop is the hit the sub-bass comes with (The Hardest Hour 2:18.4 for 2:18.6).
+#[test]
+fn a_pick_up_is_not_the_drop() {
+    let sixteenth = 60.0 / 96.0 / 4.0;
+    let drop = sixteenth * 128.0; // 20.0 s
+    let song = |fill: bool| {
+        let hit = move |t: f64, at: f64, hz: f64, long: f64| if t >= at && t < at + 0.5 { (2.0 * PI * hz * (t - at)).sin() * (-(t - at) / long).exp() } else { 0.0 };
+        listen(
+            &stereo(60.0, |t| {
+                let k = (t / sixteenth).floor();
+                let beat = (k / 4.0).floor() * 4.0 * sixteenth;
+                let loud = t >= drop && t < 45.0;
+                // a beat all through, sixteenths of a drum over it (they make the grid), silence for the breath, the fill's last notes
+                let quiet = (drop - 1.6..drop).contains(&t);
+                let drums = if quiet || t > 52.0 { 0.0 } else { 0.5 * hit(t, beat, 110.0, 0.03) + 0.35 * hit(t, k * sixteenth, 140.0, 0.02) };
+                let last = if fill { 0.9 * hit(t, drop - sixteenth, 120.0, 0.04) } else { 0.0 };
+                let body = 0.3 * (2.0 * PI * 440.0 * t).sin() * if loud { 1.0 } else if quiet { 0.02 } else { 0.10 };
+                let bass = if loud { 0.55 * (2.0 * PI * 50.0 * t).sin() + 0.8 * hit(t, beat, 60.0, 0.06) } else { 0.0 };
+                if t > 56.0 { 0.0 } else { drums + last + body + bass }
+            }),
+            true,
+        )
+    };
+    for fill in [false, true] {
+        let h = song(fill);
+        let first = |rules: Rules| found(&h, rules).found.unwrap().first().map_or(f64::NAN, |s| s.t);
+        let (with, without) = (first(Rules::default()), first(Rules { pickups: false, ..Rules::default() }));
+        println!("fill {fill}: {with} with the rule, {without} without; the drop is at {drop}");
+        assert!((with - drop).abs() < 0.03, "fill {fill}: {with}, not {drop}");
+    }
 }
 
 /// {frame a ring is born on: its rows}, from the engine's own table.
@@ -285,7 +342,7 @@ fn drops_kept_as_found_draw_what_the_finder_draws() {
     let auto = found(&SONG, Rules::default());
     let mut list = Vec::new();
     let mut kept = Kept::new();
-    for f in auto.found.as_ref().unwrap() {
+    for f in auto.found.as_ref().unwrap().iter().filter(|f| !f.suggested) {
         list.push(if f.main { Pin::Seconds(f.t) } else { Pin::Text(format!("{:.3} soft", f.t)) });
         kept.insert(ms_of(f.t), (f.tick, f.end, f.next.map(NextStart::Tick)));
     }

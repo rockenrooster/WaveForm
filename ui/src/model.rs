@@ -28,6 +28,9 @@ pub struct Info {
     /// Settings' badge has an equalizer printed above and below its name (the engine's cover.has_equalizer): a song's
     /// Colors sheet then offers to play it. False from an engine before 0.1.0.60.
     pub badge_has_equalizer: bool,
+    /// What "calm" and "intense" are measured by in this library (the engine's mood::Scale). Handed back with every picture and video asked
+    /// for, so that the two are made on one scale; null from an engine before 0.3.
+    pub mood_scale: Value,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -144,6 +147,8 @@ pub struct SavedLook {
     /// its pictures are drawn with them, as a video that keeps the look is.
     pub seed: Option<f64>,
     pub palette: Option<String>,
+    /// The song's place on the mood map when it was made: how big its kicks are drawn follows from it.
+    pub mood: Option<[f64; 2]>,
 }
 
 impl SavedLook {
@@ -249,6 +254,8 @@ pub struct Found {
     pub tick: Option<i64>,
     pub end: Option<i64>,
     pub next: Option<i64>,
+    /// A soft drop it is not sure of: only shown, and in no picture until it is put on the song's list.
+    pub suggested: bool,
 }
 
 /// A drop of the list that is still the finder's own, as found (docs/AUDIO_TIMING_REVIEW.md 3): `t` its time in the
@@ -484,6 +491,9 @@ pub struct Queued {
     /// each song, whose look is not known yet, or a queue kept from before 0.2.0.0).
     #[serde(default)]
     pub seed: Option<f64>,
+    /// The mood scale that picture was made on (Info::mood_scale). Null: the one in force.
+    #[serde(default)]
+    pub mood_scale: Value,
 }
 
 impl Queued {
@@ -492,6 +502,9 @@ impl Queued {
         let mut job = serde_json::json!({"songs": [self.title], "look": self.look, "redo": self.redo.word(), "quality": self.quality, "settings": self.settings});
         if let Some(seed) = self.seed {
             job["seed"] = seed.into();
+        }
+        if !self.mood_scale.is_null() {
+            job["mood_scale"] = self.mood_scale.clone();
         }
         job
     }
@@ -738,17 +751,22 @@ mod tests {
             quality: "draft".into(),
             settings: settings.clone(),
             seed: Some(0.4821),
+            mood_scale: serde_json::json!({"songs": 0}),
         };
         let job = queued.job();
-        assert_eq!(job, serde_json::json!({"songs": ["A"], "look": "ocean", "redo": "new", "quality": "draft", "settings": settings, "seed": 0.4821}));
+        assert_eq!(
+            job,
+            serde_json::json!({"songs": ["A"], "look": "ocean", "redo": "new", "quality": "draft", "settings": settings, "seed": 0.4821, "mood_scale": {"songs": 0}})
+        );
         // Kept across a restart (main.rs Saved.queue).
         let back: Vec<Queued> = serde_json::from_str(&serde_json::to_string(&[&queued]).unwrap()).unwrap();
         assert_eq!(back[0].job(), job);
         // A queue kept from before 0.2.0.0 has no variation: the engine draws one, as it did then.
         let mut old = serde_json::to_value(&queued).unwrap();
         old.as_object_mut().unwrap().remove("seed");
+        old.as_object_mut().unwrap().remove("mood_scale");
         let old: Queued = serde_json::from_value(old).unwrap();
-        assert!(old.seed.is_none() && old.job().get("seed").is_none());
+        assert!(old.seed.is_none() && old.job().get("seed").is_none() && old.job().get("mood_scale").is_none());
     }
 
     #[test]

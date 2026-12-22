@@ -1,5 +1,5 @@
 /* meta
-{"title": "Glasswing", "family": "channel", "roles": ["pick"], "energy": 2, "mood": [0.5, 0.5], "demo_palette": "static",
+{"title": "Glasswing", "family": "channel", "roles": ["main"], "energy": 2, "mood": [0.48, 0.42], "demo_palette": "static",
  "disc_art": "emblem", "disc_light": true, "disc": [0.0, 0.0, 0.38], "rings": ["none"], "hit_soft": 0.38, "ring_soft": 0.60, "kick_light": 1.0,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.32, "rim": 0.0}, "clock": [0.094, 0.201, 1.0],
  "post": {"bloom": 0.67, "threshold": 0.82, "vignette": 0.46, "grain": 0.63, "ca": 0.56, "punch": 0.55}}
@@ -205,8 +205,8 @@ float wingNote(float pitch, float seconds, float lod){
     float left = a + b;
     vec2 y = (floor(row) + vec2(0.5 - a / left, 1.5 + d / (1.0 - left))) * (stride / 256.0);
     float x = pitch * 0.992 + 0.004;
-    float note = mix(textureLod(u_spec, vec2(x, y.y), lod).r, textureLod(u_spec, vec2(x, y.x), lod).r, left);
-    return mix(note, textureLod(u_spec, vec2(0.5), 7.0).r, smoothstep(3.3, 4.1, seconds));
+    float note = mix(specTex(vec2(x, y.y),lod), specTex(vec2(x, y.x),lod), left);
+    return mix(note, specTex(vec2(0.5),7.0), smoothstep(3.3, 4.1, seconds));
 }
 
 // Trace a sheet back to its birth at the rim. Distance is in screen space:

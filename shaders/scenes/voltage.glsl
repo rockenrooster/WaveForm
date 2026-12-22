@@ -1,5 +1,5 @@
 /* meta
-{"title": "Voltage", "family": "channel", "roles": ["pick"], "energy": 2, "mood": [0.62, 0.42], "demo_palette": "static",
+{"title": "Voltage", "family": "channel", "roles": ["main"], "energy": 2, "mood": [0.90, 0.66], "demo_palette": "static",
  "disc_art": "emblem", "disc_light": true, "disc": [0.0, 0.0, 0.36], "rings": ["none"], "ring_soft": 0.6,
  "particles": 498048, "kick_light": 1.0, "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0, "pulse": 1.26},
  "post": {"bloom": 0.74, "threshold": 0.80, "vignette": 0.47, "ca": 0.18, "flash": 0.30}}

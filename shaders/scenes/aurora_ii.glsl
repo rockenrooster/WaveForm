@@ -1,5 +1,5 @@
 /* meta
-{"title": "Aurora II", "family": "nature", "roles": ["pick"], "energy": 2, "mood": [0.40, 0.56],
+{"title": "Aurora II", "family": "nature", "roles": ["main"], "energy": 2, "mood": [0.21, 0.62],
  "demo_palette": "aurora", "cover": "world", "rings": ["none"],
  "clock": [0.16, 0.36, 0.98], "ring_hold": 4.8, "soft_rise": 0.15,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0},
@@ -60,8 +60,8 @@ float shutterOffset(){
 // Rotate the sample offsets to avoid stripes in either pitch or time.
 float ringSamples(vec2 p, vec2 d, vec2 scale){
     vec2 a = scale*d, b = scale*vec2(-d.y,d.x);
-    return textureLod(u_spec,p+a,0.0).r + textureLod(u_spec,p-a,0.0).r
-         + textureLod(u_spec,p+b,0.0).r + textureLod(u_spec,p-b,0.0).r;
+    return specTex(p+a,0.0) + specTex(p-a,0.0)
+         + specTex(p+b,0.0) + specTex(p-b,0.0);
 }
 
 vec2 shaftUV(float freq, float age, vec2 size){
@@ -74,7 +74,7 @@ vec2 shaftUV(float freq, float age, vec2 size){
 float shaftLight(float freq, float age, float sigma){
     vec2 size = vec2(textureSize(u_spec,0));
     vec2 p = shaftUV(freq,age,size);
-    return 0.22*textureLod(u_spec,p,0.0).r
+    return 0.22*specTex(p,0.0)
          + 0.14*ringSamples(p,vec2(0.53,1.18),sigma/size)
          + 0.055*ringSamples(p,vec2(2.06,0.86),sigma/size);
 }
@@ -83,7 +83,7 @@ float shaftLight(float freq, float age, float sigma){
 float shaftTail(float freq, float age, float sigma){
     vec2 size = vec2(textureSize(u_spec,0));
     vec2 p = shaftUV(freq,age,size);
-    return 0.28*textureLod(u_spec,p,0.0).r
+    return 0.28*specTex(p,0.0)
          + 0.18*ringSamples(p,vec2(0.68,1.44),sigma/size);
 }
 

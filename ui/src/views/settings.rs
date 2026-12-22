@@ -210,6 +210,13 @@ impl App {
                 for (key, label, help) in REACTIONS {
                     self.percent_slider(ui, label, help, &["react", key]);
                 }
+                let mut stereo = self.settings.pointer("/react/stereo") == Some(&json!(true));
+                let help = "The left half of the picture follows the left channel and the right half the right, and the light leans to the side a sound is on. Off: both halves show the same";
+                Self::row(ui, "Stereo", help, |ui| {
+                    if views::toggle(ui, &mut stereo, "Stereo").changed() {
+                        self.set_setting(&["react", "stereo"], json!(stereo));
+                    }
+                });
             },
         );
     }
@@ -734,6 +741,7 @@ impl App {
         }
         match outcome.and_then(|path| {
             self.flush_saves();
+            self.live.close(); // its process holds the engine's file
             if let Some(engine) = &self.engine {
                 engine.stop_all();
             }

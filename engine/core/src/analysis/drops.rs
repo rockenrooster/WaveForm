@@ -14,6 +14,8 @@ pub const PRE_DARK: f64 = -3.0;
 pub const BREAK_S: f64 = 1.0;
 pub const LIFT_BASS: f64 = -0.7;
 pub const LIFT_GAP: usize = 7;
+pub const PICKUP_S: f64 = 0.2;
+pub const PICKUP_DB: f64 = 3.0;
 
 /// The finder's optional rules (drops_from says what each does): all on, as the engine runs; `dev drop-rules` turns them one by one
 /// to show what each adds or takes away.
@@ -29,6 +31,10 @@ pub struct Rules {
     pub returns_inside: bool,
     pub plateau_arrival: bool,
     pub lifts: bool,
+    /// a hit whose sub-bass only comes with the next one, a moment later, is a pick-up to that one
+    pub pickups: bool,
+    /// of two close starts, the one a whole number of half bars from the song's other drops
+    pub bars: bool,
 }
 
 impl Default for Rules {
@@ -42,6 +48,8 @@ impl Default for Rules {
             returns_inside: true,
             plateau_arrival: true,
             lifts: true,
+            pickups: true,
+            bars: true,
         }
     }
 }
@@ -175,6 +183,75 @@ fn min_f64(x: &[f64]) -> f64 {
 }
 
 impl<'a> Ctx<'a> {
+    /// The song's levels and beats, as the rules below ask for them.
+    fn new(hits: &[[f32; 4]], curves: &'a DropCurves, fps: usize, spec: Option<&'a [f32]>, rules: Rules) -> Ctx<'a> {
+        let (pl, bs, sub, air) = (&curves.pl, &curves.bs[..], &curves.sub[..], &curves.air[..]);
+        let n = pl.len();
+        let cs = np::cumsum0(pl.iter().map(|&v| 10f64.powf(v / 10.0)));
+        let cu = f32_powf_cumsum(sub);
+        let idx_mean = |k: usize| -> Vec<f64> {
+            (0..n)
+                .map(|i| {
+                    let (lo, hi) = (i.saturating_sub(k), (i + k).min(n));
+                    10.0 * ((cs[hi] - cs[lo]) / (hi - lo).max(1) as f64 + 1e-12).log10()
+                })
+                .collect()
+        };
+        let one = vec![1.0 / fps as f64; fps];
+        let (l4, lc) = (idx_mean(fps / 8), idx_mean(fps));
+        let t = np::percentile(&lc, 95.0);
+        let w = 15;
+        let padded = np::pad_edge(bs, w, w);
+        let bfl: Vec<f32> = (0..n).map(|i| np::percentile(&padded[i..i + 2 * w + 1], 20.0)).collect();
+        let to64 = |x: &[f32]| -> Vec<f64> { x.iter().map(|&v| f64::from(v)).collect() };
+        let bf1 = np::convolve(&to64(&bfl), &one, Mode::Same);
+        let b_floor = np::percentile(&bf1, 95.0);
+        let bb = np::percentile(&np::convolve(&to64(bs), &one, Mode::Same), 95.0);
+        let sb = np::percentile(&np::convolve(&to64(sub), &one, Mode::Same), 95.0);
+        let breath: Vec<f64> = (0..n).map(|i| (l4[i] - t) + 0.5 * (f64::from(bfl[i]) - b_floor).min(0.0)).collect();
+        let s3 = np::convolve(&to64(sub), &[1.0 / 18.0; 18], Mode::Same);
+        let sub_power: Vec<f64> = sub.iter().map(|&v| f64::from(10f32.powf(v / 10.0f32))).collect();
+        let s60: Vec<f64> = np::convolve(&sub_power, &one, Mode::Same).into_iter().map(|v| 10.0 * (v + 1e-12).log10()).collect();
+        let ca = f32_powf_cumsum(air);
+        let cb = f32_powf_cumsum(bs);
+        let ab = np::percentile(&np::convolve(&to64(air), &one, Mode::Same), 95.0);
+        let beats = beat_map(hits, fps);
+        let strong: Vec<(usize, f64, f64)> = hits
+            .iter()
+            .filter(|h| h[1] >= 0.7f32 && h[0] > (2 * fps) as f32 && h[0] < (n as i64 - 5 * fps as i64) as f32)
+            .map(|h| (h[0] as usize, f64::from(h[1]), f64::from(h[3])))
+            .collect();
+        let centres = np::geomspace(30.0, 16000.0, N_BANDS + 2);
+        let mid_bands: Vec<usize> = (0..N_BANDS).filter(|&k| centres[k + 1] >= 250.0 && centres[k + 1] <= 4000.0).collect();
+        Ctx {
+            n,
+            fps,
+            cs,
+            cu,
+            ca,
+            cb,
+            lc,
+            t,
+            bfl,
+            bf1,
+            b_floor,
+            bb,
+            sb,
+            ab,
+            breath,
+            s3,
+            s60,
+            sub,
+            bs,
+            beats,
+            strong,
+            cache: Default::default(),
+            spec,
+            mid_bands,
+            rules,
+        }
+    }
+
     fn m(&self, a: i64, b: i64) -> f64 {
         self.span(&self.cs, a, b)
     }
@@ -239,7 +316,35 @@ impl<'a> Ctx<'a> {
     }
 
     fn openings(&self, w0: i64, w1: i64) -> Vec<usize> {
-        self.strong.iter().map(|s| s.0).filter(|&j| w0 <= j as i64 && (j as i64) < w1 && self.onbeat(j) && self.f(j).ok).collect()
+        let opens = |&j: &usize| w0 <= j as i64 && (j as i64) < w1 && self.onbeat(j) && self.f(j).ok && self.pickup(j).is_none();
+        self.strong.iter().map(|s| s.0).filter(opens).collect()
+    }
+
+    /// The hit that j is only a pick-up to: the next opening within PICKUP_S, when the sub-bass is not there yet between the two
+    /// (PICKUP_DB under what comes with it). f() looks a third of a second ahead, so a note of the fill a sixteenth before the drop of a slow
+    /// song had the drop's own sub-bass counted as its own: three of the ten main drops of the first three songs marked by ear after the
+    /// other rules were made were found there, 0.15 to 0.17 s early (2026-12-22). Anything from 0 to 5 dB finds all ten, and moves no drop of
+    /// the 37 songs before.
+    fn pickup(&self, j: usize) -> Option<usize> {
+        if !self.rules.pickups {
+            return None;
+        }
+        let near = (PICKUP_S * self.fps as f64) as usize;
+        let k = self.strong.iter().map(|s| s.0).find(|&k| k > j + 3 && k <= j + near && self.onbeat(k) && self.f(k).ok)?;
+        (self.sub_until(j, k) <= self.f(k).sub_a - PICKUP_DB).then_some(k)
+    }
+
+    /// The other starts a drop at a could have: openings from 3 s before it to 1 s after that bring the sub-bass nearly as it does.
+    fn rivals(&self, a: usize) -> Vec<usize> {
+        let (ai, fps) = (a as i64, self.fps as i64);
+        let arrives = |j: usize| self.f(j).sub_a - self.f(j).sub_b;
+        let here = arrives(a);
+        self.openings(ai - 3 * fps, ai + fps + 1).into_iter().filter(|&j| j.abs_diff(a) > self.fps / 6 && arrives(j) >= here - 6.0).collect()
+    }
+
+    /// The sub-bass from just after hit j to just before hit k, dB against the song's level.
+    fn sub_until(&self, j: usize, k: usize) -> f64 {
+        f64::from(mean_f32(&self.sub[(j + 2).min(self.n)..(k - 1).min(self.n)])) - self.sb
     }
 
     fn first_onset(&self, j: usize) -> usize {
@@ -466,6 +571,10 @@ impl<'a> Ctx<'a> {
 ///   We Fall's are -3.3 to -4.7).
 /// - Out of near silence (the 1.5 s before it reach -30 dB) straight to the song's plateau (within 1.5 dB) is an arrival even with
 ///   no 3 dB rise over the 9 s before (Rules::plateau_arrival: Before We Fall 1:06.5).
+/// - A note of the fill just before the drop, whose sub-bass only comes with the hit after it, is not its start (Rules::pickups: The Hardest
+///   Hour 2:18.4, a sixteenth before the drop).
+/// - Of two close starts in a song of one steady tempo, the one on the half bars counted from its other drops (Rules::bars). It moves no
+///   drop of the 40 songs marked by ear: none of their ties is decided wrongly in a steady song.
 /// - A sustained lift inside a drop is a soft drop (Rules::lifts: louder, brighter, the bass stepping back, another spectrum: Unseen
 ///   (Halloween Edition) 1:01.7, 2:01.7, 2:24.9; it also fires on four lifts the owner's lists leave out, no ring on any).
 ///
@@ -475,6 +584,9 @@ impl<'a> Ctx<'a> {
 /// 2026-12-14, on the 37 songs found of the owner's 38 (`dev drop-score`; the lists of config.toml and the app's own): 74 of 76 main
 /// drops found, all 74 with their ring, 3 rings where the list has no main drop, 12 of 15 soft drops (24 predicted); the same at
 /// every frame rate. Every drop found comes with how sure the finder is (Evidence).
+///
+/// 2026-12-22, with three newer songs marked by ear since (none of the rules had seen them): 7 of their 10 main drops were found, the other
+/// three a sixteenth early; with Rules::pickups, made for those, all 10. A soft drop it is not sure of is only suggested (Sure::suggested).
 ///
 /// Known limits: which of two similar arrivals a listener calls the main drop is a matter of the tune, not of the levels (Weightless
 /// 0:41, a drop with no bass at all; Nova Horizon's second build-up measures like Gold to Silver's drop), so the owner's list, when
@@ -499,71 +611,8 @@ pub fn drops_from(
     kept: Option<&Kept>,
     rules: Rules,
 ) -> Vec<Found> {
-    let (pl, bs, sub, air) = (&curves.pl, &curves.bs[..], &curves.sub[..], &curves.air[..]);
-    let n = pl.len();
-    let cs = np::cumsum0(pl.iter().map(|&v| 10f64.powf(v / 10.0)));
-    let cu = f32_powf_cumsum(sub);
-    let idx_mean = |k: usize| -> Vec<f64> {
-        (0..n)
-            .map(|i| {
-                let (lo, hi) = (i.saturating_sub(k), (i + k).min(n));
-                10.0 * ((cs[hi] - cs[lo]) / (hi - lo).max(1) as f64 + 1e-12).log10()
-            })
-            .collect()
-    };
-    let one = vec![1.0 / fps as f64; fps];
-    let (l4, lc) = (idx_mean(fps / 8), idx_mean(fps));
-    let t = np::percentile(&lc, 95.0);
-    let w = 15;
-    let padded = np::pad_edge(bs, w, w);
-    let bfl: Vec<f32> = (0..n).map(|i| np::percentile(&padded[i..i + 2 * w + 1], 20.0)).collect();
-    let to64 = |x: &[f32]| -> Vec<f64> { x.iter().map(|&v| f64::from(v)).collect() };
-    let bf1 = np::convolve(&to64(&bfl), &one, Mode::Same);
-    let b_floor = np::percentile(&bf1, 95.0);
-    let bb = np::percentile(&np::convolve(&to64(bs), &one, Mode::Same), 95.0);
-    let sb = np::percentile(&np::convolve(&to64(sub), &one, Mode::Same), 95.0);
-    let breath: Vec<f64> = (0..n).map(|i| (l4[i] - t) + 0.5 * (f64::from(bfl[i]) - b_floor).min(0.0)).collect();
-    let s3 = np::convolve(&to64(sub), &[1.0 / 18.0; 18], Mode::Same);
-    let sub_power: Vec<f64> = sub.iter().map(|&v| f64::from(10f32.powf(v / 10.0f32))).collect();
-    let s60: Vec<f64> = np::convolve(&sub_power, &one, Mode::Same).into_iter().map(|v| 10.0 * (v + 1e-12).log10()).collect();
-    let ca = f32_powf_cumsum(air);
-    let cb = f32_powf_cumsum(bs);
-    let ab = np::percentile(&np::convolve(&to64(air), &one, Mode::Same), 95.0);
-    let beats = beat_map(hits, fps);
-    let strong: Vec<(usize, f64, f64)> = hits
-        .iter()
-        .filter(|h| h[1] >= 0.7f32 && h[0] > (2 * fps) as f32 && h[0] < (n as i64 - 5 * fps as i64) as f32)
-        .map(|h| (h[0] as usize, f64::from(h[1]), f64::from(h[3])))
-        .collect();
-    let centres = np::geomspace(30.0, 16000.0, N_BANDS + 2);
-    let mid_bands: Vec<usize> = (0..N_BANDS).filter(|&k| centres[k + 1] >= 250.0 && centres[k + 1] <= 4000.0).collect();
-    let cx = Ctx {
-        n,
-        fps,
-        cs,
-        cu,
-        ca,
-        cb,
-        lc,
-        t,
-        bfl,
-        bf1,
-        b_floor,
-        bb,
-        sb,
-        ab,
-        breath,
-        s3,
-        s60,
-        sub,
-        bs,
-        beats,
-        strong,
-        cache: Default::default(),
-        spec,
-        mid_bands,
-        rules,
-    };
+    let cx = Ctx::new(hits, curves, fps, spec, rules);
+    let n = cx.n;
     let fpsi = fps as i64;
 
     if let Some(pins) = pins {
@@ -787,13 +836,7 @@ pub fn drops_from(
             return (Some("check"), Some("A chorus with little bass"));
         }
         let f = cx.f(a);
-        let here = f.sub_a - f.sub_b;
-        if cx.openings(a as i64 - 3 * fpsi, a as i64 + fpsi + 1).into_iter().any(|jj| {
-            jj.abs_diff(a) > fps / 6 && {
-                let g = cx.f(jj);
-                g.sub_a - g.sub_b >= here - 6.0
-            }
-        }) {
+        if !cx.rivals(a).is_empty() {
             return (Some("check"), Some("Two possible starts"));
         }
         if kind == "pre" {
@@ -867,6 +910,23 @@ pub fn drops_from(
         pbr = br8;
         first = first && !main;
     }
+    // Of two close starts, the one on the song's bars: a drop with a rival (rivals()) that lies between the half bars counted from the
+    // drops that have none goes to the one rival on them. In a song of one steady tempo only: 48 of its 53 later drops are whole half bars
+    // from its first, 42 whole bars (40 songs, 2026-12-22); where the tempo moves nothing can be counted.
+    if let (true, None, Some((period, ..))) = (cx.rules.bars, &cx.beats.pieces, cx.beats.grid) {
+        let sure: Vec<usize> = out.iter().filter(|x| x.2 && cx.rivals(x.0).is_empty()).map(|x| x.0).collect();
+        for k in 0..out.len() {
+            let (a, b, _) = out[k];
+            let to = on_the_bars(a, &cx.rivals(a), &sure, 2.0 * period * fps as f64);
+            let free = k == 0 || out[k - 1].1 < to;
+            if to != a && free && to + 6 * fps <= b {
+                out[k].0 = to;
+                if let Some(ev) = evidence.as_deref_mut() {
+                    ev.insert(to, (Some("check"), Some("Two possible starts")));
+                }
+            }
+        }
+    }
     // Returns after a short break inside a drop: an opening 8 s or more into a drop and 4 s or more before its end, after a break
     // that reaches -30 dB in the 1.5 s before it and lasts BREAK_S (1 s) or more (the breath under -12 dB), loud after it (within
     // 3 dB of the plateau): from there the drop goes on as a soft drop (its flash, no ring). The first of each drop. The owner's
@@ -935,6 +995,41 @@ pub fn drops_from(
     out.into_iter().map(|(a, b, main)| Found { a, b, main, pinned: None }).collect()
 }
 
+/// Start `a` of a drop, or the one of `rivals` that is a whole number of half bars (`half_bar`, in ticks) from the nearest of the drops `sure`,
+/// to 0.15 of a beat, when `a` itself is three quarters of a beat or more off them.
+fn on_the_bars(a: usize, rivals: &[usize], sure: &[usize], half_bar: f64) -> usize {
+    let off = |x: usize| {
+        let from = |s: &usize| ((x as f64 - *s as f64) / half_bar).abs();
+        sure.iter().map(|s| 2.0 * (from(s) - from(s).round()).abs()).fold(f64::INFINITY, f64::min)
+    };
+    let on: Vec<usize> = rivals.iter().copied().filter(|&x| off(x) <= 0.15).collect();
+    if sure.is_empty() || off(a) < 0.75 || on.len() != 1 { a } else { on[0] }
+}
+
+/// What the finder has to go on between two moments (seconds), a line a hard hit, for `dev drop-trace`: when it is, its strength, how much
+/// of it is kick, how far it is from the beat, and what it opens (Opening), in dB against the song's levels.
+pub fn trace(h: &Heard, from: f64, to: f64) -> Vec<String> {
+    let plain = h.plain();
+    let cx = Ctx::new(&h.drums, &h.curves, RATE, Some(&plain), Rules::default());
+    let mut out = vec![format!("beat: {:?}{}", cx.beats.grid, if cx.beats.pieces.is_some() { ", each stretch's own" } else { "" })];
+    out.push("    time   hit  kick  beat ms  open  breath  before  0.5 s   1 s    4 s   sub before  after  first onset  to the next hit".into());
+    for &(j, s, lo) in cx.strong.iter().filter(|s| (from..=to).contains(&(s.0 as f64 / RATE as f64))) {
+        let (t, f) = (j as f64 / RATE as f64, cx.f(j));
+        let off = cx.beats.offset(t).map_or("  -".into(), |o| format!("{:+4.0}", o * 1000.0));
+        out.push(format!(
+            "{t:8.3}  {s:4.2}  {lo:4.2}  {off:>6}   {}  {:6.1}  {:6.1}  {:5.1}  {:5.1}  {:5.1}  {:6.1}  {:9.1}  {:8.3}  {}",
+            if f.ok && cx.onbeat(j) { " yes" } else if f.ok { "(ok)" } else { "  - " },
+            f.br, f.b1, f.a05, f.a1, f.f4, f.sub_b, f.sub_a,
+            cx.first_onset(j) as f64 / RATE as f64,
+            cx.strong.iter().map(|s| s.0).find(|&k| k > j + 3 && k <= j + 14).map_or(String::new(), |k| {
+                let to = format!("{:6.1} in {:.3} s, then {:.1}", cx.sub_until(j, k), (k - j) as f64 / RATE as f64, cx.f(k).sub_a);
+                if cx.pickup(j).is_some() { format!("{to}: a pick-up") } else { to }
+            })
+        ));
+    }
+    out
+}
+
 /// One drop the finder found, with how sure it is (Evidence), and what a list that keeps it saves (Kept).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sure {
@@ -945,13 +1040,16 @@ pub struct Sure {
     pub tick: usize,
     pub end: usize,
     pub next: Option<usize>,
+    /// A soft drop it is not sure of: shown in the app for the owner's ear, and not in the picture until it is put on the song's list. Half of
+    /// them are none (13 of 24 were right on the 40 songs marked by ear, 2026-12-22).
+    pub suggested: bool,
 }
 
 /// The song's drops on what listen() heard. drops, rings and events are in seconds, to the millisecond: what the editor shows and
 /// saves. exact has each start and end exactly, in whole 1/EXACT s: a drop the finder found starts on its tick, one from the list at
 /// its own millisecond, and every end is a tick. project::project puts each on a video's frame from `exact` (frame_at), so a tick
 /// halfway between two of Draft's frames goes on the later one whatever its millisecond rounds to. found: the finder's own, with how
-/// sure it is.
+/// sure it is; its suggestions (Sure::suggested) are there and nowhere else.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
     pub drops: Vec<(f64, f64)>,
@@ -972,7 +1070,7 @@ pub fn round3(x: f64) -> f64 {
 /// flash, no build (config.toml [timing] drops).
 pub fn drop_part(h: &Heard, pins: Option<&[Pin]>, find_drops: bool, kept: Option<&Kept>, rules: Rules) -> Part {
     let n_out = h.n_out;
-    let mut evidence: Option<Evidence> = if pins.is_none() { Some(Evidence::new()) } else { None };
+    let mut evidence: Option<Evidence> = pins.is_none().then(Evidence::new);
     let plain = h.plain();
     let spec = Some(&plain[..]);
     let found = if find_drops {
@@ -981,30 +1079,52 @@ pub fn drop_part(h: &Heard, pins: Option<&[Pin]>, find_drops: bool, kept: Option
         Vec::new()
     };
     let mut part = Part::default();
-    let mut sure = Vec::new();
+    let mut sure: Vec<Sure> = Vec::new();
     for d in &found {
         if d.a as i64 >= n_out as i64 - 2 * RATE as i64 {
             continue;
         }
         let b = d.b.min(n_out);
         let start = d.pinned.map_or_else(|| round3(d.a as f64 / RATE as f64), |p| p.0);
-        part.events.push((start, round3(b as f64 / RATE as f64), d.main));
-        part.exact.push((d.pinned.map_or(d.a as i64 * (EXACT / RATE) as i64, |p| p.1), b as i64 * (EXACT / RATE) as i64));
+        let mut suggested = false;
         if let Some(ev) = &evidence {
             let (confidence, reason) = ev.get(&d.a).copied().unwrap_or((None, None));
-            sure.push(Sure { t: start, main: d.main, confidence: confidence.unwrap_or("strong"), reason, tick: d.a, end: b, next: None });
+            suggested = !d.main && confidence == Some("check");
+            if suggested {
+                // One inside a drop does not end it: the drop, and a suggestion before this one in it, go on to its end.
+                let goes_on = |end: usize| end <= d.a && d.a <= end + RATE / 4;
+                let within = sure.iter().rev().take_while(|s| goes_on(s.end)).count();
+                let k = sure.len();
+                for s in &mut sure[k - within..] {
+                    s.end = b;
+                }
+                if within > 0
+                    && let Some(last) = part.exact.last_mut().filter(|e| goes_on((e.1 / (EXACT / RATE) as i64) as usize))
+                {
+                    last.1 = b as i64 * (EXACT / RATE) as i64;
+                    part.events.last_mut().unwrap().1 = round3(b as f64 / RATE as f64);
+                }
+            }
+            sure.push(Sure { t: start, main: d.main, confidence: confidence.unwrap_or("strong"), reason, tick: d.a, end: b, next: None, suggested });
+        }
+        if !suggested {
+            part.events.push((start, round3(b as f64 / RATE as f64), d.main));
+            part.exact.push((d.pinned.map_or(d.a as i64 * (EXACT / RATE) as i64, |p| p.1), b as i64 * (EXACT / RATE) as i64));
         }
     }
     part.drops = part.events.iter().map(|e| (e.0, e.1)).collect();
     part.rings = part.events.iter().filter(|e| e.2).map(|e| e.0).collect();
     if evidence.is_some() {
-        let nexts: Vec<Option<usize>> = sure.iter().skip(1).map(|s| Some(s.tick)).chain(std::iter::once(None)).collect();
-        for (s, nx) in sure.iter_mut().zip(nexts) {
-            s.next = nx;
+        // the drop after each that is in the picture
+        let mut after = None;
+        for s in sure.iter_mut().rev() {
+            s.next = after;
+            if !s.suggested {
+                after = Some(s.tick);
+            }
         }
         part.found = Some(sure);
     }
-    evidence.take();
     part
 }
 
@@ -1021,6 +1141,22 @@ const _SR: usize = SR;
 #[cfg(test)]
 mod tests {
     use super::pin_time;
+
+    /// Two starts three beats apart, the song's other drops at whole half bars from the second: it is that one. Only half a beat off them, on
+    /// them already, no other drop to count from, two rivals on them, or none: it stays.
+    #[test]
+    fn two_starts_are_told_apart_by_the_bars() {
+        use super::on_the_bars;
+        let half_bar = 48.0; // two beats of 150 BPM in ticks
+        let sure = [1000, 1000 + 48 * 40];
+        let on = 1000 + 48 * 17;
+        assert_eq!(on_the_bars(on - 72, &[on], &sure, half_bar), on);
+        assert_eq!(on_the_bars(on - 36, &[on], &sure, half_bar), on - 36);
+        assert_eq!(on_the_bars(on, &[on - 72], &sure, half_bar), on);
+        assert_eq!(on_the_bars(on - 72, &[on], &[], half_bar), on - 72);
+        assert_eq!(on_the_bars(on - 72, &[on, on - 48], &sure, half_bar), on - 72);
+        assert_eq!(on_the_bars(on - 72, &[on - 20], &sure, half_bar), on - 72);
+    }
 
     /// "0:20.5" in config.toml was a drop at 0:00, and nothing said so.
     #[test]

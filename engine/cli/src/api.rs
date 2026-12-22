@@ -46,7 +46,7 @@ use serde_json::{Map, Value, json};
 use waveform_core::analysis::RATE;
 use waveform_core::analysis::drops::{Kept, NextStart, last_start, pin_time};
 use waveform_core::analysis::project::project;
-use waveform_core::{cache, colors, config, looks, lyrics as lyr, py, scenes, timing};
+use waveform_core::{cache, colors, config, looks, lyrics as lyr, mood, py, scenes, timing};
 use waveform_image::pil::Filter;
 use waveform_image::{cover, file};
 use waveform_media::encode;
@@ -55,7 +55,7 @@ use crate::pipeline::{card_names, title_of};
 use crate::lines::{Hold, Lines};
 use crate::runner::{Front, Job, MB_PER_S, Redo, World, is_song, preflight, run, saved_look, side_look};
 use crate::stage::{cover_art, load_cover};
-use crate::{guarded, speech, stills, win};
+use crate::{guarded, live, speech, stills, win};
 
 const API: u32 = 1;
 
@@ -71,7 +71,7 @@ enum Kind {
 
 /// What a front end may set (user.json, and a job's "settings"). Everything else in config.toml is left to that file: the drop
 /// list, the pins, the quality tables.
-const SETTINGS: [(&[&str], Kind); 28] = [
+const SETTINGS: [(&[&str], Kind); 30] = [
     (&["songs_dir"], Kind::Text),
     (&["output_dir"], Kind::Text),
     (&["added_songs"], Kind::Files), // song files from anywhere, only read (dropped on the app)
@@ -84,6 +84,8 @@ const SETTINGS: [(&[&str], Kind); 28] = [
     (&["react", "camera"], Kind::Number(0.0, 2.0)),     // the zoom on kicks and on a drop
     (&["react", "kick_light"], Kind::Number(0.0, 2.0)), // how much brighter a kick makes the picture
     (&["react", "flash"], Kind::Number(0.0, 2.0)),      // the flash when a drop lands
+    (&["react", "voice"], Kind::Number(0.0, 2.0)),      // how much the glow follows the voice and the notes stand out
+    (&["react", "stereo"], Kind::Switch),               // each side of the picture follows its own channel
     (&["look", "default"], Kind::Text),
     (&["look", "emblem_colors"], Kind::OneOf(&["cover", "emblem"])),
     (&["look", "badge"], Kind::Text),           // a picture of one's own in the Default looks' disc; "": WaveForm's
@@ -298,6 +300,7 @@ fn info(root: &Path) -> Result<i32, String> {
     say(&json!({"api": API, "root": root.to_string_lossy(), "songs_dir": world.songs_dir.as_deref().unwrap_or(Path::new("")).to_string_lossy(),
                 "output_dir": out_dir.to_string_lossy(), "songs": rows, "visuals": visuals.into_iter().map(|v| v.2).collect::<Vec<_>>(), "default": default,
                 "quality": quality, "qualities": cfg["quality"], "estimate": estimate, "settings": in_force(&cfg), "problems": problems, "free_bytes": free,
+                "mood_scale": mood::Book::new(root).renew(songs).json(), // handed back with every picture and video asked for
                 "badge_has_equalizer": cover::has_equalizer(root, badge)})); // Settings then offers to play it
     Ok(0)
 }
@@ -325,7 +328,7 @@ fn song_row(root: &Path, cfg: &Value, world: &World, s: &Path, secs: &HashMap<Pa
     json!({"title": title, "name": name, "artist": artist, "file": s.to_string_lossy(), "added": s.parent() != world.songs_dir.as_deref(), "done": video.is_some(),
            "video": video.map(|v| v.to_string_lossy()),
            "videos": videos.iter().map(|v| json!({"path": v.to_string_lossy(), "look": side_look(v).map(|l| l.main)})).collect::<Vec<_>>(),
-           "look": look.map(|l| json!({"main": l.main, "circle": l.circle, "palette": l.palette, "seed": l.seed})),
+           "look": look.map(|l| json!({"main": l.main, "circle": l.circle, "palette": l.palette, "seed": l.seed, "mood": l.mood.map(|(e, b)| [e, b])})),
            "drops": cfg["drops"][&title], "kept": kept_list(s, cfg), "seconds": secs.get(s).cloned().unwrap_or(json!(180.0)),
            "lyrics": lyrics, "lyrics_stamp": stamp, "lyrics_checks": checks, "lyrics_unmarked": unmarked, "lyrics_on": !off,
            "lyrics_style": cfg["lyrics_styles"][&title], "colors": cfg["colors"][&title]})
@@ -375,9 +378,10 @@ fn render(root: &Path, job: &Value, rest: Lines) -> Result<i32, String> {
         Some(_) => return Err("\"redo\" must be skip, new or keep".into()),
     };
     let seed = seed_of(job.get("seed"))?;
+    let scale = job.get("mood_scale").and_then(mood::Scale::read);
     let hear = |e: Value| say(&e);
     let hold = Hold::new(rest, &hear);
-    run(root, &Job { songs, look, redo, quality, seed }, &mut cfg, &world, false, Some(&Front { hear: &hear, hold: &|| hold.wait() }))
+    run(root, &Job { songs, look, redo, quality, seed, scale }, &mut cfg, &world, false, Some(&Front { hear: &hear, hold: &|| hold.wait() }))
 }
 
 /// A look's variation as a request gives it: 0..1, kept to the four decimals a look has; None: none given.
@@ -661,7 +665,8 @@ fn source(in_user: bool, pinned: &Value) -> Option<&'static str> {
 /// after the music), "level": [points x 0..1, the loudness, peak per slot], "hits": [[seconds, strength], ...] the hard hits
 /// (the editor snaps a drop to one within 0.12 s; a saved time is used as it is), "found": [{"t", "main", "confidence":
 /// "strong" | "check", "reason": why it deserves a listen (only with "check"), "tick", "end": where it starts and ends and
-/// "next": where the next one starts, in ticks of RATE}] what the drop finder finds on its own (a list by ear has no
+/// "next": where the next one starts, in ticks of RATE, "suggested": a soft drop it is not sure of, which no picture has until it is put on
+/// the song's list}] what the drop finder finds on its own (a list by ear has no
 /// confidence: it is the truth), "pinned": the song's list by ear or null, "kept": the drops of that list that are still the
 /// finder's as it found them (saved with it: drops) or null, "file": the song file as read (its size and age: a list saved
 /// with "kept" names it), "source": "app" (user.json), "config" (config.toml) or null}. The analysis is the one renders and
@@ -692,7 +697,7 @@ fn timeline(root: &Path, req: &Value) -> Result<i32, String> {
             if let Some(why) = x.reason {
                 v["reason"] = json!(why);
             }
-            (v["tick"], v["end"], v["next"]) = (json!(x.tick), json!(x.end), json!(x.next));
+            (v["tick"], v["end"], v["next"], v["suggested"]) = (json!(x.tick), json!(x.end), json!(x.next), json!(x.suggested));
             v
         })
         .collect();
@@ -846,13 +851,14 @@ fn speech_model(req: &Value) -> Result<i32, String> {
     Ok(0)
 }
 
-const COMMANDS: &str = "info, render, still, stills, covers, settings, timeline, drops, audio, lyrics, speech, colors or encoders";
+const COMMANDS: &str = "info, render, still, stills, live, covers, settings, timeline, drops, audio, lyrics, speech, colors or encoders";
 
 fn command(root: &Path, args: &[String]) -> Result<i32, String> {
     let cmd = args.first().map_or("", String::as_str);
     match cmd {
         "info" => return info(root),
         "stills" => return stills::lane(root), // requests one a line, as they come
+        "live" => return live::live(root),     // the same
         "render" | "still" | "covers" | "settings" | "timeline" | "drops" | "audio" | "lyrics" | "speech" | "colors" | "encoders" => {}
         _ => return Err(format!("say what to do: {COMMANDS} (waveform-engine api)")),
     }

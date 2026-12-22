@@ -9,299 +9,30 @@
 //! throughout (measured: a mean over two axes is one pairwise sum, reduceat a segment's first value plus the pairwise sum of the rest, a
 //! boolean column mask's sums left to right).
 
-use rayon::prelude::*;
-
 use crate::analysis::curves::env_f32;
+use crate::analysis::lead::{self, Held, NOTES, PLACES, ramp32};
 use crate::analysis::project::{Features, drop_scalars};
-use crate::analysis::spectrum::stft;
-use crate::analysis::{HOP, RATE, SR, frame_at};
-use crate::fft::{Rfft, cabs32};
-use crate::np::{self, Mode};
+use crate::analysis::{RATE, frame_at};
+use crate::np;
 use crate::rng::Pcg64;
 
 /// Arcs that reach the cage, at most.
 pub const ARCS: usize = 12;
 /// Bolts far behind, at most.
 pub const SKY: usize = 10;
-/// Notes that hold a spark of their own.
-pub const NOTES: usize = 5;
 /// The vec4s of a frame (timeline); the array's size in common.glsl must agree.
 pub const ROWS: usize = 4 + 2 * ARCS + SKY + NOTES;
-/// Where the notes are looked for, Hz, and how finely.
-const NOTE_LOW: f64 = 70.0;
-const NOTE_HIGH: f64 = 5200.0;
-const PER_OCTAVE: usize = 24;
-
-fn ramp32(x: f32, lo: f64, hi: f64) -> f32 {
-    let t = ((x - lo as f32) / (hi - lo) as f32).clamp(0.0, 1.0);
-    t * t * (3.0f32 - 2.0f32 * t)
-}
-
-/// A power curve on this mix's own scale, 1 at its loud moments, 0 `span` dB under them.
-fn level(power: &[f32], span: i32) -> Vec<f32> {
-    let db: Vec<f32> = power.iter().map(|&p| 10.0f32 * (p + 1e-12f32).log10()).collect();
-    let p97 = f64::from(np::percentile(&db, 97.0));
-    let top = if -60.0 > p97 { -60.0 } else { p97 };
-    db.iter().map(|&d| (1.0f32 + (d - top as f32) / span as f32).clamp(0.0, 1.0)).collect()
-}
-
-/// numpy's pairwise sum of float32 values (crate::np's, from -0.0 in short blocks), without the leading 0 +.
-fn pw(v: &[f32]) -> f32 {
-    np::pairwise_sum(v)
-}
-
-/// (volume, voice, syllable, starts, pan) per tick, from the stereo mix. volume follows how loud it is within a few hundredths of a
-/// second. voice is the sound both channels share in the range a voice or a lead plays in, syllable each new vowel, consonant or note
-/// of it: they move in a passage so loud that a level meter no longer does. starts: where one of those begins. pan: -1 left .. 1 right,
-/// for 16 bands.
-#[allow(clippy::type_complexity)]
-fn listen(pcm: &[f32], n: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<bool>, Vec<[f32; 16]>) {
-    let size = 2048;
-    let win: Vec<f32> = np::hanning(size).into_iter().map(|w| (w / size as f64) as f32).collect();
-    let bins = np::rfftfreq(size, 1.0 / SR as f64);
-    let lead: Vec<usize> = (0..bins.len()).filter(|&k| bins[k] >= 210.0 && bins[k] < 3200.0).collect();
-    let span = (NOTE_HIGH / NOTE_LOW).log2();
-    let group: Vec<usize> = bins.iter().map(|&b| (16.0 * (b.max(1.0) / NOTE_LOW).log2() / span).clamp(0.0, 15.0) as usize).collect();
-    let edges: Vec<usize> = (0..16).map(|g| group.partition_point(|&x| x < g)).collect();
-    let plan = Rfft::<f64>::new(size);
-    // one tick's two spectra (complex64, as numpy's rfft of float32 gives them) and its rms
-    let tick = |k: usize| -> (Vec<(f32, f32)>, Vec<(f32, f32)>, f32) {
-        let base = 4096 - size / 2 + k * HOP;
-        // np.mean(block * block, axis=(1, 2)): block is a sliding window over interleaved stereo, and the product keeps
-        // that memory order, so the pairwise sum runs over L0^2, R0^2, L1^2, R1^2, ...
-        let sq: Vec<f32> = (0..2 * size).map(|j| pcm.get(2 * base + j).map_or(0.0, |v| v * v)).collect();
-        let mut specs = Vec::with_capacity(2);
-        let mut buf = vec![0f64; size];
-        let mut scratch = vec![0f64; size];
-        for ch in 0..2 {
-            for s in 0..size {
-                let v = pcm.get(2 * (base + s) + ch).copied().unwrap_or(0.0);
-                buf[s] = f64::from(v * win[s]);
-            }
-            plan.forward(&mut buf, &mut scratch);
-            let mut z = Vec::with_capacity(size / 2 + 1);
-            z.push((buf[0] as f32, 0.0));
-            for j in 1..size / 2 {
-                z.push((buf[2 * j - 1] as f32, buf[2 * j] as f32));
-            }
-            z.push((buf[size - 1] as f32, 0.0));
-            specs.push(z);
-        }
-        let rms = pw(&sq) / (2 * size) as f32;
-        let right = specs.pop().unwrap();
-        (specs.pop().unwrap(), right, rms)
-    };
-    let per: Vec<(f32, [f32; 16], Vec<f32>, Vec<f32>)> = (0..n)
-        .into_par_iter()
-        .map(|k| {
-            let (l, r, rms) = tick(k);
-            let band = |z: &[(f32, f32)]| -> [f32; 16] {
-                let p: Vec<f32> = z
-                    .iter()
-                    .map(|&(a, b)| {
-                        let m = cabs32(a, b);
-                        m * m
-                    })
-                    .collect();
-                std::array::from_fn(|g| {
-                    let a = edges[g];
-                    let b = if g + 1 < 16 { edges[g + 1] } else { p.len() };
-                    if b <= a { p[a] } else { p[a] + pw(&p[a + 1..b]) }
-                })
-            };
-            let (bl, br) = (band(&l), band(&r));
-            let pan: [f32; 16] = std::array::from_fn(|g| (br[g] - bl[g]) / (br[g] + bl[g] + 1e-12f32));
-            let mut power = Vec::with_capacity(lead.len());
-            for &j in &lead {
-                let (s0, s1) = (l[j].0 + r[j].0, l[j].1 + r[j].1);
-                let (d0, d1) = (l[j].0 - r[j].0, l[j].1 - r[j].1);
-                let c = cabs32(s0, s1);
-                let common = c * c;
-                let d = cabs32(d0, d1);
-                let a = common - 0.65f32 * (d * d);
-                let b = 0.06f32 * common;
-                power.push(if a >= b || a.is_nan() { a } else { b });
-            }
-            let mag: Vec<f32> = power.iter().map(|p| p.sqrt()).collect();
-            (rms, pan, power, mag)
-        })
-        .collect();
-    let mut rms = Vec::with_capacity(n);
-    let mut mid = Vec::with_capacity(n);
-    let mut flux = Vec::with_capacity(n);
-    let mut pan = Vec::with_capacity(n);
-    for k in 0..n {
-        let (r, p, power, mag) = &per[k];
-        rms.push(*r);
-        pan.push(*p);
-        let mut s = 0.0f32;
-        for &v in power {
-            s += v;
-        }
-        mid.push(s);
-        let prev: Option<&Vec<f32>> = if k == 0 { None } else { Some(&per[k - 1].3) };
-        let mut f = 0.0f32;
-        for (j, &m) in mag.iter().enumerate() {
-            let before = prev.map_or(0.0, |p| p[j]);
-            let d = m - before;
-            let rise = if d > 0.0 || d.is_nan() { d } else { 0.0 }; // np.maximum(0, d): NaN goes through
-            f += rise * rise;
-        }
-        flux.push(f);
-    }
-    let volume = env_f32(&level(&rms, 21), 0.012, 0.092, RATE);
-    let voice = env_f32(&level(&mid, 22), 0.014, 0.073, RATE);
-    let fresh = level(&flux, 24);
-    let sy: Vec<f32> = level(&flux, 16).iter().map(|v| v * v).collect();
-    let syllable = env_f32(&sy, 0.0, 0.067, RATE);
-    let padded = np::pad_zeros(&fresh, 4, 4);
-    let usual = np::convolve(&np::pad_edge(&fresh, 10, 10), &[1.0f32 / 21.0; 21], Mode::Valid);
-    let starts: Vec<bool> = (0..n)
-        .map(|i| {
-            let near = padded[i..i + 9].iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            fresh[i] >= near && fresh[i] > usual[i] + 0.10f32 && fresh[i] > 0.15f32
-        })
-        .collect();
-    (volume, voice, syllable, starts, pan)
-}
 
 /// [ticks, NOTES, 4]: the notes sounding now, each with a spark of its own: its place from the song's lowest notes to its highest
 /// (0..1), how far its spark reaches (0..1), its age in seconds, its number (+ where it is panned, 0..1). A note begins where something
 /// can be heard to begin (starts), at a peak that stands out of the octave round it and has just risen. It keeps its place while it
 /// sounds, follows a voice that glides, leaps again when it is struck again, and lets go when it dies away.
-fn notes(pcm: &[f32], n: usize, pan: &[[f32; 16]], starts: &[bool], volume: &[f32]) -> Vec<[[f32; 4]; NOTES]> {
-    let s64: Vec<f64> = starts.iter().map(|&b| f64::from(u8::from(b))).collect();
-    let full = np::convolve(&s64, &[1.0; 6], Mode::Full);
-    let begins: Vec<bool> = (0..n).map(|i| full.get(i + 2).is_some_and(|&v| v > 0.0)).collect();
-    let size = 4096;
-    let mono: Vec<f32> = (0..n * HOP).map(|i| (0.0f32 + (pcm[2 * (4096 + i)] + pcm[2 * (4096 + i) + 1])) / 2.0).collect();
-    let mag = stft(&mono, size, HOP, n);
-    let bins = size / 2 + 1;
-    let hz = SR as f64 / size as f64;
-    let count = (PER_OCTAVE as f64 * (NOTE_HIGH / NOTE_LOW).log2()) as usize + 1;
-    let c: Vec<f64> = (0..count).map(|k| NOTE_LOW * 2f64.powf(k as f64 / PER_OCTAVE as f64)).collect();
-    let at: Vec<usize> = c.iter().map(|&x| (x / hz).floor() as usize).collect();
-    let w: Vec<f32> = c.iter().zip(&at).map(|(&x, &a)| (x / hz - a as f64) as f32).collect();
-    let half = 2f64.powf(0.5 / PER_OCTAVE as f64);
-    let wide: Vec<usize> = (0..count).filter(|&k| c[k] * (half * half - 1.0) > 1.5 * hz).collect();
-    let mut db = vec![0f32; n * count];
-    for i in 0..n {
-        let row = &mag[i * bins..(i + 1) * bins];
-        for k in 0..count {
-            db[i * count + k] = 20.0f32 * (row[at[k]] * (1.0f32 - w[k]) + row[at[k] + 1] * w[k] + 1e-7f32).log10();
-        }
-        for &k in &wide {
-            let (a, b) = ((c[k] / half / hz) as usize, (c[k] * half / hz) as usize + 2);
-            let top = row[a..b.min(bins)].iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            db[i * count + k] = 20.0f32 * (top + 1e-7f32).log10();
-        }
-    }
-    let tilt: Vec<f64> = c.iter().map(|&x| 3.0 * (x / 1000.0).log2()).collect();
-    for i in 0..n {
-        for k in 0..count {
-            db[i * count + k] = (f64::from(db[i * count + k]) + tilt[k]) as f32;
-        }
-    }
-    let p995 = np::percentile(&db, 99.5);
-    let lvl: Vec<f32> = db.iter().map(|&d| (1.0f32 + (d - p995) / 42.0f32).clamp(0.0, 1.0)).collect();
-    let r = PER_OCTAVE / 2;
-    let mut stands = vec![0f64; n * count];
-    for i in 0..n {
-        let row = &db[i * count..(i + 1) * count];
-        let padded: Vec<f64> = np::pad_edge(row, r + 1, r).into_iter().map(f64::from).collect();
-        let cs = np::cumsum(&padded);
-        for k in 0..count {
-            stands[i * count + k] = f64::from(row[k]) - (cs[k + 2 * r + 1] - cs[k]) / (2 * r + 1) as f64;
-        }
-    }
-    let rise: Vec<f32> = (0..n * count)
-        .map(|idx| {
-            let (i, k) = (idx / count, idx % count);
-            let before = if i < 4 { db[i * count + k] } else { db[(i - 4) * count + k] };
-            db[idx] - before
-        })
-        .collect();
-    let worth: Vec<f64> = (0..n * count)
-        .map(|idx| {
-            let k = idx % count;
-            let m = if c[k] > 170.0 && c[k] < 1900.0 { 1.0 } else { 0.78 };
-            f64::from(lvl[idx]) * ((stands[idx] - 3.0) / 12.0).clamp(0.0, 1.3) * m
-        })
-        .collect();
-    let group: Vec<usize> = (0..count).map(|k| (16 * k / count).min(15)).collect();
+fn notes(held: &[Held], volume: &[f32]) -> Vec<[[f32; 4]; NOTES]> {
+    let n = held.len();
     let mut out = vec![[[0f32; 4]; NOTES]; n];
-    let mut held: [Option<[f64; 8]>; NOTES] = [None; NOTES];
-    let (mut number, mut last) = (0i64, -9i64);
     for i in 0..n {
-        let mut free: Vec<usize> = (1..count - 1)
-            .filter(|&k| {
-                let idx = i * count + k;
-                db[idx] >= db[idx - 1] && db[idx] > db[idx + 1] && stands[idx] > 5.5 && lvl[idx] > 0.22f32
-            })
-            .collect();
-        let (lv, wt, up) = (&lvl[i * count..(i + 1) * count], &worth[i * count..(i + 1) * count], &rise[i * count..(i + 1) * count]);
-        for slot in held.iter_mut() {
-            let Some(mut t) = *slot else { continue };
-            let (mut best, mut score) = (-1i64, -1.0f64);
-            for &q in &free {
-                let d = (q as f64 - t[0]).abs();
-                if d <= 2.5 && wt[q] - 0.08 * d > score {
-                    best = q as i64;
-                    score = wt[q] - 0.08 * d;
-                }
-            }
-            if best < 0 {
-                t[3] += 1.0;
-                t[1] *= 0.86;
-                *slot = if t[3] > 5.0 { None } else { Some(t) };
-                continue;
-            }
-            let b = best as usize;
-            free.retain(|&q| q != b);
-            t[0] += 0.45 * (b as f64 - t[0]);
-            let now = f64::from(lv[b]);
-            if begins[i] && f64::from(up[b]) > 7.0 && i as f64 - t[2] >= 9.0 {
-                number += 1;
-                t[2] = i as f64;
-                t[4] = number as f64;
-                t[5] = now;
-                t[6] = ((f64::from(up[b]) - 4.0) / 14.0).min(1.0) * now;
-            }
-            t[1] += 0.6 * (now - t[1]);
-            t[5] = if now > t[5] { now } else { t[5] };
-            t[7] += 0.10 * (f64::from(pan[i][group[b]]) - t[7]);
-            t[3] = 0.0;
-            *slot = if t[1] < 0.60 * t[5] { None } else { Some(t) };
-        }
-        if begins[i] && i as i64 - last >= 4 && !free.is_empty() {
-            let mut cand: Vec<usize> = free.iter().copied().filter(|&q| wt[q] > 0.24 && up[q] > 5.0f32).collect();
-            let key = |q: usize| -(wt[q] * (0.5 + f64::from(up[q]).min(16.0) / 16.0));
-            cand.sort_by(|&a, &b| key(a).partial_cmp(&key(b)).unwrap());
-            cand.truncate(3);
-            for q in cand {
-                if held.iter().flatten().any(|t| (t[0] - q as f64).abs() < 4.0) {
-                    continue;
-                }
-                let empty: Vec<usize> = (0..NOTES).filter(|&s| held[s].is_none()).collect();
-                let s = if !empty.is_empty() {
-                    empty[(number as usize) % empty.len()]
-                } else {
-                    let tired: Vec<f64> = held.iter().map(|t| t.map_or(f64::INFINITY, |t| t[1] * (0.35 + 0.65 * 0.965f64.powf(i as f64 - t[2])))).collect();
-                    let s = np::argmin(&tired);
-                    if i as f64 - held[s].unwrap()[2] < 8.0 || f64::from(lv[q]) < 1.2 * tired[s] {
-                        continue;
-                    }
-                    s
-                };
-                number += 1;
-                last = i as i64;
-                let now = f64::from(lv[q]);
-                held[s] =
-                    Some([q as f64, now, i as f64, 0.0, number as f64, now, ((f64::from(up[q]) - 2.0) / 14.0).min(1.0) * now, f64::from(pan[i][group[q]])]);
-            }
-        }
         for s in 0..NOTES {
-            let Some(t) = held[s] else { continue };
+            let Some(t) = held[i][s] else { continue };
             let age = (i as f64 - t[2]) / RATE as f64;
             let reach = t[1].powf(1.5) * (0.22 + 0.26 * (-age / 0.35).exp()) + 0.86 * t[6] * (-age / 0.085).exp();
             // reach is a numpy float64 (np.exp of a Python float), so its product with the float32 volume runs in double
@@ -319,7 +50,7 @@ fn notes(pcm: &[f32], n: usize, pan: &[[f32; 16]], starts: &[bool], volume: &[f3
         let xs: Vec<f64> = x.iter().map(|&v| f64::from(v)).collect();
         let lower = np::interp(&xs, &xp, &fp);
         for (k, &(i, s)) in sounding.iter().enumerate() {
-            out[i][s][0] = (0.80 * lower[k] + f64::from(0.20f32 * x[k] / (count - 1) as f32)) as f32;
+            out[i][s][0] = (0.80 * lower[k] + f64::from(0.20f32 * x[k] / (PLACES - 1) as f32)) as f32;
         }
     }
     for row in &mut out {
@@ -533,7 +264,7 @@ pub fn timeline(f: &Features, weights: &[f32]) -> Vec<[[f32; 4]; ROWS]> {
         f.events.iter().map(|&(a, b, main)| (frames[a.min(f.n - 1)], frames[b.min(f.n - 1)] + usize::from(b >= f.n), main)).collect();
     let (energy, bass) = (curve(&h.s.energy), curve(&h.s.bass));
     let (_, build, _) = drop_scalars(&events, RATE, n);
-    let (quick, voice, syllable, starts, pan) = listen(&h.pcm, n);
+    let lead::Sound { volume: quick, voice, syllable, starts, pan, .. } = lead::sound(&h.pcm, n);
     let loud = curve(&h.s.loud);
     let volume: Vec<f32> = (0..n).map(|i| 0.50f32 * quick[i] + 0.29f32 * ramp32(loud[i], 0.33, 1.39) + 0.21f32 * energy[i]).collect();
     let mut drop = vec![false; n];
@@ -587,7 +318,7 @@ pub fn timeline(f: &Features, weights: &[f32]) -> Vec<[[f32; 4]; ROWS]> {
         .collect();
     let (arc_a, arc_b) = arcs(&wanted, &kicks, &drop);
     let skies = sky(&volume, &kicks, &snap, &syllable, &drop);
-    let nts = notes(&h.pcm, n, &pan, &starts, &volume);
+    let nts = notes(&lead::held(&h.pcm, n, &pan, &starts), &volume);
     let lk = last(&kicks.iter().map(|&k| if k > 0.025f32 { k } else { 0.0 }).collect::<Vec<f32>>(), &volume);
     let ls = last(&snap.iter().map(|&s| if s > 0.28f32 { s } else { 0.0 }).collect::<Vec<f32>>(), &volume);
     frames

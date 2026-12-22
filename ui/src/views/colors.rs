@@ -2,7 +2,7 @@
 //! made with (user.json `colors`, `api colors`). They start from the cover's colours, the channel's or one of the
 //! 16 palettes, and can be turned round the colour wheel, made more or less vivid, and picked by hand, each of the five.
 //! Saved as they change; the picture follows once they settle. Also what the song has in its middle, how its picture
-//! reacts (Settings' three reactions, its own in their place), how much of its cover the looks that spread it behind
+//! reacts (Settings' reactions, its own in their place), how much of its cover the looks that spread it behind
 //! them show and how bright, and their vignette.
 
 use std::time::{Duration, Instant};
@@ -24,7 +24,7 @@ const SETTLE: Duration = Duration::from_millis(350);
 
 /// The height under the picture in the left column: its title and moments, the badge choice and the reactions (the
 /// picture is made smaller when the sheet is short; the screen tests check all of it shows at the smallest window).
-const BELOW_PICTURE: f32 = 290.0;
+const BELOW_PICTURE: f32 = 320.0;
 
 #[derive(Default)]
 pub struct Sheet {
@@ -479,7 +479,7 @@ impl App {
     }
 
     /// How this song's picture reacts, in place of Settings' ("'How the picture reacts' settings should also be allowed
-    /// per song under 'colors'", 2026-12-11): Settings' three sliders, each as Settings have it until it is moved, then
+    /// per song under 'colors'", 2026-12-11): Settings' sliders, each as Settings have it until it is moved, then
     /// this song's own; "Use Settings'" (or a double-click on the slider) gives it back to Settings.
     fn reaction_controls(&mut self, ui: &mut egui::Ui) {
         heading(ui, "How this song's picture reacts");
@@ -489,7 +489,7 @@ impl App {
             let mut value = own.unwrap_or(settings);
             let mut follow = false;
             ui.horizontal(|ui| {
-                // The names in a column of their own, so the three sliders line up (the slider itself carries the name
+                // The names in a column of their own, so the sliders line up (the slider itself carries the name
                 // for screen readers).
                 let (rect, name) = ui.allocate_exact_size(Vec2::new(128.0, 24.0), Sense::hover());
                 ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, *label, egui::FontId::proportional(theme::BODY), TEXT);
@@ -685,7 +685,7 @@ mod tests {
             stops: [Some("#ffffff".into()), None, None, None, None],
             badge: Some("cover".into()),
             equalizer: false,
-            react: [Some(0.5), None, Some(0.0)],
+            react: [Some(0.5), None, Some(0.0), None],
             fit: 0.6,
             vignette: 1.5,
             brightness: 0.7,

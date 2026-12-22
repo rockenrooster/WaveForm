@@ -1,5 +1,5 @@
 /* meta
-{"title": "Mandala II", "family": "channel", "roles": ["pick"], "energy": 2, "mood": [0.54, 0.63], "demo_palette": "static",
+{"title": "Mandala II", "family": "channel", "roles": ["main"], "energy": 2, "mood": [0.76, 0.67], "demo_palette": "static",
  "disc_art": "emblem", "disc_light": true, "disc": [0.0, 0.0, 0.274], "rings": ["none"],
  "particles": 670720, "clock": [0.15, 0.36, 1.0], "hit_soft": 0.28, "soft_rise": 0.14,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0},
@@ -80,8 +80,11 @@ Blade blade(Whorl row, float angle, float r, float h){
     float id = floor(field+0.5);
     float pitch = abs(fract(id/row.n+0.5)*2.0-1.0);
     float f = mix(row.band.x,row.band.y,pitch);
+    float was = wf_ear;
+    wf_ear = ear(u_disc.x+0.40*sin(row.phase+id*span));       // the whole petal hears the channel of its side
     float fast = note(f,0.0,1.46+0.72*u_soft);
     float a = mix(fast,note(f,0.105,2.84),0.21+0.44*row.hold);
+    wf_ear = was;
     float len = row.reach + row.flex*a + (0.032-0.014*row.hold)*u_kick*u_big;
     float arch = max(sin(PI*sat(h/len)),0.0);
     float width = 0.5*span*r * arch*(0.96+0.035*wave) * (0.88+0.11*a);

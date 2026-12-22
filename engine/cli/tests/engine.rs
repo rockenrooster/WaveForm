@@ -313,6 +313,94 @@ fn a_render_can_be_paused() {
     assert!(took > 0.3 * after, "{took} {after}");
 }
 
+/// The live preview (api live): it says what it knows of the song, draws the moment it is asked for, the very picture a still of it has, goes over to
+/// another look, says what is wrong and goes on; of moments that wait, the last is drawn.
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_live_picture_is_the_still() {
+    use std::io::{BufRead, BufReader, Read};
+    let e = Engine::new("live");
+    let item = |look: &str, at: f64, name: &str| json!({"look": look, "at": at, "seed": 0.42, "out": e.path(name)});
+    e.stills(json!([item("emblem", 21.5, "a.png"), item("emblem", 30.0, "b.png"), item("skyline", 30.0, "c.png")]));
+    let mut child = Command::new(EXE).args(["api", "live"]).current_dir(&e.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let (mut to, mut from) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
+    let mut answer = || {
+        let mut line = String::new();
+        from.read_line(&mut line).unwrap();
+        let head: Value = serde_json::from_str(&line).unwrap_or_else(|x| panic!("not JSON ({x}): {line:?}"));
+        let mut px = vec![0u8; head["bytes"].as_u64().unwrap_or(0) as usize];
+        from.read_exact(&mut px).unwrap();
+        (head, px)
+    };
+    let show = |look: &str| json!({"song": e.song(), "look": look, "seed": 0.42, "width": 320, "height": 180, "samples": 2});
+    let still = |name: &str| file::open(Path::new(&e.path(name))).unwrap().to_rgb().px;
+    writeln!(to, "{}", json!({"t": 1.0})).unwrap();
+    assert!(answer().0["message"].as_str().unwrap().contains("show first"));
+    writeln!(to, "{}", show("emblem")).unwrap();
+    let ready = answer().0;
+    assert_eq!((&ready["event"], &ready["look"]), (&json!("ready"), &json!("emblem")));
+    assert!((ready["seconds"].as_f64().unwrap() - 54.0).abs() < 3.0 && ready["drops"][0][1] == true && (ready["drops"][0][0].as_f64().unwrap() - 20.0).abs() < 0.3, "{ready}");
+    assert!((20.0..30.0).contains(&ready["moments"]["drop"].as_f64().unwrap()), "{ready}");
+    writeln!(to, "{}", json!({"t": 21.5})).unwrap();
+    let (head, px) = answer();
+    assert!(head["event"] == "frame" && head["t"] == 21.5 && px == still("a.png"), "{head}");
+    // three asked for at once: the last is drawn, whatever became of the others
+    write!(to, "{}\n{}\n{}\n", json!({"t": 1}), json!({"t": 2}), json!({"t": 30})).unwrap();
+    let last = std::iter::repeat_with(&mut answer).find(|a| a.0["t"] == 30).unwrap();
+    assert!(last.1 == still("b.png"));
+    writeln!(to, "{}", show("no such look")).unwrap();
+    assert!(answer().0["message"].as_str().unwrap().contains("no visual"));
+    writeln!(to, "{}", show("skyline")).unwrap();
+    assert_eq!(answer().0["look"], "skyline");
+    writeln!(to, "{}", json!({"t": 30.0})).unwrap();
+    assert!(answer().1 == still("c.png"));
+    let began = std::time::Instant::now();
+    for k in 0..60 {
+        writeln!(to, "{}", json!({"t": 30.0 + f64::from(k) / 60.0})).unwrap();
+        assert_eq!(answer().1.len(), 320 * 180 * 3);
+    }
+    eprintln!("60 live pictures in {:.0} ms", began.elapsed().as_secs_f64() * 1000.0);
+    drop(to);
+    assert!(child.wait().unwrap().success());
+}
+
+/// Stereo is off unless it is switched on: then the half of the picture on the side a sound is on answers it more, and the light leans there.
+#[test]
+#[ignore = "needs a graphics card"]
+fn stereo_is_a_switch() {
+    let e = Engine::new("stereo");
+    let mut pcm = synth_song()[..40 * 2 * SR].to_vec();
+    for (i, s) in pcm.chunks_exact_mut(2).enumerate() {
+        let t = i as f64 / SR as f64;
+        let tone = 0.35 * (1..6).map(|k| (std::f64::consts::TAU * 440.0 * f64::from(k) * t).sin() / f64::from(k)).sum::<f64>();
+        s[usize::from(t < 28.0)] += tone as f32; // on the right, then on the left
+    }
+    waveform_media::write_wav(Path::new(&e.song()), &pcm).unwrap();
+    pcm.chunks_exact_mut(2).for_each(|s| s.swap(0, 1));
+    let swapped = e.root.join("songs").join("Swapped.wav");
+    waveform_media::write_wav(&swapped, &pcm).unwrap();
+    let pictures = |song: String, tag: &str| {
+        let items = json!([{"look": "skyline", "at": 26.0, "out": e.path(&format!("{tag}1.png"))}, {"look": "skyline", "at": 36.0, "out": e.path(&format!("{tag}2.png"))}]);
+        let (code, out) = e.call("still", json!({"song": song, "width": 320, "height": 180, "items": items}));
+        assert!(code == 0 && out.iter().all(|o| o["path"].is_string()), "{out:?}");
+        [1, 2].map(|n| file::open(Path::new(&e.path(&format!("{tag}{n}.png")))).unwrap().to_rgb())
+    };
+    let songs = [e.song(), swapped.to_string_lossy().into_owned()];
+    let off = [pictures(songs[0].clone(), "off a"), pictures(songs[1].clone(), "off b")];
+    assert!((0..2).all(|k| off[0][k].px == off[1][k].px), "off: the picture does not say which channel is which");
+    assert_eq!(e.ok("info", Value::Null)["settings"]["react"]["stereo"], false);
+    e.ok("settings", json!({"react": {"stereo": true}}));
+    let on = [pictures(songs[0].clone(), "on a"), pictures(songs[1].clone(), "on b")];
+    // the light of the right half over the left one's
+    let leans = |img: &waveform_image::pil::Img| {
+        let half = |right: bool| (0..img.px.len()).filter(|i| ((i / 3 % img.w) >= img.w / 2) == right).map(|i| f64::from(img.px[i])).sum::<f64>();
+        half(true) / half(false)
+    };
+    let to = |s: usize, k: usize| leans(&on[s][k]) / leans(&off[s][k]);
+    eprintln!("to the right, on against off: {:.3} then {:.3}; the channels swapped: {:.3} then {:.3}", to(0, 0), to(0, 1), to(1, 0), to(1, 1));
+    assert!(to(0, 0) > 1.05 && to(0, 1) < 0.95 && to(1, 0) < 0.95 && to(1, 1) > 1.05);
+}
+
 /// A picture is the video: with the same look and seed, the still and the render have the same ring and the same picture.
 #[test]
 #[ignore = "needs a graphics card and ffmpeg"]

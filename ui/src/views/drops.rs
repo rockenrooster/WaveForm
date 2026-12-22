@@ -19,6 +19,8 @@ const SNAP_S: f64 = 0.12;
 /// What Listen plays round a drop: from this long before it, for this long. From a point on the timeline it plays on.
 const LEAD_S: f64 = 3.0;
 const PLAY_S: f64 = 8.0;
+/// How near a found drop a mark of the list is the same drop.
+const SAME_S: f64 = 0.3;
 /// What an amber mark means, on hover.
 const DOUBT_TIP: &str = "The finder is not sure of this drop: listen to it before you keep it. Change it, or press They're right, and the mark goes.";
 
@@ -75,6 +77,11 @@ pub fn parse(list: &[Value]) -> Vec<Mark> {
     marks
 }
 
+/// What the finder found, as the picture has it: all but the soft drops it only suggests.
+fn finders(tl: &Timeline) -> Vec<Mark> {
+    tl.found.iter().filter(|f| !f.suggested).map(Mark::found).collect()
+}
+
 /// The latest moment a drop can start on this song (the engine's `last`; else the end), at least 0.05 s.
 fn latest(tl: &Timeline) -> f64 {
     tl.last.unwrap_or(tl.seconds).min(tl.seconds - 0.05).max(0.05)
@@ -101,6 +108,9 @@ pub struct Editor {
     /// placed, moved or changed by hand, or a list saved before and opened again, is the owner's: never doubted.
     pub finder: bool,
     pub selected: Option<usize>,
+    /// A drop the finder found that is not in the list, chosen on the timeline (an index into `found`): Listen plays round it, Keep it puts
+    /// it in the list. Never with a selected drop.
+    pub offered: Option<usize>,
     /// Where a click on the timeline put the listening point: Listen and Space play from here when no drop is selected,
     /// and Add drop places one here. A click only chooses where to listen; placing a drop is its own step.
     pub cursor: Option<f64>,
@@ -144,13 +154,14 @@ impl Editor {
                 }
                 marks
             }
-            None => timeline.found.iter().map(Mark::found).collect(),
+            None => finders(&timeline),
         };
         self.saved = self.marks.clone();
         self.history.clear();
         self.forget_asked = false;
         self.off_restores = false;
         self.selected = None;
+        self.offered = None;
         self.cursor = None;
         self.view = Some((0.0, timeline.seconds.max(1.0)));
         self.timeline = Some(timeline);
@@ -173,15 +184,42 @@ impl Editor {
             .unwrap_or(t)
     }
 
+    /// The finder's drops that are not in the list, as indexes into `found`: its suggestions, and what was taken off the list.
+    pub fn offers(&self) -> Vec<usize> {
+        let missing = |f: &Found| !self.marks.iter().any(|m| (m.t - f.t).abs() < SAME_S);
+        self.timeline.iter().flat_map(|tl| tl.found.iter().enumerate()).filter(|(_, f)| missing(f)).map(|(i, _)| i).collect()
+    }
+
+    /// How many of them are suggestions nobody has decided on: with a list that is the owner's, they have.
+    fn suggestions(&self) -> usize {
+        let Some(tl) = self.timeline.as_ref().filter(|_| self.finder) else { return 0 };
+        self.offers().into_iter().filter(|&i| tl.found[i].suggested).count()
+    }
+
+    /// The chosen drop of the finder's, while it is still not in the list.
+    fn offer(&self) -> Option<&Found> {
+        let i = self.offered.filter(|i| self.offers().contains(i))?;
+        self.timeline.as_ref()?.found.get(i)
+    }
+
+    /// Puts the finder's drop `i` in the list, with its ticks, selected.
+    fn keep(&mut self, i: usize) {
+        let Some(mark) = self.timeline.as_ref().and_then(|tl| tl.found.get(i)).map(Mark::found) else { return };
+        self.marks.push(mark);
+        self.selected = Some(self.marks.len() - 1);
+        (self.offered, self.cursor) = (None, None);
+        self.changed();
+    }
+
     /// Why the finder is not sure of mark `m`, when it is the finder's own (still at the tick and of the kind it found;
-    /// from an engine that gives no ticks, at its time).
+    /// from an engine that gives no ticks, at its time). A suggestion in the list was put there by the owner: no doubt.
     pub fn doubt_of(&self, m: &Mark) -> Option<String> {
         if !self.finder {
             return None;
         }
         let tl = self.timeline.as_ref()?;
         let same = |f: &&Found| f.main == m.main && f.tick.map_or((f.t - m.t).abs() < 5e-4, |tick| m.kept.is_some_and(|k| k.tick == tick));
-        tl.found.iter().find(same).and_then(|f| f.doubt()).map(str::to_string)
+        tl.found.iter().filter(|f| !f.suggested).find(same).and_then(|f| f.doubt()).map(str::to_string)
     }
 
     /// Mark `i` moved to `t` by hand (dragged, typed, nudged): from now on the owner's time, not the finder's tick.
@@ -205,17 +243,23 @@ impl Editor {
         (self.marks.iter().map(|m| m.entry()).collect(), kept)
     }
 
-    /// Selects the drop before (-1) or after (+1) the selected one (Up, Down): the first or last when none is.
+    /// Selects the drop before (-1) or after (+1) the selected one (Up, Down): the first or last when none is. The finder's suggestions are
+    /// among them, until the list has been checked.
     fn select_step(&mut self, by: i32) {
-        let n = self.marks.len();
-        if n == 0 {
-            return;
+        // (time, its place in the list, or in the finder's)
+        let mut all: Vec<(f64, Option<usize>, Option<usize>)> = self.marks.iter().enumerate().map(|(i, m)| (m.t, Some(i), None)).collect();
+        if let Some(tl) = self.timeline.as_ref().filter(|_| self.finder) {
+            all.extend(self.offers().into_iter().filter(|&i| tl.found[i].suggested).map(|i| (tl.found[i].t, None, Some(i))));
         }
-        self.selected = Some(match self.selected.filter(|&i| i < n) {
-            Some(i) => (i as i64 + by as i64).clamp(0, n as i64 - 1) as usize,
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let Some(last) = all.len().checked_sub(1) else { return };
+        let here = all.iter().position(|a| (a.1.is_some() && a.1 == self.selected) || (a.2.is_some() && a.2 == self.offered));
+        let to = match here {
+            Some(i) => (i as i64 + by as i64).clamp(0, last as i64) as usize,
             None if by > 0 => 0,
-            None => n - 1,
-        });
+            None => last,
+        };
+        (self.selected, self.offered) = (all[to].1, all[to].2);
         self.cursor = None;
     }
 
@@ -228,6 +272,7 @@ impl Editor {
     /// A main drop at `t` (settled on the nearest hard hit unless `free`), selected.
     fn add_at(&mut self, t: f64, free: bool) {
         let t = self.snap(t, free);
+        self.offered = None;
         if let Some(i) = self.marks.iter().position(|m| (m.t - t).abs() < 0.05) {
             self.selected = Some(i); // one there already
             return;
@@ -418,10 +463,11 @@ impl App {
         d.error = d.sound.failed().map(|why| format!("The song cannot be played: {why}"));
     }
 
-    /// Listen or Space: round the selected drop, else from the listening point, else the middle of what is shown.
+    /// Listen or Space: round the selected drop (or the suggestion chosen), else from the listening point, else the middle of what is shown.
     fn listen(&mut self) {
-        match (self.drops.selected.and_then(|i| self.drops.marks.get(i)), self.drops.cursor) {
-            (Some(m), _) => self.play_round(m.t),
+        let round = self.drops.selected.and_then(|i| self.drops.marks.get(i)).map(|m| m.t).or_else(|| self.drops.offer().map(|f| f.t));
+        match (round, self.drops.cursor) {
+            (Some(t), _) => self.play_round(t),
             (None, Some(t)) => self.play_at(t, None),
             (None, None) => {
                 let at = self.drops.view.map_or(0.0, |(a, b)| (a + b) / 2.0);
@@ -494,7 +540,7 @@ impl App {
             });
         });
         ui.add_space(2.0);
-        let source = match (&self.drops.timeline, self.drops.unsaved_found, self.drops.finder) {
+        let mut source: String = match (&self.drops.timeline, self.drops.unsaved_found, self.drops.finder) {
             (None, _, _) => String::new(),
             (Some(_), true, _) => "What the drop finder found, not checked by ear. Listen; change anything, or press They're right: it is saved as yours.".into(),
             (Some(_), false, true) => "The finder's drops, saved as this song's list but not checked by ear. Listen; change anything, or press They're right.".into(),
@@ -504,13 +550,18 @@ impl App {
                 _ => "Saved as you change it.".into(),
             },
         };
+        match self.drops.suggestions() {
+            0 => {}
+            1 => source += " One more soft drop is only suggested (dashed): it is in no video until you keep it.",
+            n => source += &format!(" {n} more soft drops are only suggested (dashed): they are in no video until you keep them."),
+        }
         ui.horizontal_wrapped(|ui| {
             views::quiet(ui, source);
             // Whenever the marks are the finder's and not yet checked (shown as found, or put back by Use what the finder
             // found): its doubts show on them, and this is how they are confirmed.
             if self.drops.timeline.is_some()
                 && self.drops.finder
-                && views::bright_button(ui, "They're right").on_hover_text("Keep the finder's drops as they are, as checked by ear").clicked()
+                && views::bright_button(ui, "They're right").on_hover_text("Keep the finder's drops as they are, as checked by ear. What it only suggests stays out").clicked()
             {
                 self.drops.finder = false; // checked by ear: no doubt is shown on them any more
                 self.drops.changed(); // as if placed here: saved as this song's list
@@ -558,7 +609,7 @@ impl App {
             ui.add_space(10.0);
             views::quiet(
                 ui,
-                "Click the timeline to choose where to listen from; Space or Listen plays from there until you stop it. Double-click, D or Add drop places a main drop there; while the song plays, D places it where the song is. Drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Up and Down: the drop before or after. Space with a drop selected: listen round it. Delete: remove it. Ctrl+Z: undo. An amber mark: the finder is not sure of that drop.",
+                "Click the timeline to choose where to listen from; Space or Listen plays from there until you stop it. Double-click, D or Add drop places a main drop there; while the song plays, D places it where the song is. Drag a drop to move it (it settles on the nearest hard hit; hold Alt to place it freely). Right-click a drop to make it main or soft. Wheel: zoom. Shift+wheel or drag the strip below: move. Up and Down: the drop before or after. Space with a drop selected: listen round it. Delete: remove it. Ctrl+Z: undo. An amber mark: the finder is not sure of that drop. A dashed line: a drop the finder has that is not in the list; click it to listen round it, double-click it or press Enter to keep it.",
             );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
@@ -566,9 +617,9 @@ impl App {
                 ui.add_space(16.0);
                 legend(ui, CYAN, "Soft drop: the flash only");
                 ui.add_space(16.0);
-                legend(ui, QUIET, "Found by the finder");
-                ui.add_space(16.0);
                 legend(ui, theme::CAUTION, "The finder is not sure: listen");
+                ui.add_space(16.0);
+                views::quiet(ui, "Dashed: the finder has it, the list does not");
             });
         });
     }
@@ -577,7 +628,9 @@ impl App {
     /// On brings back the list it had before it was switched off here, else config.toml's list or the finder's.
     fn song_drops_switch(&mut self, ui: &mut egui::Ui) {
         let mut on = !self.drops.marks.is_empty();
-        let off_text = if self.drops.unsaved_found {
+        let off_text = if self.drops.unsaved_found && self.drops.suggestions() > 0 {
+            "The finder is sure of no drop in this song. Listen to what it suggests, or double-click the timeline to place one."
+        } else if self.drops.unsaved_found {
             "The finder found no drop in this song. Double-click the timeline to place one."
         } else {
             "None: no drop ring, flash or build-up in this song; kicks still show. Double-click the timeline to place one."
@@ -600,7 +653,7 @@ impl App {
             let mine = !self.drops.unsaved_found && self.drops.timeline.as_ref().is_some_and(|tl| tl.source.as_deref() == Some("app"));
             self.drops.off_restores = mine;
             self.drops.marks.clear();
-            self.drops.selected = None;
+            (self.drops.selected, self.drops.offered) = (None, None);
             self.drops.changed();
             self.save_drops_now(); // the list it had goes on the history: Ctrl+Z, or the switch, brings it back
             return;
@@ -631,7 +684,7 @@ impl App {
             let label = if playing { "Stop" } else { "Listen" };
             let tip = if playing {
                 "Stops (Space)"
-            } else if sel.is_some() {
+            } else if sel.is_some() || self.drops.offer().is_some() {
                 "Plays round the selected drop, from 3 s before it to 5 s after (Space)"
             } else if self.drops.cursor.is_some() {
                 "Plays from the point you clicked on the timeline, until you stop it (Space)"
@@ -721,9 +774,9 @@ impl App {
                 if ui.button("Use what the finder found").on_hover_text("Replace the list with the finder's drops").clicked()
                     && let Some(tl) = &self.drops.timeline
                 {
-                    self.drops.marks = tl.found.iter().map(Mark::found).collect(); // with their ticks: the picture as found
+                    self.drops.marks = finders(tl); // with their ticks: the picture as found
                     self.drops.finder = true; // the finder's again: its doubts show until each is changed or kept
-                    self.drops.selected = None;
+                    (self.drops.selected, self.drops.offered) = (None, None);
                     self.drops.changed();
                 }
             });
@@ -731,6 +784,15 @@ impl App {
         // The selected drop's doubt, on a line of its own under the row (beside the time it ran under the buttons).
         if let Some(why) = sel.and_then(|i| self.drops.marks.get(i)).and_then(|m| self.drops.doubt_of(m)) {
             ui.label(RichText::new(format!("Check: {}. {DOUBT_TIP}", why.to_lowercase())).font(theme::small()).color(theme::CAUTION));
+        }
+        // A drop of the finder's that is not in the list, chosen on the timeline: what it is, and the way in.
+        if let (Some(i), Some(f)) = (self.drops.offered, self.drops.offer().cloned()) {
+            ui.horizontal_wrapped(|ui| {
+                if views::bright_button(ui, "Keep it").on_hover_text("Puts it in this song's list (Enter)").clicked() {
+                    self.drops.keep(i);
+                }
+                ui.label(RichText::new(offer_text(&f)).font(theme::small()).color(if f.suggested { theme::CAUTION } else { QUIET }));
+            });
         }
     }
 
@@ -811,32 +873,53 @@ impl App {
             }
         }
 
-        // The finder's drops that are not in the list: faint dashed lines; an amber mark on one it is not sure of.
+        // The finder's drops that are not in the list: dashed lines, to choose with a click and to keep with a double-click. Its suggestions
+        // are amber until the list has been checked, the others faint.
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let mut tip: Option<String> = None;
-        for f in &tl.found {
-            if f.t < v0 || f.t > v1 || self.drops.marks.iter().any(|m| (m.t - f.t).abs() < 0.3) {
-                continue;
-            }
-            let x = x_of(f.t, v0, v1);
+        let offers: Vec<(usize, f64)> = self.drops.offers().into_iter().map(|i| (i, tl.found[i].t)).filter(|(_, t)| *t >= v0 && *t <= v1).collect();
+        let offer_at = |p: Pos2, marks: &[Mark]| {
+            let marked = marks.iter().any(|m| (x_of(m.t, v0, v1) - p.x).abs() <= 8.0); // a drop of the list comes first
+            let near = offers.iter().map(|&(i, t)| (i, (x_of(t, v0, v1) - p.x).abs())).filter(|(_, d)| *d <= 8.0);
+            near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i).filter(|_| !marked && lane.contains(p))
+        };
+        let hovered_offer = pointer.and_then(|p| offer_at(p, &self.drops.marks));
+        for &(i, t) in &offers {
+            let f = &tl.found[i];
+            let x = x_of(t, v0, v1);
+            let chosen = self.drops.offered == Some(i);
+            let hot = chosen || hovered_offer == Some(i);
+            let bright = f.suggested && self.drops.finder;
+            let color = if bright { theme::CAUTION } else { QUIET };
+            let color = if hot { color } else { color.gamma_multiply(if bright { 0.75 } else { 0.7 }) };
+            let top = if bright { lane.top() + 34.0 } else { lane.top() + 4.0 };
             painter.add(Shape::dashed_line(
-                &[Pos2::new(x, lane.top() + 4.0), Pos2::new(x, lane.bottom() - 4.0)],
-                Stroke::new(1.0, QUIET.gamma_multiply(0.7)),
+                &[Pos2::new(x, top), Pos2::new(x, lane.bottom() - 4.0)],
+                Stroke::new(if hot { 2.0 } else { 1.0 }, color),
                 4.0,
                 4.0,
             ));
-            let label = painter.text(
-                Pos2::new(x + 4.0, lane.bottom() - 18.0),
-                Align2::LEFT_TOP,
-                if f.main { "found" } else { "found, soft" },
-                theme::small(),
-                QUIET.gamma_multiply(0.8),
-            );
-            if let Some(why) = f.doubt() {
-                doubt_mark(&painter, Pos2::new(label.right() + 9.0, label.center().y));
-                if pointer.is_some_and(|p| lane.contains(p) && (p.x - x).abs() <= 8.0) {
-                    tip = Some(format!("Found by the finder; it is not sure: {}.", why.to_lowercase()));
-                }
+            if bright {
+                painter.circle(Pos2::new(x, top), if hot { 6.5 } else { 5.5 }, theme::BG, Stroke::new(1.5, color));
+            }
+            if chosen {
+                painter.circle_stroke(Pos2::new(x, top), 10.0, Stroke::new(1.5, TEXT));
+            }
+            let text = match (bright, f.main) {
+                (true, _) => format!("soft? {}", player_clock(t)),
+                (false, true) => "found".into(),
+                (false, false) => "found, soft".into(),
+            };
+            let right = x > lane.right() - 90.0;
+            let (align, dx) = match (bright, right) {
+                (true, true) => (Align2::RIGHT_CENTER, -12.0),
+                (true, false) => (Align2::LEFT_CENTER, 12.0),
+                (false, true) => (Align2::RIGHT_TOP, -4.0),
+                (false, false) => (Align2::LEFT_TOP, 4.0),
+            };
+            painter.text(Pos2::new(x + dx, if bright { top } else { lane.bottom() - 18.0 }), align, text, theme::small(), if hot { TEXT } else { color });
+            if hovered_offer == Some(i) {
+                tip = Some(format!("{} Click it to listen round it; double-click it to keep it.", offer_text(f)));
             }
         }
 
@@ -926,6 +1009,7 @@ impl App {
         {
             self.drops.dragging = Some(i);
             self.drops.selected = Some(i);
+            self.drops.offered = None;
         }
         if let (Some(i), Some(p)) = (self.drops.dragging, response.interact_pointer_pos())
             && response.dragged()
@@ -943,27 +1027,34 @@ impl App {
             && !self.drops.popup_was_open
             && let Some(p) = response.interact_pointer_pos()
         {
-            match near(p, &self.drops.marks) {
-                Some(i) => {
+            match (near(p, &self.drops.marks), offer_at(p, &self.drops.marks)) {
+                (Some(i), _) => {
                     self.drops.selected = Some(i);
-                    self.drops.cursor = None;
+                    (self.drops.offered, self.drops.cursor) = (None, None);
                 }
-                None if lane.contains(p) || ruler.contains(p) => {
+                (None, Some(i)) => {
+                    self.drops.offered = Some(i);
+                    (self.drops.selected, self.drops.cursor) = (None, None);
+                }
+                (None, None) if lane.contains(p) || ruler.contains(p) => {
                     let t = t_of(p.x, v0, v1).clamp(0.0, total);
                     self.drops.cursor = Some(t);
-                    self.drops.selected = None;
+                    (self.drops.selected, self.drops.offered) = (None, None);
                     if self.drops.listening() {
                         self.play_at(t, None);
                     }
                 }
-                None => {}
+                (None, None) => {}
             }
         }
         if response.double_clicked()
             && !self.drops.popup_was_open
             && let Some(p) = response.interact_pointer_pos().filter(|p| lane.contains(*p) && near(*p, &self.drops.marks).is_none())
         {
-            self.drops.add_at(t_of(p.x, v0, v1), free);
+            match offer_at(p, &self.drops.marks) {
+                Some(i) => self.drops.keep(i),
+                None => self.drops.add_at(t_of(p.x, v0, v1), free),
+            }
             self.drops.cursor = None;
         }
         if response.secondary_clicked()
@@ -971,6 +1062,7 @@ impl App {
         {
             self.drops.marks[i].main = !self.drops.marks[i].main;
             self.drops.selected = Some(i);
+            self.drops.offered = None;
             self.drops.changed();
         }
         if response.hovered() {
@@ -991,6 +1083,10 @@ impl App {
             let x = strip.left() + (m.t / total) as f32 * strip.width();
             sp.vline(x, strip.y_range(), Stroke::new(1.5, if m.main { VIOLET } else { CYAN }));
         }
+        for i in self.drops.offers().into_iter().filter(|&i| self.drops.finder && tl.found[i].suggested) {
+            let x = strip.left() + (tl.found[i].t / total) as f32 * strip.width();
+            sp.vline(x, strip.y_range(), Stroke::new(1.0, theme::CAUTION.gamma_multiply(0.75)));
+        }
         let shown = Rect::from_min_max(
             Pos2::new(strip.left() + (v0 / total) as f32 * strip.width(), strip.top()),
             Pos2::new(strip.left() + (v1 / total) as f32 * strip.width(), strip.bottom()),
@@ -1009,7 +1105,7 @@ impl App {
         // press it and play as well).
         let focus_elsewhere = ui.ctx().memory(|m| m.focused()).is_some_and(|id| id != response.id);
         if !ui.ctx().text_edit_focused() && !focus_elsewhere {
-            let (space, delete, left, right, shift, undo, add, up, down) = ui.input(|i| {
+            let (space, delete, left, right, shift, undo, add, up, down, enter) = ui.input(|i| {
                 let first = |key: egui::Key| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: k, pressed: true, repeat: false, modifiers, .. } if *k == key && !modifiers.command));
                 (
                     // Its first press only: held down, Windows repeats it, and the clip started and stopped over and over.
@@ -1022,8 +1118,12 @@ impl App {
                     first(egui::Key::D),
                     i.key_pressed(egui::Key::ArrowUp),
                     i.key_pressed(egui::Key::ArrowDown),
+                    first(egui::Key::Enter),
                 )
             });
+            if enter && let Some(i) = self.drops.offered.filter(|_| self.drops.offer().is_some()) {
+                self.drops.keep(i);
+            }
             if up || down {
                 self.drops.select_step(if up { -1 } else { 1 });
             }
@@ -1055,6 +1155,17 @@ impl App {
                 }
             }
         }
+    }
+}
+
+/// What a drop of the finder's that is not in the list is, in a line.
+fn offer_text(f: &Found) -> String {
+    let at = player_clock(f.t);
+    let kind = if f.main { "main" } else { "soft" };
+    match f.doubt().map(str::to_lowercase) {
+        Some(why) if f.suggested => format!("Suggested: a soft drop at {at} ({why}). It is in no video until you keep it."),
+        Some(why) => format!("Found by the finder at {at}, {kind}, and not in the list; it is not sure of it ({why})."),
+        None => format!("Found by the finder at {at}, {kind}, and not in the list."),
     }
 }
 
@@ -1148,7 +1259,7 @@ mod tests {
         app.set_song_drops(true);
         assert_eq!(entries(&app), saved, "switched on again: the same list");
         // Use what the finder found: its times, to the millisecond.
-        app.drops.marks = tl.found.iter().map(Mark::found).collect();
+        app.drops.marks = finders(&tl);
         app.drops.changed();
         assert_eq!(entries(&app), [json!("61.733 soft"), json!(64.0)]);
     }
@@ -1299,7 +1410,7 @@ mod tests {
         app.drops.marks[1].main = true;
         assert_eq!(doubts(&app)[1], None);
         // Use what the finder found: its doubts again; They're right: gone.
-        app.drops.marks = app.drops.timeline.as_ref().unwrap().found.iter().map(Mark::found).collect();
+        app.drops.marks = finders(app.drops.timeline.as_ref().unwrap());
         app.drops.finder = true;
         assert_eq!(doubts(&app).iter().flatten().count(), 2);
         app.drops.finder = false;
@@ -1532,6 +1643,80 @@ mod tests {
         app.drops.sort();
         assert_eq!(app.drops.marks[1].t, 83.183);
         assert_eq!(ticks(&app), [Some(3840), None, Some(7200)]);
+    }
+
+    /// A soft drop the finder only suggests is not in the list, so not in the picture: They're right and Use what the finder found leave it
+    /// out. Down and Up come to it, Space then listens round it, and Keep it, Enter or a double-click puts it in the list with its ticks and
+    /// no doubt; Ctrl+Z takes it out again. Once the list is the owner's it is a faint line, which can still be kept.
+    #[test]
+    fn a_suggestion_is_out_until_it_is_kept() {
+        use egui::{Key, Modifiers};
+        let timeline = || {
+            let mut tl = found_with_ticks();
+            (tl.found[1].suggested, tl.found[1].confidence, tl.found[1].reason) = (true, Some("check".into()), Some("A return inside a drop: soft or none".into()));
+            (tl.found[0].end, tl.found[0].next) = (Some(7100), Some(7200)); // the drop it is in goes on to its end
+            tl
+        };
+        let sheet = Sheet::new();
+        let new = || {
+            let mut app = crate::App::for_test();
+            app.drops.open = true;
+            app.drops.song = Some("A".into());
+            app.drops.set_timeline(timeline());
+            app
+        };
+        let times = |app: &crate::App| app.drops.marks.iter().map(|m| (m.t, m.main, m.kept.map(|k| k.tick))).collect::<Vec<_>>();
+        let (two, three) = ([(64.0, true, Some(3840)), (120.0, true, Some(7200))], [(64.0, true, Some(3840)), (83.183, false, Some(4991)), (120.0, true, Some(7200))]);
+        let says = |app: &mut crate::App, text: &str| sheet.frame(app, vec![]).iter().any(|(t, _)| t.contains(text));
+
+        let mut app = new();
+        assert_eq!((times(&app), app.drops.offers()), (two.to_vec(), vec![1]));
+        assert!(says(&mut app, "One more soft drop is only suggested") && says(&mut app, "soft? 1:23.1") && says(&mut app, "2 drops, shown below."));
+        // Down, Down: the suggestion, between the two drops; it says what it is, and Listen would play round it.
+        sheet.key(&mut app, Key::ArrowDown, Modifiers::NONE);
+        sheet.key(&mut app, Key::ArrowDown, Modifiers::NONE);
+        assert_eq!((app.drops.selected, app.drops.offered), (None, Some(1)));
+        assert!(says(&mut app, "Suggested: a soft drop at 1:23.1 (a return inside a drop: soft or none)."));
+        sheet.key(&mut app, Key::ArrowDown, Modifiers::NONE);
+        assert_eq!((app.drops.selected, app.drops.offered), (Some(1), None));
+        sheet.key(&mut app, Key::ArrowUp, Modifiers::NONE);
+        sheet.click(&mut app, "Keep it");
+        assert_eq!((times(&app), app.drops.selected, app.drops.offered), (three.to_vec(), Some(1), None));
+        assert!(app.drops.doubt_of(&app.drops.marks[1]).is_none() && app.drops.offers().is_empty(), "kept by the owner: no doubt");
+        app.save_drops_now();
+        assert_eq!(app.drops.request().0, [json!(64.0), json!("83.183 soft"), json!(120.0)]);
+        sheet.key(&mut app, Key::Z, Modifiers::COMMAND);
+        assert_eq!(times(&app), two, "Ctrl+Z takes it out again");
+        // Enter does the same.
+        sheet.key(&mut app, Key::ArrowDown, Modifiers::NONE);
+        sheet.key(&mut app, Key::ArrowDown, Modifiers::NONE);
+        sheet.key(&mut app, Key::Enter, Modifiers::NONE);
+        assert_eq!(times(&app), three);
+        // The finder's again: without it.
+        sheet.click(&mut app, "Use what the finder found");
+        assert_eq!(times(&app), two);
+        sheet.click(&mut app, "They're right");
+        assert_eq!((times(&app), app.drops.request().1.len()), (two.to_vec(), 2));
+        assert!(!says(&mut app, "only suggested") && says(&mut app, "found, soft"), "decided: a faint line");
+        // Clicked and double-clicked on the timeline.
+        for (clicks, want) in [(1, &two[..]), (2, &three[..])] {
+            let (mut app, sheet) = (new(), Sheet::new()); // (its own pointer: the clicks above do not count)
+            let label = sheet.frame(&mut app, vec![]).into_iter().find(|(t, _)| t.starts_with("soft? ")).unwrap().1;
+            let at = Pos2::new(label.left() - 12.0, label.center().y + 60.0);
+            sheet.frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+            for _ in 0..clicks {
+                for pressed in [true, false] {
+                    sheet.frame(&mut app, vec![egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+                }
+            }
+            assert_eq!(times(&app), want, "{clicks}");
+            assert_eq!((app.drops.offered, app.drops.selected), if clicks == 1 { (Some(1), None) } else { (None, Some(1)) });
+        }
+        // Nothing but a suggestion: no drop in the song yet, and the sheet says so.
+        let mut tl = timeline();
+        tl.found.retain(|f| f.suggested);
+        app.drops.set_timeline(tl);
+        assert!(times(&app).is_empty() && says(&mut app, "The finder is sure of no drop in this song."));
     }
 
 }

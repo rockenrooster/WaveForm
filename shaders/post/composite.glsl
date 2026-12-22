@@ -14,6 +14,7 @@ uniform float u_bloom_k, u_exposure, u_vignette, u_ca, u_grain, u_sat, u_contras
 uniform float u_vignette_k;                       // the song's own (cover.framing): the vignette's darkening to this power, 1 as the look has it
 uniform float u_fade;        // 0 = black .. 1
 uniform float u_flash;       // drop impact flash
+uniform float u_lean;        // the side the sound is on: the frame's right edge this much brighter and its left as much darker (< 0: the other way)
 uniform float u_punch;       // zoom-in on kicks, fraction of the frame
 uniform float u_overlay_a;   // title / emblem overlay opacity
 uniform float u_frame;
@@ -163,7 +164,7 @@ void main(){
     vec3 c = vec3(S(uv + ca).r, S(uv).g, S(uv - ca).b);
     vec3 bloom = texture(u_bloom, uv).rgb * u_bloom_k;
     c += bloom;
-    c = c * u_exposure * (1.0 + 1.5 * u_flash) + 0.08 * u_flash;
+    c = c * u_exposure * (1.0 + 1.5 * u_flash) * (1.0 + u_lean * 2.0 * d.x) + 0.08 * u_flash;
 
     float vg = smoothstep(1.15, 0.25, length(d * vec2(u_res.x / u_res.y, 1.0)));
     float vk = mix(1.0, vg, u_vignette);

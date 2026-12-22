@@ -5,6 +5,7 @@
 
 use super::curves::{self, env_f32};
 use super::hits;
+use super::lead::Lead;
 use super::spectrum::{self, band_matrix, stft};
 use super::{FINE, HOP, N_BANDS, RATE, frames_at, mono};
 use crate::np::{self, Mode};
@@ -73,9 +74,42 @@ pub struct Heard {
     /// the low-passed mono, padded the same way
     pub lp: Vec<f32>,
     pub peak: f64,
+    /// lead() and sides(), once they were asked for, and where they are kept on disk (the cache's)
+    pub(crate) heard_lead: std::sync::OnceLock<Lead>,
+    pub(crate) heard_sides: std::sync::OnceLock<Vec<u8>>,
+    pub(crate) lead_file: Option<std::path::PathBuf>,
+    pub(crate) sides_file: Option<std::path::PathBuf>,
 }
 
 impl Heard {
+    /// The voice, the notes and the side the sound is on. Worked out when a picture first asks (0.5 s), then kept.
+    pub fn lead(&self) -> &Lead {
+        self.heard_lead.get_or_init(|| {
+            if let Some(kept) = self.lead_file.as_deref().and_then(|p| std::fs::read(p).ok()).and_then(|b| Lead::decode(&b, self.n_out)) {
+                return kept;
+            }
+            let bytes = Lead::of(&self.pcm, self.n_out).encode();
+            if let Some(file) = &self.lead_file {
+                let _ = crate::config::write_atomic(file, &bytes); // not writable: worked out again next time
+            }
+            Lead::decode(&bytes, self.n_out).unwrap() // as it is read back, so that every picture of the song is made with the same numbers
+        })
+    }
+
+    /// Which side is louder in each band of the spectrum (lead::sides). Only a picture in stereo asks.
+    pub fn sides(&self) -> &[u8] {
+        self.heard_sides.get_or_init(|| {
+            if let Some(kept) = self.sides_file.as_deref().and_then(|p| std::fs::read(p).ok()).filter(|b| b.len() == self.n_out * N_BANDS) {
+                return kept;
+            }
+            let bytes = super::lead::sides(&self.pcm, self.n_out, &self.spec);
+            if let Some(file) = &self.sides_file {
+                let _ = crate::config::write_atomic(file, &bytes);
+            }
+            bytes
+        })
+    }
+
     /// The spectrum as the drop finder reads it: one window for every band. What the picture's bass bars show never moves a drop.
     pub fn plain(&self) -> Vec<f32> {
         let k = self.lows.len() / self.n_out.max(1);
@@ -277,5 +311,5 @@ pub fn listen_traced(pcm: &[f32], trim: bool, mut trace: Option<&mut Trace>) -> 
     let peak = f64::from(np::percentile(&abs, 99.9) * 1.1f32 + 1e-9f32);
     let spec: Vec<f32> = spec[..n_out * N_BANDS].iter().map(|&v| v as f32).collect();
     let lows = lows[..n_out * (k + 1)].to_vec();
-    Heard { n, n_out, spec, lows, s, hits: heard_hits, onsets, secs, drums, curves: DropCurves { pl, bs, sub, air }, pcm: padded, lp: lp_padded, peak }
+    Heard { n, n_out, spec, lows, s, hits: heard_hits, onsets, secs, drums, curves: DropCurves { pl, bs, sub, air }, pcm: padded, lp: lp_padded, peak, heard_lead: Default::default(), heard_sides: Default::default(), lead_file: None, sides_file: None }
 }

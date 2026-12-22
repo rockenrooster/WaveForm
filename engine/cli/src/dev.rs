@@ -8,6 +8,14 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         Some("dump") => dump(&args[1..]),
         Some("drop-score") => crate::drop_score::main(&args[1..]),
         Some("drop-rules") => crate::drop_score::rules_main(&args[1..]),
+        Some("drop-trace") => {
+            // what the finder has to go on: every hard hit between two moments, and what it opens
+            let song = args.get(1).ok_or("dev drop-trace <song> <from> <to>")?;
+            let at = |k: usize, otherwise: f64| args.get(k).map_or(Ok(otherwise), |s| s.parse::<f64>().map_err(|e| format!("{s}: {e}")));
+            let h = waveform_core::cache::Cache::new(&crate::root()?).heard(Path::new(song), true)?;
+            waveform_core::analysis::drops::trace(&h, at(2, 0.0)?, at(3, f64::INFINITY)?).iter().for_each(|l| println!("{l}"));
+            Ok(ExitCode::SUCCESS)
+        }
         Some("listen") => {
             // a first analysis, timed: the decode, listen(), the finder's drops
             let song = args.get(1).ok_or("dev listen <song>")?;
@@ -31,10 +39,11 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
             let frame = waveform_media::first_frame(song).map(|png| waveform_image::file::decode(&png)).transpose()?;
             let art = frame.map_or_else(|| waveform_image::cover::emblem(&root, ""), Ok)?;
             let m = waveform_core::mood::measure(&f, waveform_image::cover::lightness(&waveform_image::cover::crop(&art)));
-            let (energy, brightness) = waveform_core::mood::place(&m);
+            let (energy, brightness) = waveform_core::mood::place(&m, &Default::default());
             println!("{}", serde_json::json!({"measures": m.json(), "place": [energy, brightness]}));
             Ok(ExitCode::SUCCESS)
         }
+        Some("moods") => crate::moods::main(&crate::root()?, &args[1..]).map(|()| ExitCode::SUCCESS),
         Some("checks") => {
             // new-user: of an installed copy, before it is shipped
             let mut bad = crate::checks::checks(&crate::root()?)?;
@@ -70,7 +79,7 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         Some("all-visuals") => all_visuals(&args[1..]),
         Some("app-icon") => crate::app_icon::main(&crate::root()?, args.get(1).map(Path::new)).map(|()| ExitCode::SUCCESS),
         _ => Err("dev <tool>: checks, selftest, timing-selfcheck, time-lyrics, drop-score, drop-rules, drop-reel, encoder-check, kintsugi-check, all-visuals, app-icon, synth-song, \
-                  mood, listen, dump"
+                  mood, moods, listen, dump"
             .into()),
     }
 }
@@ -152,6 +161,13 @@ pub fn dump(args: &[String]) -> Result<ExitCode, String> {
     d.f32("curve/bs", &h.curves.bs, &[h.n])?;
     d.f32("curve/sub", &h.curves.sub, &[h.n])?;
     d.f32("curve/air", &h.curves.air, &[h.n])?;
+    let t_lead = std::time::Instant::now();
+    let l = h.lead();
+    println!("  the lead (voice, notes, side): {:.2} s", t_lead.elapsed().as_secs_f64());
+    for (name, v) in [("voice", &l.voice), ("syllable", &l.syllable), ("breath", &l.breath), ("lean", &l.lean)] {
+        d.f32(&format!("lead/{name}"), v, &[v.len()])?;
+    }
+    d.f32("lead/notes", &l.notes.iter().flatten().flatten().copied().collect::<Vec<_>>(), &[l.notes.len(), analysis::lead::NOTES, 4])?;
     d.value("heard/n", h.n.into());
     d.value("heard/n_out", h.n_out.into());
     d.f32("heard/spec", &h.spec, &[h.n_out, analysis::N_BANDS])?;
@@ -169,7 +185,7 @@ pub fn dump(args: &[String]) -> Result<ExitCode, String> {
     let found = part.found.as_ref().map(|f| {
         f.iter()
             .map(
-                |s| serde_json::json!({"t": s.t, "main": s.main, "confidence": s.confidence, "reason": s.reason, "tick": s.tick, "end": s.end, "next": s.next}),
+                |s| serde_json::json!({"t": s.t, "main": s.main, "confidence": s.confidence, "reason": s.reason, "tick": s.tick, "end": s.end, "next": s.next, "suggested": s.suggested}),
             )
             .collect::<Vec<_>>()
     });
@@ -286,7 +302,7 @@ fn all_visuals(args: &[String]) -> Result<ExitCode, String> {
     let dst = root.join(cfg["output_dir"].as_str().unwrap_or("output")).join("all visuals").join(&name);
     std::fs::create_dir_all(&dst).map_err(|e| format!("{}: {e}", dst.display()))?;
     let f = crate::pipeline::prepare(&root, &song, &cfg)?;
-    let feel = mood::place(&mood::measure(&f, cover::lightness(&crate::stage::load_cover(&root, &cfg, &song)?)));
+    let feel = mood::place(&mood::measure(&f, cover::lightness(&crate::stage::load_cover(&root, &cfg, &song)?)), &mood::Book::new(&root).scale());
     let picker = Picker::new(&root, &cfg)?;
     for (n, id) in ids.iter().enumerate() {
         let k = every.iter().position(|v| v == id).ok_or_else(|| format!("no visual {id}"))? + 1;

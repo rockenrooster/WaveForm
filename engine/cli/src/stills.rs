@@ -1,13 +1,17 @@
 //! Pictures for the app's gallery (api still, api stills): one song's looks, each as its video would show it.
 
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 
 use serde_json::{Value, json};
 use waveform_core::cache::{self, Asked};
 use waveform_core::looks::{self, Picker};
 use waveform_core::lyrics::{Lyric, parse_lrc, path_for, read_text_any};
+use waveform_core::mood::{Book, Scale};
 use waveform_core::scenes::{self, Manifest};
 use waveform_core::{colors, config, py, timing};
+use waveform_gpu::Scene;
 use waveform_gpu::lyrics::{LAYOUT, Track};
 use waveform_image::file;
 use waveform_image::pil::Img;
@@ -28,9 +32,9 @@ fn shaders_stamp(root: &Path) -> scenes::Stamp {
 }
 
 /// What the pictures of one request share.
-struct Request<'a> {
+pub struct Request<'a> {
     root: &'a Path,
-    cfg: Value,
+    pub cfg: Value,
     man: Manifest,
     palettes: Vec<String>,
     /// the palette asked for (for every picture), else each look's own
@@ -39,12 +43,51 @@ struct Request<'a> {
     ring: String,
     seed: f64,
     lines: Vec<Lyric>,
+    /// the mood scale in force: a picture's own is the one its video will have
+    scale: Scale,
 }
 
-impl Request<'_> {
-    /// One of its pictures, with its ring and its seed: `it` is its {"look", "at", "out", "colors", "seed", "ring", "palette"}, the
-    /// look resolved.
+impl<'a> Request<'a> {
+    /// What `song` and `req` ask for, beside the cfg read for it.
+    pub fn new(root: &'a Path, cfg: Value, req: &Value, song: &Song) -> Result<Request<'a>, String> {
+        let no_rings = req.get("ring").is_none() && !cfg["look"]["circle"].as_bool().unwrap_or(true);
+        let lrc = path_for(root, &song.name());
+        let mut lines = Vec::new();
+        if timing::wanted(&cfg, &song.name()) && lrc.is_file() {
+            lines = parse_lrc(&read_text_any(&lrc).map_err(|e| format!("{}: {e}", lrc.display()))?, Some(song.f.duration));
+        }
+        Ok(Request {
+            root,
+            man: scenes::manifest(root)?,
+            palettes: scenes::palette_names(root)?,
+            palette: req.get("palette").map(py::show),
+            ring: if no_rings { "none".into() } else { req.get("ring").map_or("auto".into(), py::show) },
+            seed: number(req, "seed", 0.37)?,
+            lines,
+            scale: Book::new(root).scale(),
+            cfg,
+        })
+    }
+
+    /// The scene id of a look as a request names it.
+    pub fn look(&self, name: Option<&Value>) -> Result<String, String> {
+        let name = name.map_or("default".into(), py::show);
+        Ok(looks::resolve(&name, &self.cfg, &self.man)?.unwrap_or_else(|| looks::default_look(&self.cfg).to_owned()))
+    }
+
+    /// One of its pictures, with its ring and its seed: `it` is its {"look", "at", "out", "colors", "seed", "ring", "palette", "mood",
+    /// "mood_scale"}, the look resolved.
     fn picture(&self, it: &Value, look: &str, at: &str, song: &mut Song, stage: &mut Stage) -> Result<(Img, String, f64), String> {
+        let (world, ask, ring) = self.set(it, look, song, stage)?;
+        let i = frame_index(&song.f, at)?;
+        Ok((stage.shot(&self.cfg, song, &world, i, &ask)?, ring, ask.seed))
+    }
+
+    /// The song, the stage and its lyrics made ready for one picture of a look: the scene, what the picture is asked for with, and the ring
+    /// it has.
+    pub fn set(&self, it: &Value, look: &str, song: &mut Song, stage: &mut Stage) -> Result<(Rc<RefCell<Scene>>, Ask, String), String> {
+        song.scale = it.get("mood_scale").and_then(Scale::read).unwrap_or_else(|| self.scale.clone());
+        song.kept_mood = it.get("mood").and_then(|m| Some((m.get(0)?.as_f64()?, m.get(1)?.as_f64()?)));
         let world = stage.scene(look)?;
         let (meta, rings) = (world.borrow().meta.clone(), world.borrow().rings.clone());
         // a kept channel look keeps the colours it was made with
@@ -84,9 +127,15 @@ impl Request<'_> {
                 stage.eng.layout = LAYOUT;
             }
         }
-        let i = frame_index(&song.f, at)?;
-        let img = stage.shot(&self.cfg, song, &world, i, &ask)?;
-        Ok((img, if ring == "auto" { rings.first().cloned().unwrap_or_default() } else { ring }, ask.seed))
+        Ok((world, ask, if ring == "auto" { rings.first().cloned().unwrap_or_default() } else { ring }))
+    }
+}
+
+/// A number a request may give, as a number or as text.
+pub fn number(req: &Value, key: &str, otherwise: f64) -> Result<f64, String> {
+    match req.get(key) {
+        Some(v) => v.as_f64().or_else(|| v.as_str().and_then(py::to_float)).ok_or_else(|| format!("{} is not a number", py::repr(v))),
+        None => Ok(otherwise),
     }
 }
 
@@ -95,14 +144,14 @@ impl Request<'_> {
 /// when what it came from has changed meanwhile: the song's file (another song: all that is the song's), its drops or a setting
 /// that changes its analysis, a shader on disk, the picture's size.
 #[derive(Default)]
-struct Kept {
+pub struct Kept {
     song: Option<(String, Asked, Song)>,
     stage: Option<(Size, scenes::Stamp, Stage)>,
 }
 
 impl Kept {
     /// The song and the stage for a request.
-    fn ready(&mut self, root: &Path, cfg: &Value, path: &Path, size: Size) -> Result<(&mut Song, &mut Stage), String> {
+    pub fn ready(&mut self, root: &Path, cfg: &Value, path: &Path, size: Size) -> Result<(&mut Song, &mut Stage), String> {
         let whole = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let file = format!("{}|{}", whole.display(), cache::file_id(path).map_err(|e| format!("{}: {e}", path.display()))?);
         let asked = Asked::of(path, cfg)?;
@@ -127,42 +176,28 @@ impl Kept {
         Ok((&mut self.song.as_mut().unwrap().2, &mut self.stage.as_mut().unwrap().2))
     }
 
+    /// The song and the stage as the last request left them.
+    pub fn held(&mut self) -> Option<(&mut Song, &mut Stage)> {
+        Some((&mut self.song.as_mut()?.2, &mut self.stage.as_mut()?.2))
+    }
+
     /// One `still` request: a line answered for each of its pictures as it is written, in order. A picture that fails says so
     /// and the rest go on.
     fn batch(&mut self, root: &Path, req: &Value) -> Result<(), String> {
         let cfg = config::load(root, None, true)?; // read again for every request
-        let number = |key: &str, otherwise: f64| match req.get(key) {
-            Some(v) => v.as_f64().or_else(|| v.as_str().and_then(py::to_float)).ok_or_else(|| format!("{} is not a number", py::repr(v))),
-            None => Ok(otherwise),
-        };
         let items: Vec<&Value> = match given(req.get("items")).and_then(Value::as_array) {
             Some(all) => all.iter().collect(),
             None => need(req, "out").map(|_| vec![req])?,
         };
         let path = find_song(&cfg, Some(&py::show(need(req, "song")?)), "preview_song")?;
-        let size = (number("width", 960.0)? as usize, number("height", 540.0)? as usize, number("samples", 2.0)? as usize);
+        let size = (number(req, "width", 960.0)? as usize, number(req, "height", 540.0)? as usize, number(req, "samples", 2.0)? as usize);
         let (song, stage) = self.ready(root, &cfg, &path, size)?;
-        let no_rings = req.get("ring").is_none() && !cfg["look"]["circle"].as_bool().unwrap_or(true);
-        let lrc = path_for(root, &song.name());
-        let mut lines = Vec::new();
-        if timing::wanted(&cfg, &song.name()) && lrc.is_file() {
-            lines = parse_lrc(&read_text_any(&lrc).map_err(|e| format!("{}: {e}", lrc.display()))?, Some(song.f.duration));
-        }
-        let request = Request {
-            root,
-            man: scenes::manifest(root)?,
-            palettes: scenes::palette_names(root)?,
-            palette: req.get("palette").map(py::show),
-            ring: if no_rings { "none".into() } else { req.get("ring").map_or("auto".into(), py::show) },
-            seed: number("seed", 0.37)?,
-            lines,
-            cfg,
-        };
+        let request = Request::new(root, cfg, req, song)?;
         for it in items {
             let at = it.get("at").map_or("drop".into(), py::show);
             let mut look = it.get("look").map_or("default".into(), py::show);
             let done = guarded(|| {
-                look = looks::resolve(&look, &request.cfg, &request.man)?.unwrap_or_else(|| looks::default_look(&request.cfg).to_owned());
+                look = request.look(Some(&json!(look)))?;
                 let out = py::show(need(it, "out")?);
                 let (img, ring, seed) = request.picture(it, &look, &at, song, stage)?;
                 file::save(Path::new(&out), &img)?;
@@ -213,8 +248,9 @@ impl Kept {
 /// that fails gives {"path": null, "look", "at", "message"} and the rest go on. An item's "colors" are the song's own colours
 /// for that picture (null: none), in place of the saved ones (the app's Colours sheet shows them before they are saved). Its "seed"
 /// is the variation of the look (0..1): the picture is then the video that a `render` with this look and seed makes, its ring too.
-/// Its "ring" (a style, "circle_spikes" or "spikes") and "palette" are those of a look the song keeps (`info`'s "look"), where the
-/// look still has them.
+/// Its "ring" (a style, "circle_spikes" or "spikes"), "palette" and "mood" are those of a look the song keeps (`info`'s "look"), where the
+/// look still has them. Its "mood_scale" is `info`'s, which a `render` with this look is given as well: how big the song's kicks are drawn
+/// follows from it.
 pub fn still(root: &Path, req: &Value) -> Result<i32, String> {
     Kept::default().batch(root, req).map(|()| 0)
 }

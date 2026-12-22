@@ -1,5 +1,5 @@
 /* meta
-{"title": "Magnetar", "family": "channel", "roles": ["pick"], "energy": 2, "mood": [0.58, 0.42], "demo_palette": "static",
+{"title": "Magnetar", "family": "channel", "roles": ["main"], "energy": 2, "mood": [0.65, 0.34], "demo_palette": "static",
  "disc_art": "emblem", "disc_light": true, "disc": [0.0, 0.0, 0.359], "rings": ["none"],
  "particles": 880768, "clock": [0.18, 0.32, 0.87], "hit_soft": 0.35, "ring_soft": 0.64,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0},
@@ -165,6 +165,7 @@ void eject(int id, out vec3 pos, out float size, out vec3 col){
     float speed = 1.1 + 0.46*v.x;
     float t = fract(u.x + speed*u_clock);
     float age = clock_age(t/speed) / 4.267;
+    wf_ear = ear(u_disc.x+0.40*sin(TAU*j/180.0));      // the channel its tip hears
     float signal = currentAt(band,age);
     float power = voltage(signal);
     float spark = smoothstep(0.015,0.25,signal-specSoft(band,age+0.046,3.0));
@@ -275,8 +276,11 @@ vec3 coil(float th, float r, float R, float px, vec3 a, vec3 b, vec3 d){
     float unit = TAU/180.0;
     float j = floor(bend/unit)+0.5;
     float f = pitch(j);
+    float was = wf_ear;
+    wf_ear = ear(u_disc.x+0.40*sin(j*unit));           // one for the whole winding, as for the spray off its tip
     float note = specSoft(f,0.0,1.68+u_soft);
     float low = specSoft(f,0.023,2.81+0.55*u_soft);
+    wf_ear = was;
     float shape = voltage(0.72*note+0.28*low);
     float spark = smoothstep(0.026,0.27,note-low);
     float top = 0.024 + shape*span;

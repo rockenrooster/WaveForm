@@ -438,9 +438,10 @@ impl App {
                     None => name(&self.picked),
                 },
             };
-            let seed = asked.as_ref().zip(song).map(|(look, song)| self.variation(song, look).seed);
+            let with = asked.as_ref().zip(song).map(|(look, song)| self.variation(song, look));
+            let (seed, mood_scale) = with.map_or((None, serde_json::Value::Null), |w| (Some(w.seed), w.scale));
             let item =
-                crate::model::Queued { title: title.clone(), look: look.clone(), look_words, redo, asked: chosen, quality: quality.clone(), settings: settings.clone(), seed };
+                crate::model::Queued { title: title.clone(), look: look.clone(), look_words, redo, asked: chosen, quality: quality.clone(), settings: settings.clone(), seed, mood_scale };
             match at {
                 Some(i) => self.queue[i] = item,
                 None => self.queue.push(item),
