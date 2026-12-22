@@ -43,7 +43,7 @@ Found on the way:
 - **`read_to_end` on a child's pipe** (the 0xC0000409 crash of 0.1.0.11) was about to come back in the engine:
   `media::encode::output` reads with `read`.
 
-## A review of the whole project (2026-12-21; for 0.1.0.75)
+## A review of the whole project (2026-12-21; in 0.2.0.0)
 
 The owner: "time to review this project. What is your opinion on this audio/visual visualizer engine? Any improvements or
 bugfixes that you would make?" Of what was proposed: "fix bugs except the language ones", "do an 'in between' on the
