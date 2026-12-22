@@ -21,6 +21,8 @@ for name in ("config.toml", "palettes.json"):
 with wave.open(str(ROOT / "songs" / "Api Song.wav"), "wb") as w:           # 52 s of kicks with a drop at 20 s
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
     w.writeframes((np.clip(A.synth_song(), -1, 1) * 32767).astype("<i2").tobytes())
+# The same song as an MP3 beside it: one song, read from the WAV (listed twice, it was made twice, both from the MP3).
+subprocess.run(["ffmpeg", "-v", "error", "-i", str(ROOT / "songs" / "Api Song.wav"), str(ROOT / "songs" / "Api Song.mp3")], check=True)
 toml = (ROOT / "config.toml").read_text(encoding="utf-8")
 toml = re.sub(r"^songs_dir\s*=.*$", lambda m: f"songs_dir = '{ROOT / 'songs'}'", toml, count=1, flags=re.M)   # a literal string: no escapes
 (ROOT / "config.toml").write_text(toml, encoding="utf-8")
@@ -35,6 +37,7 @@ i = out[0]
 print("info: exit", code, "| api", i["api"], "| songs", len(i["songs"]), "| done", sum(s["done"] for s in i["songs"]), "| visuals", [(v["id"], v["kind"]) for v in i["visuals"]][:6], "...",
       "| quality", i["quality"], "| settings", i["settings"], "| problems", i["problems"])
 assert code == 0 and len(out) == 1 and i["songs"] and not i["problems"], err
+assert [Path(s["file"]).name for s in i["songs"]] == ["Api Song.wav"], i["songs"]
 assert all(s["seconds"] > 0 for s in i["songs"]) and set(i["estimate"]) == set(i["qualities"]), i["estimate"]
 # A logo with an equalizer printed round its name can play it, song by song (the Colors sheet): WaveForm's badge has none.
 assert i["badge_has_equalizer"] is False, i["badge_has_equalizer"]
@@ -84,6 +87,26 @@ with tempfile.TemporaryDirectory() as d:
     code, out, err = call("render", job)
     made = [Path(e["path"]).name for e in out if e.get("event") == "done"]
     assert code == 0 and made == ["Api Test (Default v3 2).mp4"], (made, err[-800:])   # and again: a number, never over one
+    # A picture is the video: with the same look and seed, the still and the render have the same ring and the same picture.
+    job = {"songs": "all", "look": "clouds", "seed": 0.8123, "quality": "draft", "settings": {"songs_dir": str(d / "songs"), "output_dir": str(d / "seen")}}
+    code, out, err = call("render", job)
+    look, video = next(e for e in out if e.get("event") == "look")["look"], next(e for e in out if e.get("event") == "done")["path"]
+    other = next(r for v in i["visuals"] if v["id"] == "clouds" for r in v["rings"] if "circle_" + r != look["circle"])     # another ring of the look
+    items = [{"look": "clouds", "at": 21.5, "seed": s, "out": str(d / "pic" / f"seed{s}.png")} for s in (0.8123, 0.2)] + \
+            [{"look": "clouds", "at": 21.5, "seed": 0.8123, "ring": "circle_" + other, "out": str(d / "pic" / "kept.png")}]
+    code, out, err = call("still", {"song": str(d / "songs" / "Api Test.wav"), "width": 1280, "height": 720, "samples": 1, "items": items})
+    assert code == 0 and look["seed"] == 0.8123 == out[0]["seed"] and look["circle"] == "circle_" + out[0]["ring"] and out[2]["ring"] == other, (look, out, err[-800:])
+    from PIL import Image
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", "21.5", "-i", video, "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=rgb24", "-f", "rawvideo", "-"],
+                         capture_output=True, check=True).stdout
+    shown = np.frombuffer(raw, np.uint8).reshape(720, 1280, 3).astype(float)
+    off = [np.abs(np.asarray(Image.open(o["path"]).convert("RGB"), float) - shown) for o in out]
+    whole, ring = [float(d.mean()) for d in off], [float(d[130:390, 460:820].mean()) for d in off]      # (the ring is a small part of the picture)
+    print("a still against its video's frame, of 255: the same seed %.2f | another seed %.2f | round the badge: the same ring %.2f | another %.2f"
+          % (whole[0], whole[1], ring[0], ring[2]))
+    assert whole[0] < 5.0 and whole[1] > 3 * whole[0] and ring[2] > 1.1 * ring[0], (whole, ring)       # (encoded: never quite the same)
+    code, out, _ = call("render", dict(job, seed=2))
+    assert code == 2 and "seed" in out[0]["message"], out
     code, out, err = call("still", {"song": str(d / "songs" / "Api Test.wav"), "look": "default_v2", "at": 21, "width": 480, "height": 270, "out": str(d / "pic" / "v2.png")})
     print("still: exit", code, out)
     assert code == 0 and Path(out[0]["path"]).stat().st_size > 5000, err[-800:]
@@ -153,6 +176,11 @@ if True:
     assert code == 0 and out[0]["pinned"] == [30.5, 31.234, "45.00 soft"] and out[0]["source"] == "app", err[-800:]
     code, out, _ = call("settings", {"react": {"camera": 0.9}})
     assert json.loads(USER.read_text(encoding="utf-8"))["drops"][title] == [30.5, 31.234, "45.00 soft"], "settings dropped the drops"
+    mine = json.loads(USER.read_text(encoding="utf-8"))                         # songs pinned to a look, by hand in that file
+    USER.write_text(json.dumps({**mine, "look": {**mine.get("look", {}), "pin": {title: "ocean"}}}), encoding="utf-8")
+    call("settings", {"look": {"circle": False}})
+    assert json.loads(USER.read_text(encoding="utf-8"))["look"] == {"circle": False, "pin": {title: "ocean"}}, "settings dropped the pins"
+    USER.write_text(json.dumps(mine), encoding="utf-8")
     code, out, _ = call("drops", {"song": title, "drops": [99999]})
     assert code == 2 and "outside" in out[0]["message"], out
     code, out, _ = call("drops", {"song": title, "drops": [0.0004]})                          # no millisecond at all: refused

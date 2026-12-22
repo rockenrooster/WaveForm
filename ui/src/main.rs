@@ -119,6 +119,8 @@ struct Saved {
     /// The render queue (JSON), the song that was being made first: it is there again after a close or a crash, and
     /// waits for Render.
     queue: String,
+    /// The variations picked with Shuffle (JSON, App::variations).
+    variations: String,
 }
 
 pub struct App {
@@ -136,6 +138,9 @@ pub struct App {
     pub mode: LookMode,
     pub picked: String,
     pub moment: Moment,
+    /// The variations picked with Shuffle, oldest first, the last the one shown: "title|look" -> the engine's seeds. A song
+    /// and look not in it has its own first one (views::looks::first_seed).
+    pub variations: HashMap<String, Vec<f64>>,
     pub redo: Redo,
     pub run: Option<Run>,
     /// Songs waiting to be made, each with what was chosen for it when it was added.
@@ -293,6 +298,7 @@ impl App {
             mode: saved.mode,
             picked: saved.picked,
             moment: saved.moment,
+            variations: serde_json::from_str(&saved.variations).unwrap_or_default(),
             redo: Redo::Skip,
             run: None,
             queue: serde_json::from_str(&saved.queue).unwrap_or_default(),
@@ -1077,6 +1083,7 @@ impl eframe::App for App {
             picked: self.picked.clone(),
             moment: self.moment,
             queue: serde_json::to_string(&queue).unwrap_or_default(),
+            variations: serde_json::to_string(&self.variations).unwrap_or_default(),
         };
         eframe::set_value(storage, eframe::APP_KEY, &saved);
     }
@@ -1590,6 +1597,71 @@ mod screen {
                 assert!(r.bottom() <= size.y - 16.0 && r.right() <= size.x - 16.0, "{name} at {r:?} is cut off in a {size:?} window");
             }
         }
+    }
+
+    /// The picture is the video: the look's variation it shows is the one the song is queued with. Shuffle shows another
+    /// and Back the one before; each song has its own; a look the song keeps is shown as it was made, with nothing to shuffle.
+    /// All of it in the row beside the moments, in the smallest window too.
+    #[test]
+    fn a_song_is_made_with_the_variation_its_picture_shows() {
+        let mut app = app();
+        (app.mode, app.picked) = (LookMode::Pick, "ocean".into());
+        let size = Vec2::new(1180.0, 760.0);
+        let mut s = Screen::sized(app, size);
+        let song = s.app.info.as_ref().and_then(|i| i.songs.first().cloned()).expect("a song");
+        let shown = |s: &Screen| (s.app.variation(&song, "ocean").seed, s.app.still(&song, "ocean", Moment::Calm));
+        let first = shown(&s);
+        assert!(s.find("Back").is_none(), "nothing to go back to yet");
+        s.click("Shuffle");
+        s.settle();
+        let second = shown(&s);
+        assert!((first.0 - second.0).abs() >= 0.1 && first.1 != second.1, "{first:?} {second:?}: another variation, another picture");
+        s.click("Shuffle");
+        s.settle();
+        let third = shown(&s);
+        assert!((second.0 - third.0).abs() >= 0.1 && (0.0..=1.0).contains(&third.0));
+        // The row, left to right: Back, Shuffle, the moments; none over another, all inside the Look column.
+        let row: Vec<Rect> = ["Back", "Shuffle", "calm", "groove", "drop"].iter().map(|n| s.rect(n)).collect();
+        assert!(row.windows(2).all(|w| w[0].right() <= w[1].left() + 0.5), "{row:?}");
+        let column = size.x - 346.0; // the Look column's inside ends here
+        assert!(row[0].left() > 340.0 && row[4].right() <= column + 0.5 && s.clashes.is_empty(), "{row:?} {:?}", s.clashes);
+        assert!(s.rect("Appearance…").right() <= column + 0.5, "{:?}: the row with the switches is inside it too", s.rect("Appearance…"));
+        s.click("Back");
+        s.settle();
+        assert_eq!(shown(&s), second, "Back shows the one before");
+        let info = s.app.info.clone().unwrap();
+        s.app.add_to_queue(&info, &["A Song".to_string()], false);
+        assert_eq!(s.app.queue.last().map(|q| q.job()["seed"].clone()), Some(serde_json::json!(second.0)), "made with the one shown");
+        s.app.selected = ["A Song".to_string()].into();
+        s.click("Back");
+        s.settle();
+        assert!(shown(&s) == first && s.app.variations.is_empty() && s.find("Back").is_none());
+
+        // Another song, and another look, start with their own; what Shuffle picked is there again after a restart.
+        let other = model::Song { title: "Another Song".into(), ..song.clone() };
+        assert!(s.app.variation(&other, "ocean").seed != first.0 && s.app.variation(&song, "emblem").seed != first.0);
+        s.click("Shuffle");
+        let kept: HashMap<String, Vec<f64>> = serde_json::from_str(&serde_json::to_string(&s.app.variations).unwrap()).unwrap();
+        assert_eq!(kept, s.app.variations);
+
+        // Fits each song: the look it keeps, as it was made.
+        let look = model::SavedLook { main: "ocean".into(), circle: Some("circle_spikes".into()), seed: Some(0.7428), palette: Some("cover".into()) };
+        s.app.info.as_mut().unwrap().songs[0].look = Some(look);
+        s.app.mode = LookMode::Fits;
+        s.settle();
+        let song = s.app.info.as_ref().unwrap().songs[0].clone();
+        let with = s.app.variation(&song, "ocean");
+        assert_eq!((with.seed, with.ring.as_deref(), with.palette.as_deref()), (0.7428, Some("circle_spikes"), Some("cover")));
+        assert!(s.find("Shuffle").is_none(), "a kept look is not shuffled");
+        for title in ["A Song With A Rather Long Name Of Its Own", "A Song"] {
+            s.app.info.as_mut().unwrap().songs[0].title = title.into();
+            s.app.selected = [title.to_string()].into();
+            s.settle();
+            assert!(s.rect("Appearance…").right() <= column + 0.5, "{title}, {:?}: a long title is cut, not the column", s.rect("Appearance…"));
+        }
+        s.app.selected = ["A Song".to_string()].into();
+        s.app.add_to_queue(&info, &["A Song".to_string()], false);
+        assert_eq!(s.app.queue.last().and_then(|q| q.seed), None, "the engine keeps the song's look, or picks one, itself");
     }
 
     /// The owner: "an option for different circles for ones that use them, like to be able to choose circle_spikes for

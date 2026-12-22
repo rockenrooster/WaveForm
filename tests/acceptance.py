@@ -1,6 +1,7 @@
 r"""Acceptance tests. Run from the project root:
 
     .\.venv\Scripts\python.exe tests\acceptance.py
+    .\.venv\Scripts\python.exe tests\acceptance.py 3 5 5c        # only these (their numbers below): parts can run side by side
 
 Plain asserts, no framework, no user files: everything runs on a synthetic song.
 Sections 1-2 cover the finished core and pass today. Sections 3-7 cover the modules still to
@@ -260,6 +261,24 @@ def test_looks():
     cr["look"]["circle"], cr["look"]["rings"] = False, {world: style}
     assert L.choose("x", True, cr, {}, random.Random(0), want=world).circle == "circle_none", "rings off: none"
 
+    # a look asked for with a seed (the app's picture of it): that seed, and the ring that goes with it, whatever was made
+    # before and whatever the dice say; the ring follows the song's energy, and the seed picks between near ones
+    ids, ask = L.ring_ids(world, c), lambda seed, mood, i=0, cc=c: L.choose("x", True, cc, {"recent_circles": ids[:2]}, random.Random(i), mood=mood, want=world, seed=seed)
+    for mood in (None, (0.1, 0.5), (0.9, 0.5)):
+        for seed in (0.0, 0.37, 0.8123, 1.0):
+            got = {(l.main, l.seed, l.circle) for l in (ask(seed, mood, i) for i in range(6))}
+            assert got == {(world, seed, L.ring_for(world, c, mood, seed))} and next(iter(got))[2] in ids, (mood, seed, got)
+    rings = lambda e: [L.ring_for(world, c, (e, 0.5), k / 200) for k in range(200)]
+    force = lambda rs: np.mean([man[r]["energy"] for r in rs])
+    assert force(rings(0.95)) > force(rings(0.05)) and len(set(rings(0.5))) > 1, "the ring must follow the song and vary with the seed"
+    cr = cfg()
+    cr["look"]["rings"] = {world: style}
+    assert ask(0.5, (0.1, 0.5), cc=cr).circle == "circle_" + style, "the ring chosen for the look wins"
+    cr["look"]["circle"] = False
+    assert ask(0.5, (0.1, 0.5), cc=cr).circle == "circle_none", "rings off: none"
+    assert L.choose("x", True, c, {}, random.Random(1), mood=(0.5, 0.5), seed=0.5).seed == \
+        L.choose("x", True, c, {}, random.Random(1), mood=(0.5, 0.5)).seed, "a seed goes with a look that was asked for, not with one picked here"
+
     # keep-look: scene and seed stay; a retired scene or a ring the world no longer lists is picked again
     old = L.Look("nebula", None, "cover", 0.1234, "circle_bars", [0.4, 0.4])
     k = L.keep(old, "x", True, c, {}, random.Random(0), old.mood)
@@ -345,6 +364,11 @@ def test_overlay():
         assert a.max() > 200, "nothing drawn"
         assert a[: int(h * 0.70)].max() == 0 and a[:, int(w * 0.70):].max() == 0, "must stay in the bottom-left block"
         assert (px[..., :3] <= a[..., None] + 1).all(), "alpha must be premultiplied"
+    # No artist (a new user's settings): the title alone, lower down, with no rule under it and nothing where the name was
+    one, both = (np.asarray(O.title_card(1280, 720, "Unseen", a)).astype(int) for a in ("  ", "StaticTrapeze"))
+    lit = lambda px: np.flatnonzero((px[..., 0] > 60).any(1))                      # rows with something white in them
+    assert lit(one).max() <= round(0.91 * 720) and lit(one).min() > lit(both).min() + 20, (lit(one).min(), lit(both).min())
+    assert np.ptp(lit(one)) + 1 == len(lit(one)) and np.ptp(lit(both)) + 1 > len(lit(both)), "one block of rows: no rule, no name"
     T = O.title_alpha
     assert T(0.5, 180, "intro") == 0 and T(5.0, 180, "intro") == 1 and T(12.0, 180, "intro") == 0
     assert 0 < T(1.6, 180, "intro") < 1 and 0 < T(8.7, 180, "intro") < 1
@@ -381,12 +405,98 @@ def test_selection():
         assert m == {"Own": "Own.mp4", "Again": "Again (Opal 2).mp4", "Unseen (Halloween Edition)": "Unseen (Halloween Edition) (Nebula).mp4",
                      "Case Only": "case only.mp4"}, m
 
+    # A song there in two formats is one song, read from the better file: it was listed twice and made twice, from the MP3
+    paths = [Path(x) for x in ("a/Song.mp3", "a/song.flac", "a/Song.wav", "a/Clip.mp4", "a/Clip.mp3", "a/Alone.m4a", "b/Alone.m4a")]
+    assert [str(p).replace("\\", "/") for p in C.one_a_title(paths)] == ["a/song.flac", "a/Clip.mp3", "a/Alone.m4a"], C.one_a_title(paths)
+    assert sorted(C._BEST) == sorted(C.EXTS), "every kind of song file has its place"
+
     # A soft drop is found on its own first frame, whichever way its start (seconds, 3 decimals) was rounded: 144.867
     # is frame 8692 (144.8667 s), and its first frame went unsoftened, a full white flash (the owner: "extra flashy").
     from types import SimpleNamespace
     G = importlib.import_module("stviz.gl")
     f = SimpleNamespace(fps=60, drops=[(130.3, 143.867), (144.867, 157.817), (160.0, 170.0)], rings=[160.0])
     assert [G.soft_drop_start(f, i) for i in (7817, 7818, 8691, 8692, 9599, 9600)] == [None, 7818, 7818, 8692, 8692, None]
+
+
+# ------------------------------------------------------------------------------ 5n. Glasswing on a warm cover
+
+def test_glasswing_warm():
+    """Glasswing keeps a warm cover's colours (the owner, of a gold one: "that look always adds pink and blue"): nothing
+    round the badge is pink or blue, early in the song or late, unless the cover's own second colour is; a cool cover
+    still gets its violet and its one warm reflection."""
+    f = A.analyze_pcm(A.synth_song(), 30)
+    eng = gl.Engine(480, 270, samples=1)
+    glass, ring = eng.load("default_v4"), eng.load("circle_none")
+    def shares(cols, at):                              # of the lit pixels: how many are pink or blue, how many warm
+        px = np.frombuffer(eng.frame(f, at * 30, glass, pal=gl.hex_to_linear(cols), seed=0.37, circle=ring), np.uint8).reshape(-1, 3).astype(int)
+        r, g, b = px[(px.max(1) > 40) & (np.ptp(px, axis=1) > 25)].T
+        assert len(r) > 2000, "too little to judge by"
+        return float((b > g + 12).mean()), float((r > b + 25).mean())
+    for name, cols in (("gold", ["#04121c", "#0f5560", "#ee9a3e", "#ffc987", "#fff0d8"]), ("red", ["#140404", "#5a1a10", "#e0503c", "#ffb08a", "#ffe6d8"])):
+        for at in (22, 38, 46):
+            assert shares(cols, at)[0] < 0.02, f"a {name} cover at {at} s: {100 * shares(cols, at)[0]:.0f} % of the light is pink or blue"
+    cool, warm = shares(["#030a0e", "#064761", "#3aaadb", "#81cef5", "#dbf2fe"], 38)
+    assert cool > 0.5 and warm > 0.001, f"a cool cover keeps its violet ({cool:.2f}) and its warm reflection ({warm:.4f})"
+    eng.close()
+
+
+# ------------------------------------------------------------------------------ 5l. the bass bars
+
+def test_bass_bars():
+    """The bass end of the spectrum picture (analyze._bass_apart): two bass notes are two bars with a dip between them, where
+    one window read a lump; a kick still lights them on its own frame; nothing above LOW_TOP changes; and the drop finder
+    reads the spectrum it always read."""
+    t = np.arange(12 * A.SR) / A.SR
+    note = lambda f: np.sin(2 * np.pi * f * t) * (t > 1.0)
+    pcm = np.repeat((0.25 * note(49.0) + 0.25 * note(65.4) + 0.05 * note(1000.0))[:, None], 2, 1).astype(np.float32)      # G1 and C2
+    h = A.listen(pcm)
+    c = A._band_matrix(4096)[1]
+    k, plain = h.lows.shape[1], h.plain()
+    assert plain.shape == h.spec.shape and np.array_equal(plain[:, k:], h.spec[:, k:]) and c[k - 2] < A.LOW_TOP[1] <= c[k - 1], (k, c[k - 1])
+    band = lambda f: int(np.argmin(np.abs(c - f)))
+    now, was = h.spec[6 * 60], plain[6 * 60]
+    dip = lambda s: 1.0 - s[band(49.0) + 1:band(65.4)].min() / min(s[band(49.0)], s[band(65.4)])
+    assert dip(now) > dip(was) + 0.10, f"two notes must be two bars: the dip between them is {dip(now):.2f}, was {dip(was):.2f}"
+
+    x = np.zeros(8 * A.SR)                                             # kicks on whole seconds, over a held bass note
+    for s in range(1, 8):
+        m = (t[:len(x)] >= s) & (t[:len(x)] < s + 0.25)
+        x[m] += np.sin(2 * np.pi * 55 * (t[:len(x)][m] - s)) * np.exp(-(t[:len(x)][m] - s) / 0.05)
+    h = A.listen(np.repeat((x + 0.05 * np.sin(2 * np.pi * 41 * t[:len(x)]))[:, None], 2, 1).astype(np.float32))
+    L = c < 235
+    for s in range(2, 7):                                              # the lows' own rise: half of it on the same frame, give or take one
+        half = [int(np.argmax(w > 0.5 * (w.min() + w.max()))) for w in (z[s * 60 - 12:s * 60 + 8, L].mean(1) for z in (h.spec, h.plain()))]
+        assert abs(half[0] - half[1]) <= 1, f"the kick at {s} s lights the bass bars on frame {half[0]} of 20, it was {half[1]}"
+    quiet = A.listen(np.zeros((3 * A.SR, 2), np.float32))              # silence, and a sound shorter than the long window
+    assert np.isfinite(quiet.spec).all() and np.isfinite(A.listen(pcm[:A.SR // 10]).spec).all()
+
+
+# ------------------------------------------------------------------------------ 5m. the analysis cache
+
+def test_analysis_cache():
+    """The analyses of the versions before this one go at once (nothing reads them; they were 18 of 21 GB in one folder),
+    a later version's and anything that is not the cache's own stay, and this one's and the covers go when unused."""
+    P = importlib.import_module("stviz.preview")
+    cache, pruned = P.CACHE, P._PRUNED
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            P.CACHE, P._PRUNED = Path(d), False
+            now, v = P._CACHE_V, lambda n: f"analysis/v{n}"
+            stay = [f"{v(now)}/heard-new.pkl", f"{v(now + 1)}/heard-later.pkl", "covers/new.png", "analysis/notes.txt", f"{v(now - 1)}/mine.txt", "other/heard-x.pkl"]
+            go = ["analysis/heard-flat.pkl", "analysis/drops-flat.pkl", "analysis/0123.pkl", f"{v(now - 1)}/heard-old.pkl", f"{v(3)}/heard-older.pkl",
+                  f"{v(now)}/heard-unused.pkl", "covers/unused.png", f"{v(now)}/half.tmp"]
+            for f in stay + go:
+                (Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
+                (Path(d) / f).write_bytes(b"x")
+            for f in ("heard-unused.pkl", "half.tmp"):
+                os.utime(Path(d) / v(now) / f, (1e9, 1e9))
+            os.utime(Path(d) / "covers" / "unused.png", (1e9, 1e9))
+            P._prune()
+            left = {str(p.relative_to(d)).replace("\\", "/") for p in Path(d).rglob("*") if p.is_file()}
+            assert left == set(stay), (sorted(left - set(stay)), sorted(set(stay) - left))
+            assert not (Path(d) / v(3)).exists(), "an old version's folder goes with its files"
+    finally:
+        P.CACHE, P._PRUNED = cache, pruned
 
 
 # ------------------------------------------------------------------ 5c. one timeline for every output
@@ -1411,7 +1521,11 @@ def main():
              ("4 title card", test_overlay), ("4b cover", test_cover), ("5 selection", test_selection), ("5c timing", test_timing), ("5c2 drop score", test_scorer), ("5c3 approval", test_approval), ("5c4 kick weights", test_kick_weights), ("5d beat", test_beats), ("5e returns", test_returns), ("5f lifts", test_lifts),
              ("5b channel look", test_channel_look), ("5g a look's clock", test_clock), ("5h particles", test_particles), ("5j voltage", test_voltage), ("5k kintsugi", test_kintsugi), ("5i cover fit", test_cover_fit),
              ("6 pipeline", test_pipeline), ("6b GPU encoding", test_gpu_encoding),
-             ("7 a/v sync", test_sync)]
+             ("5l bass bars", test_bass_bars), ("5m analysis cache", test_analysis_cache),
+             ("5n glasswing, warm covers", test_glasswing_warm), ("7 a/v sync", test_sync)]
+    if sys.argv[1:]:
+        tests = [t for t in tests if t[0].split()[0] in sys.argv[1:]]
+        assert len(tests) == len(set(sys.argv[1:])), f"no such part among {sys.argv[1:]}"
     bad = 0
     for name, fn in tests:
         try:

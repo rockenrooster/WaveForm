@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use eframe::egui::{self, Rect, Vec2};
 use serde_json::json;
 
-use crate::engine::StillItem;
+use crate::engine::{StillItem, Variation};
 use crate::model::Visual;
 use crate::theme::{self, QUIET, R_PANEL};
 use crate::views;
@@ -110,8 +110,8 @@ impl App {
         let ring_h = if rings.is_empty() { 0.0 } else { RING_ROW_H };
         let gallery_h = (ui.available_height() - large_h - 52.0 - ring_h).max(110.0);
         let dim = if self.mode == LookMode::Fits || no_selection { 0.55 } else { 0.0 };
-        // Keep Default's versions in one row even in the smallest window.
-        let cell_width = if self.mode == LookMode::Default { 118.0 } else { 128.0 };
+        // Keep Default's versions in one row even in the smallest window, and four looks to a row there.
+        let cell_width = if self.mode == LookMode::Default || width < 520.0 { 118.0 } else { 128.0 };
         let columns = ((width + 8.0) / cell_width).floor().max(2.0) as usize;
         let tile_w = ((width - 8.0 * (columns as f32 - 1.0) - 14.0) / columns as f32).floor();
         let mut picked_now: Option<String> = None;
@@ -172,6 +172,7 @@ impl App {
 
         // The large picture and its moment.
         ui.add_space(6.0);
+        let mut shuffle = None;
         ui.horizontal(|ui| {
             let title = match &chosen {
                 Some(id) => {
@@ -180,28 +181,47 @@ impl App {
                 }
                 None => "Picked for each song when it is made".to_string(),
             };
-            // A long song title is cut here, not the moments beside it.
-            let room = ui.available_width() - if chosen.is_some() { 220.0 } else { 0.0 };
+            // Shuffle, another variation of the look for this song: not where the engine picks the look, or keeps the song's.
+            let varies = song.as_ref().zip(chosen.as_ref()).filter(|_| self.mode != LookMode::Fits);
+            let earlier = varies.is_some_and(|(s, id)| self.variations.contains_key(&variation_key(&s.title, id)));
+            // A long song title is cut here, not the buttons and the moments beside it.
+            let room = ui.available_width()
+                - if chosen.is_some() { 220.0 } else { 0.0 }
+                - if varies.is_some() { 74.0 } else { 0.0 }
+                - if earlier { 56.0 } else { 0.0 };
             ui.allocate_ui_with_layout(egui::Vec2::new(room.max(60.0), 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.add(egui::Label::new(egui::RichText::new(&title).color(theme::TEXT)).truncate()).on_hover_text(&title);
             });
             // The moments only mean something when there is a picture to show them in.
             if chosen.is_some() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.set_max_width(210.0);
-                    views::segmented(
-                        ui,
-                        &mut self.moment,
-                        &[
-                            (Moment::Calm, "calm", "A quiet part"),
-                            (Moment::Groove, "groove", "A busy part"),
-                            (Moment::Drop, "drop", "Just after the first drop"),
-                        ],
-                        true,
-                    );
+                    ui.allocate_ui_with_layout(egui::vec2(210.0, 32.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        views::segmented(
+                            ui,
+                            &mut self.moment,
+                            &[
+                                (Moment::Calm, "calm", "A quiet part"),
+                                (Moment::Groove, "groove", "A busy part"),
+                                (Moment::Drop, "drop", "Just after the first drop"),
+                            ],
+                            true,
+                        );
+                    });
+                    if varies.is_some() {
+                        let tip = "Another variation of this look for this song. Its video is made with the one shown here (some looks vary only a little)";
+                        if views::button(ui, "Shuffle").on_hover_text(tip).clicked() {
+                            shuffle = Some(true);
+                        }
+                        if earlier && views::button(ui, "Back").on_hover_text("The variation before this one").clicked() {
+                            shuffle = Some(false);
+                        }
+                    }
                 });
             }
         });
+        if let (Some(on), Some(song), Some(id)) = (shuffle, &song, &chosen) {
+            if on { self.shuffle(&song.title, id) } else { self.shuffle_back(&song.title, id) }
+        }
         if let Some(id) = chosen.as_ref().filter(|_| !rings.is_empty()) {
             self.ring_row(ui, id, &rings);
         }
@@ -225,14 +245,47 @@ impl App {
         }
     }
 
+    /// Which variation of look `visual` this song's picture shows, and its video is made with: the one the song keeps, where
+    /// its look is kept (Fits each song), else the one Shuffle was left at, else the song's own first one.
+    pub fn variation(&self, song: &crate::model::Song, visual: &str) -> Variation {
+        if self.mode == LookMode::Fits
+            && let Some(look) = song.look.as_ref().filter(|l| l.main == visual)
+            && let Some(seed) = look.seed
+        {
+            return Variation { seed, ring: look.circle.clone(), palette: look.palette.clone() };
+        }
+        let picked = self.variations.get(&variation_key(&song.title, visual)).and_then(|seeds| seeds.last().copied());
+        Variation { seed: picked.unwrap_or_else(|| first_seed(&song.title, visual)), ..Default::default() }
+    }
+
+    /// Shuffle: another variation of the look for this song, clearly another one. Back takes it back.
+    fn shuffle(&mut self, title: &str, look: &str) {
+        let seeds = self.variations.entry(variation_key(title, look)).or_default();
+        let now = seeds.last().copied().unwrap_or_else(|| first_seed(title, look));
+        seeds.push(next_seed(title, look, now));
+        if seeds.len() > 40 {
+            seeds.remove(0); // far enough to go back
+        }
+    }
+
+    fn shuffle_back(&mut self, title: &str, look: &str) {
+        let key = variation_key(title, look);
+        if let Some(seeds) = self.variations.get_mut(&key) {
+            seeds.pop();
+            if seeds.is_empty() {
+                self.variations.remove(&key);
+            }
+        }
+    }
+
     /// The ring round the cover for look `id`, which can have any of `rings`: Auto (the one that suits each song's
-    /// energy, picked when its video is made, as before there was a choice) or one of them, for every video and picture
+    /// energy, the engine's looks.ring_for: the same in the picture and the video) or one of them, for every video and picture
     /// of that look (Settings' look.rings; a song in the queue keeps the choice it was added with).
     fn ring_row(&mut self, ui: &mut egui::Ui, id: &str, rings: &[String]) {
         let set = self.settings.pointer(&format!("/look/rings/{id}")).and_then(serde_json::Value::as_str);
         let mut value = set.and_then(|s| rings.iter().position(|r| r == s)).map_or(0, |i| i + 1);
         let labels: Vec<String> = rings.iter().map(|r| ring_label(r)).collect();
-        let mut options: Vec<(usize, &str, &str)> = vec![(0, "Auto", "The ring that suits each song's energy, picked when its video is made")];
+        let mut options: Vec<(usize, &str, &str)> = vec![(0, "Auto", "The ring that suits each song's energy: the picture shows the one its video gets")];
         options.extend(labels.iter().enumerate().map(|(i, label)| (i + 1, label.as_str(), "This ring in every video of this look")));
         let mut changed = false;
         ui.add_space(4.0);
@@ -262,8 +315,14 @@ impl App {
         // "Drops in this song" is off when its list is empty (the engine reads [] as "no drops").
         let drops_on = self.switch_shown(&song.title, "drops", song.drops.as_ref().and_then(serde_json::Value::as_array).is_none_or(|list| !list.is_empty()));
         ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            ui.allocate_ui_with_layout(egui::vec2(150.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        // The title takes what the rest of the row (its width a frame ago) leaves of the column. The row was wider than the
+        // smallest window's column, which then ran out under the next one, its right edge cut off.
+        let width = ui.available_width();
+        let gap = if width < 520.0 { 6.0 } else { 14.0 };
+        let rest_id = egui::Id::unique("the switches beside the song's title");
+        let rest = ui.data(|d| d.get_temp::<f32>(rest_id)).unwrap_or(430.0);
+        let row = ui.horizontal(|ui| {
+            let title = ui.allocate_ui_with_layout(egui::vec2((width - rest).clamp(40.0, 150.0), 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.add(egui::Label::new(egui::RichText::new(&song.title).font(theme::small()).color(QUIET)).truncate())
                     .on_hover_text(format!("{}: its drops and lyrics", song.title));
             });
@@ -288,7 +347,7 @@ impl App {
                 self.close_lyrics();
                 self.open_drops();
             }
-            ui.add_space(14.0);
+            ui.add_space(gap);
             let has = song.lyrics.is_some();
             let mut lyrics_on = has && self.switch_shown(&song.title, "lyrics", song.lyrics_on);
             let toggle = ui.add_enabled_ui(has, |ui| views::toggle(ui, &mut lyrics_on, "Lyrics")).inner;
@@ -321,7 +380,7 @@ impl App {
             if edit.on_hover_text(tip).clicked() {
                 self.open_lyrics();
             }
-            ui.add_space(14.0);
+            ui.add_space(gap);
             // No switch: a song always has colours, its own or each look's, and reacts as Settings say or its own way.
             // "Colors…" until it also held the cover's size and the vignette (2026-12-15).
             let own = crate::colors::Own::from_value(song.colors.as_ref());
@@ -339,7 +398,9 @@ impl App {
             if ui.add(egui::Button::new(label)).on_hover_text(tip).clicked() {
                 self.open_colors();
             }
+            title.response.rect.right()
         });
+        ui.data_mut(|d| d.insert_temp(rest_id, row.response.rect.right() - row.inner));
     }
 
     /// A switch as just flipped, until the song list says the same (or 6 s have passed: the save failed, and the list
@@ -393,8 +454,12 @@ impl App {
     pub fn still(&self, song: &crate::model::Song, visual: &str, moment: Moment) -> PathBuf {
         let root = self.engine.as_ref().map(|e| e.location.root.clone()).unwrap_or_default();
         let setting = |path: &str| self.settings.pointer(path).map_or(String::new(), |v| v.to_string());
+        let with = self.variation(song, visual);
         let look = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{:.4}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            with.seed, // which variation of the look, and the ring and colours of one the song keeps
+            with.ring.as_deref().unwrap_or(""),
+            with.palette.as_deref().unwrap_or(""),
             setting("/look/emblem_colors"),
             setting("/look/badge"), // the Default looks' badge
             setting("/look/badge_recolor"), // a badge in each look's colours, or its own
@@ -454,7 +519,8 @@ impl App {
             if out.is_file() {
                 self.ready.insert(out);
             } else if ask {
-                items.push(StillItem { look: visual, at: moment.word().to_string(), out, colors: self.colors_for(song) });
+                let with = self.variation(song, &visual);
+                items.push(StillItem { look: visual, at: moment.word().to_string(), out, colors: self.colors_for(song), with });
             } else {
                 self.absent.insert(out); // looked for once; asked for when asking is possible again
             }
@@ -471,6 +537,27 @@ impl App {
             engine.stills(&song.file, items);
         }
     }
+}
+
+/// Where App::variations keeps a song's variations of a look.
+fn variation_key(title: &str, look: &str) -> String {
+    format!("{title}|{look}")
+}
+
+/// A variation as the engine takes it: 0..1, four decimals (looks.Look's seed), always the same for the same text.
+fn seed_of(text: &str) -> f64 {
+    (crate::cache::fnv(text) % 10_000) as f64 / 10_000.0
+}
+
+/// The variation of a look a song starts with: its own, so that songs made with one look do not all come out alike, and
+/// the same every time, so that the picture is the video.
+fn first_seed(title: &str, look: &str) -> f64 {
+    seed_of(&variation_key(title, look))
+}
+
+/// The one Shuffle goes to from `now`: at least a tenth away, as near ones look alike.
+fn next_seed(title: &str, look: &str, now: f64) -> f64 {
+    (0..1000).map(|k| seed_of(&format!("{title}|{look}|{now:.4}|{k}"))).find(|x| (x - now).abs() >= 0.1).unwrap_or(0.5)
 }
 
 /// The Ring row's height with the space above it, taken from the gallery so the large picture keeps its size.

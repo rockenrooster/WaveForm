@@ -182,7 +182,7 @@ def source_drops(h, trace=None) -> list[tuple]:
     """The finder's own drops as it found them, before anything is rounded: [(start tick, end tick, main, confidence,
     reason)] at analyze.RATE, the ones drop_part keeps (none in the 2 s after the music; ends cut at it)."""
     ev = {}
-    raw = A._drops_from(h.secs, h.drums, *h.curves, A.RATE, evidence=ev, spec=h.spec, **({"trace": trace} if trace is not None else {}))
+    raw = A._drops_from(h.secs, h.drums, *h.curves, A.RATE, evidence=ev, spec=h.plain(), **({"trace": trace} if trace is not None else {}))
     out = []
     for d in raw:
         a, b, main = int(d[0]), int(d[1]), bool(d[2])
