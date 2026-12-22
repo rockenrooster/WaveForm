@@ -290,6 +290,12 @@ impl App {
             }
         }
         let default = self.default_look(info);
+        // The look asked for, whose picture each song shows: its video is that variation of it.
+        let asked = match self.mode {
+            LookMode::Fits => None,
+            LookMode::Default => Some(default.clone()),
+            LookMode::Pick => Some(self.picked.clone()),
+        };
         for title in titles {
             let song = info.songs.iter().find(|s| &s.title == title);
             let at = if update { self.queue.iter().rposition(|q| &q.title == title) } else { None };
@@ -309,8 +315,9 @@ impl App {
                     None => name(&self.picked),
                 },
             };
+            let seed = asked.as_ref().zip(song).map(|(look, song)| self.variation(song, look).seed);
             let item =
-                crate::model::Queued { title: title.clone(), look: look.clone(), look_words, redo, quality: quality.clone(), settings: settings.clone() };
+                crate::model::Queued { title: title.clone(), look: look.clone(), look_words, redo, quality: quality.clone(), settings: settings.clone(), seed };
             match at {
                 Some(i) => self.queue[i] = item,
                 None => self.queue.push(item),

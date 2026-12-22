@@ -203,6 +203,7 @@ class Job:
     look: str | None        # a visual asked for, by scene id; None: each song gets the one that fits it
     redo: str               # songs that already have a video: "skip", "new" (again, with a new look) or "keep" (again, as they are)
     quality: str            # a key of config.toml [quality]
+    seed: float | None = None    # the variation of the look asked for, 0..1 (the app: the one its picture shows); None: each song draws one
 
 
 def _list_songs(songs: list[Path], done: set, songs_dir: Path, out_dir: Path) -> None:
@@ -396,7 +397,7 @@ def run(job: Job, cfg: dict, out_dir: Path, done: set, confirm: bool = False, em
                 if saved is None:
                     if keeps:
                         print("      no usable saved look: picking a new one")
-                    look = choose(song.stem, bool(f.drops), cfg, state, rng, mood=mood(), want=want)
+                    look = choose(song.stem, bool(f.drops), cfg, state, rng, mood=mood(), want=want, seed=job.seed)
                 else:                                                # same scene and seed, today's settings for the rest
                     look = keep(saved, song.stem, bool(f.drops), cfg, state, rng, mood=saved.mood or mood())
                     if look.main != saved.main:
@@ -495,7 +496,7 @@ def main(argv=None) -> int:
     songs_dir, out_dir = (Path(cfg["songs_dir"]) if cfg["songs_dir"] else None), ROOT / cfg["output_dir"]   # an absolute output_dir wins
 
     bad = _preflight(cfg, songs_dir, cfg["video"]["quality"])
-    songs = sorted((p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS),
+    songs = sorted(config.one_a_title(p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS),
                    key=lambda p: p.name.lower()) if songs_dir and songs_dir.is_dir() else []
     if not bad and not songs:
         bad.append(f"No songs ({' '.join(EXTS)}) in {songs_dir}")

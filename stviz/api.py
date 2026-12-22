@@ -25,6 +25,8 @@ A job (render):
      "redo": "skip" | "new" | "keep",                         songs that have a video: leave, again with a new look, again as they are
                                                                (a new video beside the old: "Song (Opal).mp4", never over it)
      "quality": "draft" | "standard" | "high",                optional, default: the settings'
+     "seed": 0.4821,                                          optional, with a "look": the variation of it, 0..1, as a `still` with
+                                                               that seed shows it, its ring too; else each song draws its own
      "settings": {...}}                                       optional: this run only, same shape as config.toml / user.json
 
 Events (render), in order: plan, then per song: song, look, progress..., done | failed; and end, always last.
@@ -152,15 +154,13 @@ def _world(cfg: dict):
     EXTS = config.EXTS
     # songs_dir "" is no folder at all (the app's Clear): only the songs added from elsewhere are listed.
     songs_dir, out_dir = (Path(cfg["songs_dir"]) if cfg["songs_dir"] else None), config.ROOT / cfg["output_dir"]
-    songs = [p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS] if songs_dir and songs_dir.is_dir() else []
+    songs = config.one_a_title(p for p in songs_dir.iterdir() if p.is_file() and p.suffix.lower() in EXTS) if songs_dir and songs_dir.is_dir() else []
     # Songs added from anywhere (dropped on the app), only read like the folder's. A title the folder has already
     # stays the folder's; a file in the videos folder is left out (its video would be written over it).
     have = {s.stem.lower() for s in songs}
-    for name in cfg.get("added_songs") or []:
-        p = Path(os.path.expanduser(str(name)))
-        if p.is_file() and p.suffix.lower() in EXTS and p.stem.lower() not in have and not config.inside(p, out_dir):
-            songs.append(p)
-            have.add(p.stem.lower())
+    added = (Path(os.path.expanduser(str(name))) for name in cfg.get("added_songs") or [])
+    songs += config.one_a_title(p for p in added if p.is_file() and p.suffix.lower() in EXTS and p.stem.lower() not in have
+                                and not config.inside(p, out_dir))
     songs.sort(key=lambda p: p.name.lower())
     done = config.made(out_dir, songs)                               # {song: its video}: the song's own, or another of it
     return songs_dir, out_dir, songs, done
@@ -342,19 +342,31 @@ def render(job: dict) -> int:
         raise ValueError('"redo" must be skip, new or keep')
     if look and redo == "keep":
         raise ValueError('"redo": "keep" keeps each song\'s saved look; "look" asks for another. Use one of them.')
+    seed = _seed(job.get("seed"))
     with quiet():
-        return run(Job(sel, look, redo, quality), cfg, out_dir, done, emit=say)
+        return run(Job(sel, look, redo, quality, seed), cfg, out_dir, done, emit=say)
+
+
+def _seed(x) -> float | None:
+    """A look's variation as a request gives it: 0..1, kept to the four decimals a look has (looks.Look); None: none given."""
+    if x is None:
+        return None
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or not 0.0 <= x <= 1.0:
+        raise ValueError('"seed" must be a number from 0 to 1')
+    return round(float(x), 4)
 
 
 def still(req: dict) -> int:
     """{"song": title, "look": visual id | "default", "at": "calm" | "groove" | "drop" | seconds, "width": 960,
-    "height": 540, "ring": "auto", "out": "file.png" | "file.jpg"} -> {"path", "look", "at"}
+    "height": 540, "ring": "auto", "seed": 0.37, "out": "file.png" | "file.jpg"} -> {"path", "look", "at", "ring", "seed"}
 
     Several pictures of one song in one go (the app's gallery): "items": [{"look", "at", "out"}, ...] instead of
     look/at/out. The song is analysed and the GPU set up once; one {"path", "look", "at"} line per picture as it is
     written, in order. A picture that fails gives {"path": null, "look", "at", "message"} and the rest go on.
     An item's "colors" are the song's own colours for that picture (null: none), in place of the saved ones (the app's
-    Colours sheet shows them before they are saved)."""
+    Colours sheet shows them before they are saved). Its "seed" is the variation of the look (0..1): the picture is then
+    the video that a `render` with this look and seed makes, its ring too. Its "ring" (a style, "circle_spikes" or "spikes")
+    and "palette" are those of a look the song keeps (`info`'s "look"), where the look still has them."""
     _still_batch(req, {})
     return 0
 
@@ -482,7 +494,7 @@ def _still_batch(req: dict, state: dict) -> None:
     man, colors = gl.manifest(), cfg["look"].get("emblem_colors", "cover")
     if "ring" not in req and not cfg["look"].get("circle", True):
         a.ring = "none"
-    a.asked_ring = a.ring                                            # "auto": each look's own ring ([look] rings), else its first
+    a.asked_ring, a.asked_seed = a.ring, a.seed                      # "auto": each look's own ring ([look] rings), else its first
     saved = (cfg.get("colors") or {}).get(song.name)
     lrc = lyr.path_for(gl.ROOT, song.name)
     lines = lyr.parse_lrc(lyr.read_text_any(lrc), song.f.duration) if timing.wanted(cfg, song.name) and lrc.is_file() else []
@@ -514,11 +526,23 @@ def _still_item(it, req, cfg, man, colors, saved, a, eng, song, lines, ahead) ->
                 memo.setdefault(key, value)
         if "palette" not in req:
             a.palette = colors if kind == "emblem" else "cover"
+            if kind == "emblem" and it.get("palette") in ("cover", "emblem"):    # a kept channel look keeps the colours it was made with
+                a.palette = it["palette"]
+        seed = _seed(it.get("seed"))
+        a.seed = a.asked_seed if seed is None else seed
         a.tuning = cover.tuning(it["colors"] if "colors" in it else saved)
         with quiet():
             world = preview._load(eng, scene)
-            own = (cfg["look"].get("rings") or {}).get(scene)          # the ring chosen for this look, as a render uses it
-            a.ring = own if a.asked_ring == "auto" and own in world.rings else a.asked_ring
+            a.ring = a.asked_ring
+            if a.asked_ring == "auto":                                 # the ring its video has: the kept look's own, the one chosen for
+                kept = str(it.get("ring") or "").removeprefix("circle_")    # this look, or the one that goes with the seed
+                own = (cfg["look"].get("rings") or {}).get(scene)
+                if kept in world.rings:
+                    a.ring = kept
+                elif own in world.rings:
+                    a.ring = own
+                elif seed is not None:
+                    a.ring = looks.ring_for(scene, cfg, preview.song_mood(song), seed).removeprefix("circle_")
             if eng.lyrics is not None:
                 eng.lyrics.release()                                    # the engine may stay for the next request
             eng.lyrics, eng.layout = None, (0.0, 1.0)
@@ -528,7 +552,7 @@ def _still_item(it, req, cfg, man, colors, saved, a, eng, song, lines, ahead) ->
                 eng.layout = lyr.LAYOUT if cfg["look"].get("lyrics_room", True) else (0.0, 1.0)
             img = preview.shot(eng, song, world, preview._frame_index(song.f, at), a)
             preview._save(img, Path(it["out"]))
-        say({"path": str(it["out"]), "look": scene, "at": at})
+        say({"path": str(it["out"]), "look": scene, "at": at, "ring": world.rings[0] if a.ring == "auto" else a.ring, "seed": a.seed})
     except Exception as e:                                           # a scene that does not compile, a full disk
         say({"path": None, "look": scene, "at": at, "message": str(e)})
 
@@ -683,6 +707,9 @@ def settings(given: dict) -> int:
         if old.get(kept):                                         # song (drops and the finder's they keep as found, lyrics off,
                                                                   # their styles, ( ) left out, colours): it stays
             new[kept] = old[kept]
+    look = old.get("look")
+    if isinstance(look, dict) and look.get("pin"):                # songs always made with one look ([look.pin]): set by hand in
+        new.setdefault("look", {})["pin"] = look["pin"]           # that file only, no screen has them, so a save must not lose them
     _write_user(new)
     say({"saved": str(path), "settings": _settings(config.load())})
     return 0

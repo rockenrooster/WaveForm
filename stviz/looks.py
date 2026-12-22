@@ -109,6 +109,27 @@ def pick_circle(cfg: dict, state: dict, rng, mood=None, main: str | None = None)
     return pick
 
 
+def _chance(text: str) -> float:
+    """A number 0..1 that is always the same for the same text (FNV-1a, 64 bits)."""
+    h = 0xCBF29CE484222325
+    for b in text.encode("utf-8"):
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h / 2.0 ** 64
+
+
+def ring_for(main: str, cfg: dict, mood, seed: float) -> str:
+    """The ring a look asked for with a seed gets: a picture of it and its video must have the same one, so it follows from
+    the look, the song's mood and the seed alone (pick_circle draws lots and remembers the songs before). The ring chosen
+    for the look when it lists it; else the style whose energy is near the song's, the seed deciding between near ones."""
+    man = gl.manifest()
+    ids = ring_ids(main, cfg, man)
+    own = f"circle_{(cfg['look'].get('rings') or {}).get(main)}"
+    if own in ids:
+        return own
+    energy = mood[0] if mood else 0.5
+    return max(ids, key=lambda k: math.exp(-0.5 * (((man[k]["energy"] - 1) / 2 - energy) / 0.3) ** 2) * (0.7 + 0.6 * _chance(f"{k}|{seed:.4f}")))
+
+
 def visuals(man: dict | None = None) -> list[str]:
     """The visuals a look can be asked for by name: every world, new worlds waiting for the owner (role
     "pick": never picked by the program yet), the channel looks (role "optin": the default and its
@@ -165,10 +186,13 @@ def _pin(title: str, cfg: dict, man: dict) -> str | None:
     return pin
 
 
-def choose(title: str, has_drops: bool, cfg: dict, state: dict, rng, mood=None, want: str | None = None) -> Look:
+def choose(title: str, has_drops: bool, cfg: dict, state: dict, rng, mood=None, want: str | None = None,
+           seed: float | None = None) -> Look:
     """state holds the shuffle bags and the recently used scenes; mutated.
     mood: (energy, brightness) from mood.place, or None to draw from the shuffle bag.
-    want: a scene id that was asked for (resolve): that visual, whatever the song and its pin."""
+    want: a scene id that was asked for (resolve): that visual, whatever the song and its pin.
+    seed: with want, the variation of it that was asked for (the app: the one its picture shows), and the ring that goes
+    with it (ring_for). None: one drawn here."""
     man, only = gl.manifest(), cfg["look"]["scenes"]
     allowed = lambda k: not only or k in only
     mains = [k for k, m in man.items() if "main" in m["roles"] and allowed(k)]
@@ -195,6 +219,8 @@ def choose(title: str, has_drops: bool, cfg: dict, state: dict, rng, mood=None, 
                     and d["energy"] >= m["energy"] and d["family"] != m["family"]]
         if partners:
             drop = rng.choice(partners)
+    if want and seed is not None:
+        return Look(main, drop, palette, round(seed, 4), ring_for(main, cfg, mood, round(seed, 4)), list(mood) if mood else None)
     return Look(main, drop, palette, round(rng.random(), 4), pick_circle(cfg, state, rng, mood, main),
                 list(mood) if mood else None)
 

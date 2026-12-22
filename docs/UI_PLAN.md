@@ -44,7 +44,7 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 |---|---|---|
 | `info` | none | one object: `api`, `root`, `songs_dir`, `output_dir`, `songs[]`, `visuals[]`, `default`, `quality`, `qualities{}`, `estimate{}`, `settings{}`, `problems[]`, `free_bytes` (on the videos folder's drive) |
 | `render` | a job | events, one per line (below) |
-| `still` | `{"song", "look", "at", "width", "height", "out"}`, or `"items": [{"look", "at", "out"}]` for several pictures of one song in one process | `{"path", "look", "at"}` per picture (`"path": null` and a `message` when one fails) |
+| `still` | `{"song", "look", "at", "width", "height", "out"}`, or `"items": [{"look", "at", "out", "seed", "ring", "palette"}]` for several pictures of one song in one process. `seed` (0..1): the variation of the look; the picture is the video a `render` with that look and seed makes, its ring too. `ring` and `palette`: those of a look the song keeps | `{"path", "look", "at", "ring", "seed"}` per picture (`"path": null` and a `message` when one fails) |
 | `stills` | `still` requests, one JSON object a line, as they come, for any song (the app's picture lane) | each answered as `still` answers it, then `{"event":"batch"}`; a request that fails says `{"event":"error","message"}` first. The graphics and every scene compiled stay from one request to the next, and the song's analysis, cover and the pictures made of the cover while the song is the same; each is made again when the song's file, its drops (or a setting that changes its analysis), a shader or the size changes. While nothing is asked it gets ready (the graphics, then the scenes compiled one at a time); it reads stdin only when a line has come. The end of stdin ends it |
 | `covers` | `{"out_dir", "size"}` | `{"title", "path"}` per song, then `{"event":"end","count"}` |
 | `settings` | settings object | `{"saved", "settings"}`: user.json keeps what differs from config.toml (so a later default still arrives) and what was chosen before until it is changed back to the default, and the drops placed in the app; a quality or default look that no longer exists is let go; a videos folder in the songs folder is refused |
@@ -56,7 +56,8 @@ parse it. Exit code 0 done, 1 could not start or a song failed, 2 the request wa
 | `lyrics` | `{"song"}` and a change: `text`, `on`, `style`, `skip_parens`, `time`, `timing: {"lines"}` (a timing by hand), `forget_timing` | the song's lyrics as they stand: `lines`, `timed` (auto, hand, own or null), `timed_lines` (every line with `t0` or null, `words`, `end`, `check`), `written_lines`, `marked`, `before`, ... (the docstring of `stviz/api.py lyrics`) |
 
 `info.songs[]`: `title`, `file`, `done` (has a video), `video` (its path or null), `look` (the saved look or
-null: `main`, `circle`, `palette`, `seed`), `drops` (the owner's list for the song or null).
+null: `main`, `circle`, `palette`, `seed`), `drops` (the owner's list for the song or null). One row a title: of a song
+there in two formats, the better file.
 `info.songs[].seconds`: the song's length (ffprobe, cached in `.cache/durations.json`). `info.estimate{quality}`:
 `mb_per_s` and `render_x` (render seconds per second of music), for the summary before a render.
 `info.visuals[]`: `id`, `title`, `kind` (`default`, `channel`, `world`, `pick`: new, shown in Pick only until approved, `legacy`), `family`, `rings`, `energy`.
@@ -69,6 +70,7 @@ A job:
      "look": "random" | "default" | "<visual id>",
      "redo": "skip" | "new" | "keep",
      "quality": "draft" | "standard" | "high",
+     "seed": 0.4821,                      optional, with a "look": the variation its picture showed (`still`); else drawn
      "settings": { ...this run only, same shape as the settings object... }}
 
 `redo` is about songs that already have a video: leave them, make them again with a new look, or make them again
@@ -335,7 +337,7 @@ Additions beyond the plan: the Drops sheet; the `estimate`, `timeline`, `drops` 
 
 ## 7. Rules that hold for the whole project
 
-They are in `HANDOFF.md` and `CLAUDE.md`; the ones the app can trip over:
+They are in `CLAUDE.md`; the ones the app can trip over:
 
 - The songs folder (`songs_dir`) is read-only. The app shows it and reads it; it never writes, renames or deletes
   there, and a folder picker for it must not create folders.

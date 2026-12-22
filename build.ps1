@@ -52,6 +52,26 @@ function Get-Pinned([string]$Url, [string]$File, [string]$Sha256, [string]$Cache
     $path
 }
 
+# config.toml as an installed copy gets it: this folder's, without what is this channel's own. Its drop lists and pinned
+# looks are kept by a song's title alone, so they put its drops on anyone's song of the same name ("Cosmic", "Weightless");
+# its artist name went on everyone's title card, and its songs folder was the first thing a new user was told is missing.
+# Videos go to the user's Videos folder, not the app's own (Settings changes all of these; user.json holds the choices).
+function Get-InstalledConfig([string]$Text) {
+    $own = $false
+    $kept = foreach ($line in $Text -split '\r?\n') {
+        if ($line -match '^\s*\[') { $own = $line -match '^\s*\[(drops|look\.pin)\]' }
+        if ($own -or $line -match '^(preview|review|stress)_song\s*=') { continue }    # (the last: the developers' tools' songs)
+        $line
+    }
+    $config = $kept -join "`n"
+    foreach ($set in @(@("songs_dir", ""), @("output_dir", "~/Videos/WaveForm"), @("artist", ""))) {
+        $pattern = "(?m)^($($set[0])\s*=\s*)`"[^`"]*`""
+        if ([regex]::Matches($config, $pattern).Count -ne 1) { throw "config.toml has no one $($set[0]) line to set for the installed copy." }
+        $config = [regex]::Replace($config, $pattern, "`${1}`"$($set[1])`"")
+    }
+    $config
+}
+
 function Write-SignedUpdateManifest([string]$Version, [string]$SetupPath, [string]$ManifestPath, [string]$SignaturePath) {
     $setup = Get-Item $SetupPath
     # Releases are tagged v<version>; the app accepts no other tag or asset name.
@@ -165,12 +185,8 @@ Copy-Item $builtExe $stage
 foreach ($file in "config.toml", "palettes.json", "requirements.txt", "README.md", "LICENSE", "THIRD-PARTY-NOTICES.md") {
     Copy-Item (Join-Path $root $file) $stage
 }
-# An installed copy keeps its videos in the user's Videos folder, not in the app's own folder (Settings changes it).
 $stagedConfig = Join-Path $stage "config.toml"
-$configText = [IO.File]::ReadAllText($stagedConfig)
-$installedConfig = $configText -replace '(?m)^output_dir\s*=\s*"[^"]*"', 'output_dir   = "~/Videos/WaveForm"'
-if ($installedConfig -eq $configText) { throw "config.toml has no output_dir line to set for the installed copy." }
-[IO.File]::WriteAllText($stagedConfig, $installedConfig, [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($stagedConfig, (Get-InstalledConfig ([IO.File]::ReadAllText($stagedConfig))), [Text.UTF8Encoding]::new($false))
 foreach ($dir in "stviz", "shaders", "assets") {
     Copy-Item (Join-Path $root $dir) $stage -Recurse
 }
@@ -212,6 +228,9 @@ try {
     $probe = & (Join-Path $python "python.exe") -X utf8 -c "import numpy, PIL, moderngl, glcontext, stviz.api, shutil, sys; assert shutil.which('ffmpeg') and shutil.which('ffprobe'); print(sys.version.split()[0], numpy.__version__)"
     if ($LASTEXITCODE -ne 0) { throw "The bundled engine does not start." }
     Write-Host "Bundled engine: Python $probe" -ForegroundColor Cyan
+    # What a new user starts with: nothing of this channel's own, and settings the engine accepts.
+    & (Join-Path $python "python.exe") -X utf8 -c "from stviz import api, config; c = config.load(user=False); own = [c['songs_dir'], c['title']['artist'], c.get('drops'), c['look'].get('pin')]; bad = api.checks(); assert not any(own) and not bad, (own, bad)"
+    if ($LASTEXITCODE -ne 0) { throw "The installed copy's config.toml is not a new user's: see above." }
 }
 finally { Pop-Location }
 Get-ChildItem $stage -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force

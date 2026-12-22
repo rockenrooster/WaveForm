@@ -34,6 +34,12 @@ HIST = 256        # spectrum history rows handed to shaders, one row per 1/60 s 
 WAVE_N = 1024     # waveform points per frame (2048 samples decimated x2, ~43 ms)
 FINE = 240        # the drum hits are read at this many frames a second, whatever the video's rate (_hits)
 FINE_HOP = SR // FINE
+# The bass end of the spectrum picture (_bass_apart). One 85 ms window tells apart notes 12 Hz and more from each other: a
+# third of the bands (30-235 Hz) read 18 numbers between them, and the bass bars of every look rose and fell as one lump.
+LOWS = 0.5                          # how far those bars go toward the long window's reading: 0 as they were, 1 all the way. The owner, shown
+                                    # both ends in two looks (2026-12-21): "do an 'in between'"
+LOW_RATE, LOW_FFT = 1500, 512       # the long window: the sound at 1500 Hz, 512 samples of it: a third of a second
+LOW_TOP = (198.0, 300.0)            # Hz: under the first all of LOWS, from the second on nothing changes
 
 SCALARS = ("bass", "mid", "high", "level", "energy", "kick", "hit",
            "kick_acc", "hit_acc", "flow", "drop", "build", "impact", "loud")
@@ -134,6 +140,7 @@ class Heard:
     n: int                    # ticks (1 / RATE s) in the file
     n_out: int                # ticks to render (trailing silence trimmed)
     spec: np.ndarray          # Features.spec, [n_out, N_BANDS] at RATE
+    lows: np.ndarray          # its first bands as one window reads them, before _bass_apart: what the drop finder was tuned on (plain)
     s: dict                   # the CONTINUOUS scalars at RATE
     hits: np.ndarray          # the picture's drum hits (_hits): Features.hits with the time in FINE frames
     onsets: np.ndarray        # [k, 2] the high band's onsets (tick, strength 0.3..1): u_hit and hit_acc
@@ -143,6 +150,11 @@ class Heard:
     _pcm: np.ndarray
     _lp: np.ndarray
     _peak: float
+
+    def plain(self) -> np.ndarray:
+        """The spectrum as the drop finder reads it: one window for every band. What the picture's bass bars show never
+        moves a drop."""
+        return np.concatenate([self.lows, self.spec[:, self.lows.shape[1]:]], 1)
 
 
 DROP_SCALARS = ("drop", "build", "impact")      # the scalars the drops make (project, from drop_part's events)
@@ -193,6 +205,41 @@ def _band_matrix(n_fft, fmin=30.0, fmax=16000.0):
         W[k] = np.clip(np.minimum((freqs - lo) / (c - lo), (hi - freqs) / (hi - c)), 0, None)
         W[k] /= W[k].sum()
     return W, edges[1:-1]
+
+
+def _low_spectrum(mono, n):
+    """|STFT|^2 of the bass alone, [n, LOW_FFT / 2 + 1], frame i centred on tick i as _stft's are. The sound is taken down
+    to LOW_RATE first (a 321-tap low-pass, flat to 400 Hz), so the long window costs next to nothing."""
+    step, half = SR // LOW_RATE, 160
+    k = (np.sinc(np.arange(-half, half + 1) * 0.8 / step) * np.hanning(2 * half + 1)).astype(np.float32)
+    k /= k.sum()
+    low = np.lib.stride_tricks.sliding_window_view(np.pad(mono, (half, half + step)), 2 * half + 1)[::step] @ k
+    hop = HOP // step
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(low, (LOW_FFT // 2, LOW_FFT + hop)), LOW_FFT)[:n * hop:hop]
+    return np.abs(np.fft.rfft(frames * np.hanning(LOW_FFT).astype(np.float32), axis=1)) ** 2
+
+
+def _bass_apart(bands, centers, S):
+    """The bass bands' levels, dB [ticks, bands under LOW_TOP], with its notes told apart. bands: every band's power as the
+    85 ms window reads it; S: _low_spectrum. How loud the bass is stays that window's, so a kick comes when it always did;
+    how it is shared out among the bands goes LOWS of the way (in dB) to what the long window hears."""
+    top = int(np.searchsorted(centers, LOW_TOP[1]))
+    low = S @ _band_matrix(SR // LOW_RATE * LOW_FFT)[0][:top, :S.shape[1]].T          # (the same bins: 1500 / 512 = 48000 / 16384 Hz)
+    share = low / np.maximum(low.sum(1, keepdims=True), 1e-20)
+    now = 10 * np.log10(bands[:, :top] + 1e-12)
+    apart = 10 * np.log10(bands[:, :top].sum(1, keepdims=True) * share + 1e-12)
+    return now + LOWS * np.clip(np.log2(LOW_TOP[1] / centers[:top]) / np.log2(LOW_TOP[1] / LOW_TOP[0]), 0, 1) * (apart - now)
+
+
+def _picture(db, ref_g):
+    """Band levels in dB as the spectrum picture shows them, 0..1: each band against its own loud level (mostly) and the
+    song's (ref_g), up at once and down over 0.14 s, a little of its neighbours in each."""
+    ref_k = np.maximum(np.percentile(db, 98, axis=0), ref_g - 25)   # cap per-band boost (empty bands)
+    ref = 0.6 * ref_k + 0.4 * ref_g          # mostly per-band so every band dances, some true balance kept
+    spec = np.clip((db - ref + 40) / 40, 0, 1) ** 1.5
+    spec = _env(spec, RATE, 0.0, 0.14)
+    spec[:, 1:-1] = 0.2 * spec[:, :-2] + 0.6 * spec[:, 1:-1] + 0.2 * spec[:, 2:]
+    return spec
 
 
 def _env(x, fps, attack, release):
@@ -1362,25 +1409,29 @@ def listen(pcm: np.ndarray, trim: bool = True) -> Heard:
         beat_job = pool.submit(_hits, mono)
         short_job = pool.submit(_stft, mono, 2048, hop, n)
         lp_job = pool.submit(np.convolve, mono, np.ones(96, np.float32) / 96, "same")
-        return _listened(pcm, trim, hop, mono, n, short_job, beat_job, lp_job)
+        low_job = pool.submit(_low_spectrum, mono, n)
+        return _listened(pcm, trim, hop, mono, n, short_job, beat_job, lp_job, low_job)
 
 
-def _listened(pcm, trim, hop, mono, n, short_job, beat_job, lp_job) -> Heard:
-    """listen()'s work, the short window's spectrum, the picture's drum hits and the low-passed signal coming from
-    short_job, beat_job and lp_job."""
+def _listened(pcm, trim, hop, mono, n, short_job, beat_job, lp_job, low_job) -> Heard:
+    """listen()'s work, the short window's spectrum, the picture's drum hits, the low-passed signal and the bass's own
+    spectrum coming from short_job, beat_job, lp_job and low_job."""
     fps = RATE
     # --- long window: spectrum picture and band levels ------------------------------------
     NF = 4096
     pw = _stft(mono, NF, hop, n) ** 2
     freqs = np.fft.rfftfreq(NF, 1 / SR)
     W, centers = _band_matrix(NF)
-    db = 10 * np.log10(pw @ W.T + 1e-12) + 3.0 * np.log2(centers / 1000.0)   # +3 dB/oct tilt
+    bands, tilt = pw @ W.T, 3.0 * np.log2(centers / 1000.0)                  # +3 dB/oct tilt
+    db = 10 * np.log10(bands + 1e-12) + tilt
     ref_g = np.percentile(db, 98)
-    ref_k = np.maximum(np.percentile(db, 98, axis=0), ref_g - 25)   # cap per-band boost (empty bands)
-    ref = 0.6 * ref_k + 0.4 * ref_g          # mostly per-band so every band dances, some true balance kept
-    spec = np.clip((db - ref + 40) / 40, 0, 1) ** 1.5
-    spec = _env(spec, fps, 0.0, 0.14)
-    spec[:, 1:-1] = 0.2 * spec[:, :-2] + 0.6 * spec[:, 1:-1] + 0.2 * spec[:, 2:]
+    spec = _picture(db, ref_g)
+    # The bass bars told apart: the bands under LOW_TOP, and the one after them, which has some of the last of them in it
+    # (_picture needs the band after that to work it out). Every band above is as it was, to the bit.
+    apart = _bass_apart(bands, centers, low_job.result())
+    k = apart.shape[1]
+    lows = spec[:, :k + 1].astype(np.float32)
+    spec[:, :k + 1] = _picture(np.concatenate([apart + tilt[:k], db[:, k:k + 2]], 1), ref_g)[:, :k + 1]
 
     def level(lo, hi, rng):
         d = 10 * np.log10(pw[:, (freqs >= lo) & (freqs < hi)].mean(1) + 1e-12)
@@ -1431,7 +1482,7 @@ def _listened(pcm, trim, hop, mono, n, short_job, beat_job, lp_job) -> Heard:
     pad = 4096
     lp = lp_job.result()                                          # np.convolve(mono, np.ones(96, np.float32) / 96, "same")
     return Heard(
-        n=n, n_out=n_out, spec=spec[:n_out].astype(np.float32), s=s,
+        n=n, n_out=n_out, spec=spec[:n_out].astype(np.float32), lows=np.ascontiguousarray(lows[:n_out]), s=s,
         hits=np.ascontiguousarray(beat[frames_at(beat[:, 0], FINE, RATE) < n_out]), onsets=onsets[onsets[:, 0] < n_out],
         secs=secs, drums=hits, curves=_drop_curves(pw, freqs),
         _pcm=np.pad(pcm, ((pad, pad + hop), (0, 0))), _lp=np.pad(lp, (pad, pad + hop)),
@@ -1450,7 +1501,7 @@ def drop_part(h: Heard, drops_at=None, find_drops: bool = True, trace=None, kept
     end tick and the next one's start tick (what a list that keeps them saves: kept)."""
     n_out = h.n_out
     evidence = {} if drops_at is None else None                  # how sure the finder is: of its own drops only
-    found = _drops_from(h.secs, h.drums, *h.curves, RATE, pins=drops_at, trace=trace, evidence=evidence, spec=h.spec,
+    found = _drops_from(h.secs, h.drums, *h.curves, RATE, pins=drops_at, trace=trace, evidence=evidence, spec=h.plain(),
                         kept=kept if drops_at is not None else None) if find_drops else []
     events, exact, sure = [], [], []
     for d in found:
