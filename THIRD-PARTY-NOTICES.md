@@ -25,7 +25,7 @@ carried over into WaveForm's own, so that they stay the same:
 | FreeType 2.14.3 | how letters are drawn | `engine\image\src\raster.rs`, `engine\vendor\skrifa` | FreeType License: `licenses\FreeType.txt` |
 | Pillow 13.0.0 | resizing, blurring and blending pictures | `engine\image\src\pil.rs`, `font.rs` | MIT-CMU: `licenses\Pillow.txt` |
 | pocketfft | the Fourier transform | `engine\core\src\fft.rs` | BSD-3-Clause: `licenses\pocketfft.txt` |
-| NumPy 2.5.5, OpenBLAS | sums, dot products, percentiles, the exponential function, random numbers | `engine\core\src\np.rs`, `rng.rs` | BSD-3-Clause: `licenses\NumPy.txt` |
+| NumPy 2.5.5, OpenBLAS | sums, dot products, percentiles, the exponential function, random numbers | `engine\core\src\np.rs`, `rng.rs` | BSD-3-Clause, PCG64 MIT: `licenses\NumPy.txt` |
 | Python 3.14 | comparing texts (`difflib`), random numbers | `engine\core\src\difflib.rs`, `random.rs` | PSF License: `licenses\Python.txt` |
 | faster-whisper 1.2.1 | listening with the Whisper model | `speech\src\listen.rs`, `mel.rs`, `tokens.rs` | MIT: `licenses\faster-whisper.txt` |
 | CTranslate2 4.9.2 | its headers | `speech\ctranslate2` | MIT: `licenses\CTranslate2.txt` |
