@@ -22,14 +22,16 @@ repository, and other people use it.
 - `speech\`: `waveform-speech.exe`, which listens to a song to time its lyrics.
 - `Make Videos.bat`, `waveform-engine make`: the older runner in a console, the same engine.
 
-## Now (2026-12-21)
+## Now (2026-12-22)
 
-- **Kintsugi is approved, its release on hold.** The owner, 2026-12-21: "looks good enough for release / but not yet". Its
-  commits are on `main`, not pushed: do not push `main` or run `release.ps1` here until they say so. Something else that
-  must go out first is released from a worktree of `origin/main` with only that change (the review of 2026-12-21 is on the
-  branch `review-fixes` for that, and in `main` too). The same with the Rust engine: `rust-engine` is without
-  Kintsugi (`origin/main` fast-forwards to it), the local branch `rust-kintsugi` is with it (`main` fast-forwards to that one;
-  not pushed). When they say go: `docs/HISTORY.md`, "Kintsugi", and then take this note out.
+- **Kintsugi is approved, its release on hold.** The owner, 2026-12-21: "looks good enough for release / but not yet". It is on
+  this local `main` only: do not push `main` or run `release.ps1` here until they say so. The public `origin/main` is the
+  branch `rust-engine` (the worktree `..\WaveForm-rust`), the same without Kintsugi. What may go out before Kintsugi is
+  committed and released there, and merged into this `main`. When they say go: `docs/HISTORY.md`, "Kintsugi", and then take
+  this note out.
+- **The Rust engine is merged, not released** (the owner, 2026-12-22: "Merge, no release yet"). It has not run on an NVIDIA or
+  Intel card yet. A branch from before that day with something for the Python engine has to be ported: `flat-looks` (three looks,
+  which merge as they are) has a tool, `tools\response_check.py`, that needs a place in `engine\cli` (`waveform-engine dev`).
 - `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. It has two entries that are
   not out: 0.1.0.75 (the review) and 0.2.0.0 (the Rust engine). A release shows only its own version's entry, so if both go
   out at once, make them one.

@@ -1,7 +1,7 @@
 # WaveForm: plan for the Rust engine
 
-**Carried out by 2026-12-22: the engine on this branch is Rust, and nothing of Python is left.** What waits for the owner:
-merging it into `main`, a release, and decision 3 (section 9). This file is now the record of how it was done and what each
+**Carried out by 2026-12-22, and merged into `main` that day on the owner's word ("Merge, no release yet"): the engine is Rust,
+and nothing of Python is left.** The release waits for theirs. This file is now the record of how it was done and what each
 phase measured (section 11).
 
 Written 2026-12-19 for the agents who port the engine, after the owner was shown what it would cost: "Ok ffmpeg and
@@ -446,12 +446,13 @@ The defaults hold until the owner says otherwise.
    and no ready way to align a written line. **Default (a).**
 2. **Pause engine changes on `main` while the port runs?** **Default no:** they are ported as they come, which costs
    time.
-3. **A real song at draft by both engines** (a render), compared frame by frame: asked when phase 5 is done.
+3. **A real song at draft by both engines** (a render), compared frame by frame: asked when phase 5 is done. **Yes, the owner,
+   2026-12-22** (section 11, "A real song").
 4. **Tools.** Ported: `drop_score`, `drop_rules`, `drop_reel`, `encoder_check`, `all_visuals`, `app_icon`. Retired:
    `phone_clips` ("no more sends"), `verify_batch` (a one-off), `batch_sheet`, `plan_sheet` and `circle_sheet` (`preview
    sheet` and `catalog` do their work), `plan_looks` and `replan_looks` (they read `.mp4` songs only, which are FLACs
    now, and would undo the looks placed by hand). **Default as listed.**
-5. **Merging and releasing the switch:** on their word.
+5. **Merging and releasing the switch:** on their word. **"Merge, no release yet", 2026-12-22.**
 
 ## 10. Commands, before and after
 
@@ -478,7 +479,7 @@ The defaults hold until the owner says otherwise.
 | 4 GPU and preview | 2 to 4 | Done 2026-12-21 (below). |
 | 5 Pipeline, API, runner | 3 to 4 | Done 2026-12-21 (below); decision 3 is the owner's. |
 | 6 Lyric timing | 2 to 4 | Done 2026-12-21 (below). |
-| 7 Switch | 1 to 2 | Prepared 2026-12-21 (below); merging and releasing are the owner's word. |
+| 7 Switch | 1 to 2 | Done 2026-12-22 (below): merged on the owner's word; a release waits for it. |
 | All | 16 to 27 | |
 
 The analysis is the long pole: the drop finder's numbers must hold to the last drop. Tolerances changed, differences
@@ -603,3 +604,16 @@ explained, and each gate's measurements go here as the phases are done.
 - A synthetic song of four and a half minutes at draft: memory (520 MB) and handles the same from its first minute to its last.
 - After the review's changes (the ledger, `6e3dda7`): `dev drop-score` with the frozen marks says what `CLAUDE.md` asks for:
   74 of 76 main drops with the ring, 3 false rings, 12 of 15 soft drops; 30 fps 73 of 76 and 4; 91 pinned marks clean.
+
+### A real song (decision 3, 2026-12-22)
+
+Break The Sky as the owner's own copy has it (their look, Skyline with spikes; drops by ear, timed lyrics, their badge),
+rendered at draft by both engines into a temp folder:
+
+- The same drops, events, sidecar and sound, and 4,784 of the 5,293 frames the same to the bit. The other 509 all show sung
+  words: 51.6 dB or better in the finished videos.
+- Those 509 drawn again and never compressed: at most 2 of 255 apart, in at most 87 of 2,764,800 values, on the edges of
+  single letters (phase 3's text row: skrifa rounds a few of a font's hints another way than FreeType). x264 makes more of so
+  little than there is. Without the lyrics all of them are the same to the bit: the world, the ring, the cover, the badge and
+  the drops.
+- 62 s with Python, 42 s with Rust, the computer otherwise idle.
