@@ -26,8 +26,8 @@ engine and the review's fixes, and on this local `main` Kintsugi too. Not in it:
   shortcuts. Make a variant of `installer\WaveForm.iss` with another AppId, `DefaultDirName` set to the copy, `Uninstallable=no`,
   `CloseApplications=no` and without `[Tasks]`, `[Icons]` and `[Run]`. Start its engine in its own folder: it works on the folder it
   is started in.
-- **Two of the app's tests timed out once**, on a PC short of memory (a picture asked for was not there in 240 s). Alone and
-  together they pass, in 20 to 80 s.
+- **Two of the app's tests timed out once**, while the drive the project is on hung (another program and the drive's driver; nothing
+  of WaveForm's maps files into memory, which is what set it off). Alone and together they pass, in 20 to 80 s.
 - **GitHub's build machine.** CI never runs `build.ps1`, so its new steps run there for the first time with this release. What they
   need is there: the image (windows-2025-vs2026, 2026-12-13) has the C++ runtime 14.52 and Inno Setup 6.7.1.
 - **Left to do, on their go.** `release.ps1` stops here at files of other agents that git does not know, and everything it does
