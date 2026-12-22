@@ -14,6 +14,7 @@ mod drop_reel;
 mod drop_score;
 mod encoder_check;
 mod http;
+mod kintsugi_check;
 mod make;
 mod pipeline;
 mod preview;

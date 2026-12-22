@@ -116,7 +116,7 @@ pub fn replay_n(ctx: &Context, dir: &Path, root: &Path, runs: usize) -> Result<O
             }
             scene => {
                 let src = shaders::read_text(&root.join("shaders/scenes").join(format!("{scene}.glsl")))?;
-                shaders::scene_sources(&common, &src, meta_particles(&src) > 0)
+                shaders::scene_sources(&common, &src, meta_particles(&src) > 0, false)
             }
         };
         if ours.0 != vs || ours.1 != fs {

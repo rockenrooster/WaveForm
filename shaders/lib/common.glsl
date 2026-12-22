@@ -66,6 +66,14 @@ uniform int   u_badge_light;           // disc_light scenes: 0 off, 1 radial bad
 uniform vec4  u_fx;                    // ring layer only: shade, rays, dust, shock (meta "ring_fx")
 uniform vec3  u_fx2;                   // ring layer only: rim, reach, (spare)
 
+#ifdef WF_SOLID                         // looks with solids (meta "solid": gl.Solid, docs/SCENES.md section 1d)
+uniform sampler2D u_solid;             // this sub-sample's solids as drawn: linear rgb times how much of the pixel they cover, and that (a)
+uniform sampler2D u_solid_z;           // what else the look's solid stage wrote (its second output)
+uniform sampler2DShadow u_shade;       // the solids' depth seen from the look's lamp (its WF_SHADE stage), once a frame
+uniform sampler2D u_table;             // the look's own table (its module's geometry())
+uniform vec4 u_state[16];              // what the look remembers of the song, now (its module's timeline(); at most 16 rows)
+#endif
+
 uniform vec2  u_jitter;                // sub-pixel offset of this sub-sample (engine)
 uniform float u_weight;                // 1 / sub-samples (engine)
 

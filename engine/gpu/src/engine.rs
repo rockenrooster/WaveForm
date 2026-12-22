@@ -10,7 +10,8 @@ use waveform_core::analysis::project::Features;
 use waveform_core::analysis::{HIST, N_BANDS, WAVE_N};
 use waveform_core::motion::{self, HITS, Row};
 use waveform_core::scenes::{self, Fx, Meta, read_text};
-use waveform_core::{badge, rng, voltage};
+use waveform_core::solid::{Moment, State};
+use waveform_core::{badge, rng, solid, voltage};
 use waveform_image::cover::Sprite;
 use waveform_image::pil::Img;
 
@@ -18,6 +19,7 @@ use crate::context::Context;
 use crate::gl::{Kind, Program, Target, Texture};
 use crate::lyrics::Track;
 use crate::shaders::{self, FULL, STRIPS};
+use crate::solid::{Solid, UNITS};
 
 /// Per-scene post settings (a scene's meta "post" overrides any of these; between two scenes they are mixed). punch: the house zoom-in
 /// on each kick, times this (0: none, for a world whose camera flies: there it reads as the camera jolting forward). punch_impact: the
@@ -121,11 +123,41 @@ pub struct Scene {
     /// points drawn over it (meta "particles")
     pub particles: i32,
     prog: Program,
+    /// its solid things (meta "solid")
+    solid: Option<Solid>,
     targets: Vec<Target>,
     cur: usize,
 }
 
 impl Scene {
+    /// The scene's own program, then its solids', then their lamp's.
+    fn programs(&self) -> Vec<&Program> {
+        std::iter::once(&self.prog).chain(self.solid.iter().flat_map(|s| [&s.prog, &s.dark])).collect()
+    }
+
+    /// Where its textures are bound.
+    fn wire(p: &Program) {
+        p.select();
+        for (name, unit) in ["u_spec", "u_wave", "u_prev", "u_art", "u_noise", "u_ring"].into_iter().zip(0..).chain(UNITS) {
+            p.set(name, &[f64::from(unit)]);
+        }
+    }
+
+    /// Its solid things, asked where they are (Engine::load_asked).
+    pub(crate) fn ask(&mut self, points: &[f32]) -> Result<(), String> {
+        self.solid.as_mut().map_or(Ok(()), |s| s.ask(points))
+    }
+
+    pub(crate) fn said(&self) -> Vec<f32> {
+        self.solid.as_ref().map(Solid::said).unwrap_or_default()
+    }
+
+    /// Its solid things alone, as the last sub-sample drew them: linear light times how much of the pixel they cover, and that. The top
+    /// row first; none if it has none.
+    pub fn solids(&self) -> Option<Vec<[f32; 4]>> {
+        self.solid.as_ref().map(|s| s.drawn.read_light())
+    }
+
     /// It draws on its own frame before (a scene that keeps a history).
     pub fn feedback(&self) -> bool {
         self.feedback
@@ -197,6 +229,8 @@ struct Song {
     /// the badge's movement and each frame's kick weight
     badge: (Vec<f32>, Vec<f32>),
     discharge: Option<Vec<[[f32; 4]; voltage::ROWS]>>,
+    /// what each look with solids remembers of it, by its maker
+    states: HashMap<&'static str, Vec<State>>,
     clocks: HashMap<String, Vec<f64>>,
 }
 
@@ -231,7 +265,7 @@ pub struct Engine {
     /// jittered sub-frames averaged per output frame (anti-aliasing and motion blur)
     samples: usize,
     /// fraction of the frame interval the sub-frames are spread over (0.5 = 180 degrees)
-    shutter: f64,
+    pub(crate) shutter: f64,
     common: String,
     spec: Texture,
     wave: Texture,
@@ -362,15 +396,16 @@ impl Engine {
         let (disc, rings, fx) = scenes::disc_spec(&self.root, &meta)?;
         let src = read_text(&scenes::scenes_dir(&self.root).join(format!("{id}.glsl")))?;
         let particles = meta.get("particles").as_i64().unwrap_or(0) as i32;
-        let (vertex, fragment) = shaders::scene_sources(&self.common, &src, particles > 0);
+        let maker = match meta.str("solid") {
+            "" => None,
+            name => Some(solid::maker(name).ok_or_else(|| format!("scene '{id}': nothing makes the solid things \"{name}\""))?),
+        };
+        let (vertex, fragment) = shaders::scene_sources(&self.common, &src, particles > 0, maker.is_some());
         let prog = Program::new(&self.ctx, &vertex, &fragment).map_err(|e| format!("scene '{id}' failed to compile (line numbers are for {id}.glsl):\n{e}"))?;
-        prog.select();
-        for (unit, name) in ["u_spec", "u_wave", "u_prev", "u_art", "u_noise", "u_ring"].iter().enumerate() {
-            prog.set(name, &[unit as f64]);
-        }
+        let solid = maker.map(|m| Solid::new(&self.ctx, id, m, &self.common, &src, (self.w, self.h), self.samples)).transpose()?;
         let feedback = meta.on("feedback");
         let targets = (0..if feedback { 2 } else { 1 }).map(|_| target(&self.ctx, self.w, self.h)).collect::<Result<_, _>>()?;
-        Ok(Scene {
+        let scene = Scene {
             id: id.to_owned(),
             feedback,
             post: Post::of(&meta),
@@ -380,10 +415,26 @@ impl Engine {
             fx,
             particles,
             prog,
+            solid,
             targets,
             cur: 0,
             meta,
-        })
+        };
+        scene.programs().into_iter().for_each(Scene::wire);
+        Ok(scene)
+    }
+
+    /// A look whose solid things are asked where they are instead of drawn (sheet.rs): `said` names outputs of its vertex stage, `each`
+    /// numbers a point in all.
+    pub(crate) fn load_asked(&self, id: &str, said: &[&str], each: usize) -> Result<Scene, String> {
+        let mut scene = self.load(id)?;
+        let src = read_text(&scenes::scenes_dir(&self.root).join(format!("{id}.glsl")))?;
+        let [(vertex, _), _] = shaders::solid_sources(&self.common, &src);
+        let prog = Program::asked(&self.ctx, &vertex, said).map_err(|e| format!("scene '{id}': {e}"))?;
+        Scene::wire(&prog);
+        scene.solid.as_mut().ok_or_else(|| format!("scene '{id}' has no solid things"))?.listen(prog, each);
+        scene.particles = 0;
+        Ok(scene)
     }
 
     // ------------------------------------------------------------------------------ inputs
@@ -453,11 +504,10 @@ impl Engine {
         let push = motion::kick_push(&table, f, made.0);
         // Changing a look's softness changes camera easing, not which notes the badge follows.
         let old = self.heard.take().filter(|s| s.id == f.id);
-        let (badge, discharge, clocks) = match old {
-            Some(s) => (s.badge, s.discharge, s.clocks),
-            None => (badge::motion(f, &table), None, HashMap::new()),
-        };
-        self.heard = Some(Song { id: f.id, made, table, push, badge, discharge, clocks });
+        self.heard = Some(match old {
+            Some(s) => Song { made, table, push, ..s },
+            None => Song { id: f.id, made, badge: badge::motion(f, &table), table, push, discharge: None, states: HashMap::new(), clocks: HashMap::new() },
+        });
     }
 
     pub fn scalars(&mut self, f: &Features, i: usize) -> Scalars {
@@ -520,6 +570,10 @@ impl Engine {
             if song.discharge.is_none() {
                 song.discharge = Some(voltage::timeline(f, &song.badge.1));
             }
+        }
+        for made in [Some(&*a), b.as_deref()].into_iter().flatten().filter_map(|sc| sc.solid.as_ref()) {
+            let Song { states, badge, .. } = self.heard.as_mut().unwrap();
+            states.entry(made.maker.name).or_insert_with(|| (made.maker.timeline)(f, &badge.1));
         }
         // A world may bring a soft drop in gradually (meta "soft_rise", seconds): the drop's light in the world and the
         // engine's flash, bloom, colour fringe and drop zoom swell in over that long, and a build-up lets go over it, where a drop
@@ -596,10 +650,15 @@ impl Engine {
     fn draw(&mut self, sc: &mut Scene, f: &Features, i: usize, u: &Scalars, disc: &Disc, kick_light: f64, shot: &Shot, ring: Option<&Texture>) {
         let clock = (sc.prog.has("u_clock") || sc.prog.has("u_clock_ago")).then(|| self.clock(f, i, sc));
         let gl = &self.ctx.gl;
-        let p = &sc.prog;
-        let n = if sc.feedback { 1 } else { self.samples }; // feedback scenes are already temporally smooth
+        if let Some(s) = &mut sc.solid {
+            s.ready(shot.seed).expect("the look's solid things on the graphics card");
+        }
         let (dst, held) = (sc.cur, sc.targets.len());
         sc.cur = (sc.cur + 1) % held;
+        let sc = &*sc;
+        let moment = sc.solid.as_ref().map(|s| s.maker.moment(&self.heard.as_ref().unwrap().states[s.maker.name], i, f.fps));
+        let times = sc.solid.as_ref().zip(moment.as_ref()).map_or(1, |(s, m)| s.maker.times(m));
+        let n = if sc.feedback { 1 } else { self.samples } * times; // feedback scenes are already temporally smooth
         sc.targets[dst].clear();
         let prev = if sc.feedback { &sc.targets[(dst + held - 1) % held].tex } else { &self.black };
         for (unit, t) in
@@ -609,76 +668,105 @@ impl Engine {
         }
         let fps = f.fps as f64;
         let dt = 1.0 / fps;
-        p.select();
-        p.set("u_res", &[self.w as f64, self.h as f64]);
-        p.set("u_dt", &[dt]);
-        p.set("u_dur", &[f.duration]);
-        p.set("u_seed", &[shot.seed]);
-        p.set("u_has_art", &[if self.art.is_some() { 1.0 } else { 0.0 }]);
-        p.set("u_big", &[u.big]);
-        p.set("u_kick_push", &[u.kick_push]);
-        p.set("u_badge_light", &[if ring.is_some() { f64::from(self.badge_light) } else { 0.0 }]);
-        p.set("u_cover_fit", &[self.cover_fit]);
-        p.set("u_cover_light", &[if sc.meta.on("backdrop") { self.cover_light } else { 1.0 }]); // a world's own ghost of the cover keeps its light
-        p.set("u_disc", &disc.at);
-        p.set("u_disc0", &[disc.rest]);
-        p.set("u_fx", &disc.fx);
-        p.set("u_fx2", &disc.fx2);
-        for (name, v) in [
-            ("u_bass", u.bass),
-            ("u_mid", u.mid),
-            ("u_high", u.high),
-            ("u_level", u.level),
-            ("u_energy", u.energy),
-            ("u_hit", u.hit),
-            ("u_kick_acc", u.kick_acc),
-            ("u_hit_acc", u.hit_acc),
-            ("u_drop", u.drop),
-            ("u_build", u.build),
-            ("u_impact", u.impact),
-            ("u_loud", u.loud),
-            ("u_soft", u.soft),
-            ("u_kick", u.kick * kick_light), // a kick's light, as much as this world shows of it
-        ] {
-            p.set(name, &[v]);
+        let remember = |p: &Program, m: &Option<Moment>, off: f64| {
+            if let Some(m) = m {
+                p.write("u_state", &m.at(off));
+            }
+        };
+        let programs = sc.programs();
+        for p in &programs {
+            p.select();
+            p.set("u_res", &[self.w as f64, self.h as f64]);
+            p.set("u_dt", &[dt]);
+            p.set("u_dur", &[f.duration]);
+            p.set("u_seed", &[shot.seed]);
+            p.set("u_has_art", &[if self.art.is_some() { 1.0 } else { 0.0 }]);
+            p.set("u_big", &[u.big]);
+            p.set("u_kick_push", &[u.kick_push]);
+            p.set("u_badge_light", &[if ring.is_some() { f64::from(self.badge_light) } else { 0.0 }]);
+            p.set("u_cover_fit", &[self.cover_fit]);
+            p.set("u_cover_light", &[if sc.meta.on("backdrop") { self.cover_light } else { 1.0 }]); // a world's own ghost of the cover keeps its light
+            p.set("u_disc", &disc.at);
+            p.set("u_disc0", &[disc.rest]);
+            p.set("u_fx", &disc.fx);
+            p.set("u_fx2", &disc.fx2);
+            for (name, v) in [
+                ("u_bass", u.bass),
+                ("u_mid", u.mid),
+                ("u_high", u.high),
+                ("u_level", u.level),
+                ("u_energy", u.energy),
+                ("u_hit", u.hit),
+                ("u_kick_acc", u.kick_acc),
+                ("u_hit_acc", u.hit_acc),
+                ("u_drop", u.drop),
+                ("u_build", u.build),
+                ("u_impact", u.impact),
+                ("u_loud", u.loud),
+                ("u_soft", u.soft),
+                ("u_kick", u.kick * kick_light), // a kick's light, as much as this world shows of it
+            ] {
+                p.set(name, &[v]);
+            }
+            p.write("u_pal", shot.pal);
+            p.write("u_hits", &u.hits);
+            remember(p, &moment, 0.0);
         }
-        p.write("u_pal", shot.pal);
-        p.write("u_hits", &u.hits);
+        let p = &sc.prog;
+        p.select();
         if let Some(d) = self.heard.as_ref().and_then(|s| s.discharge.as_ref()) {
             p.write("u_discharge", &d[i]);
         }
+        let flow = f.get("flow");
+        let dflow = f64::from(flow[(i + 1).min(f.n - 1)] - flow[i]);
+        let (now, step, behind) = clock.unwrap_or((0.0, 0.0, [0.0; motion::CLOCK_AGO]));
+        // where a program stands in time: off of a frame from the frame's own moment
+        let moment_of = |p: &Program, off: f64, jitter: [f64; 2], weight: f64| {
+            p.select();
+            p.set("u_time", &[i as f64 / fps + off * dt]);
+            p.set("u_flow", &[u.flow + off * dflow]);
+            p.set("u_jitter", &jitter);
+            p.set("u_weight", &[weight]);
+            p.set("u_clock", &[now + off * step]);
+        };
+        if let Some(s) = &sc.solid {
+            moment_of(&s.dark, 0.0, [0.0, 0.0], 1.0); // seen from the lamp once a frame, at its middle: a shadow is soft enough
+            s.lamp();
+        }
+        let blend = |on: bool| {
+            // SAFETY: state of this context, put back when the scene is drawn.
+            unsafe { if on { gl.enable(glow::BLEND) } else { gl.disable(glow::BLEND) } }
+        };
         // SAFETY: state of this context, put back below.
         unsafe {
-            gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE);
             if sc.particles > 0 {
                 gl.enable(glow::PROGRAM_POINT_SIZE);
             }
         }
-        let flow = f.get("flow");
-        let dflow = f64::from(flow[(i + 1).min(f.n - 1)] - flow[i]);
-        let (now, step, behind) = clock.unwrap_or((0.0, 0.0, [0.0; motion::CLOCK_AGO]));
         for s in 0..n {
             // jittered in space AND time, averaged by additive blending
             let off = ((s as f64 + 0.5) / n as f64 - 0.5) * self.shutter;
             let jitter = if n > 1 { [motion::halton(s + 1, 2) - 0.5, motion::halton(s + 1, 3) - 0.5] } else { [0.0, 0.0] };
-            p.set("u_time", &[i as f64 / fps + off * dt]);
-            p.set("u_flow", &[u.flow + off * dflow]);
-            p.set("u_jitter", &jitter);
-            p.set("u_weight", &[1.0 / n as f64]);
-            p.set("u_clock", &[now + off * step]);
+            if let Some(made) = &sc.solid {
+                moment_of(&made.prog, off, jitter, 1.0 / n as f64);
+                remember(&made.prog, &moment, off);
+                made.draw();
+            }
+            moment_of(p, off, jitter, 1.0 / n as f64);
+            remember(p, &moment, off);
             p.write("u_clock_ago", &behind.map(|b| [(b + off * step) as f32])); // behind this sub-sample's own moment
+            sc.targets[dst].draw_into();
+            blend(true);
             self.pass(p, glow::TRIANGLES, 0, FULL);
             if sc.particles > 0 {
                 self.pass(p, glow::POINTS, FULL, sc.particles);
             }
         }
-        // SAFETY: as above.
-        unsafe {
-            if sc.particles > 0 {
-                gl.disable(glow::PROGRAM_POINT_SIZE);
-            }
-            gl.disable(glow::BLEND);
+        blend(false);
+        if sc.particles > 0 {
+            // SAFETY: as above.
+            unsafe { gl.disable(glow::PROGRAM_POINT_SIZE) };
         }
     }
 

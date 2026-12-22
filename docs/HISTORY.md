@@ -19,14 +19,14 @@ the engine was Python: where one names a Python file, this is where it lives now
 | Then | Now |
 |---|---|
 | `python -m stviz.api`, `python -m stviz.preview`, `python -m stviz` | `waveform-engine api`, `preview`, `make` (`engine\cli`) |
-| `stviz/analyze.py`, `badge.py`, `mood.py`, `voltage.py`, `config.py`, `looks.py`, `timing.py` | `engine\core\src\` (`analysis\`, and a file by each name) |
-| `stviz/gl.py` | the frame's numbers in `engine\core\src\motion.rs`, scenes and palettes in `scenes.rs`; the drawing in `engine\gpu\src\` |
+| `stviz/analyze.py`, `badge.py`, `mood.py`, `voltage.py`, `kintsugi.py`, `config.py`, `looks.py`, `timing.py` | `engine\core\src\` (`analysis\`, and a file by each name) |
+| `stviz/gl.py` | the frame's numbers in `engine\core\src\motion.rs`, scenes and palettes in `scenes.rs`; the drawing in `engine\gpu\src\` (`gl.Solid`: `solid.rs` there, and in `core` for what makes them) |
 | `stviz/cover.py`, `text.py`, `overlay.py`, `lyrics.py` | `engine\image\src\` (`cover.rs`, `text.rs`, `title.rs`, `lyric.rs`); reading LRC files in `engine\core\src\lyrics.rs` |
 | `stviz/preview.py` | its cache in `engine\core\src\cache.rs`; its commands in `engine\cli\src\preview.rs`, `stage.rs`, `stats.rs` |
 | `stviz/encode.py`, `pipeline.py` | `engine\media\src\encode.rs`, `engine\cli\src\pipeline.rs` |
 | faster-whisper | `speech\` (`waveform-speech.exe`), driven by `engine\cli\src\speech.rs` |
 | `tests\acceptance.py`, `tests\api_test.py` | `cargo test --release -- --include-ignored` in `engine\` |
-| `tools\<name>.py` | `waveform-engine dev <name>` (`drop-score`, `drop-rules`, `drop-reel`, `all-visuals`, `encoder-check`, `app-icon`) |
+| `tools\<name>.py` | `waveform-engine dev <name>` (`drop-score`, `drop-rules`, `drop-reel`, `all-visuals`, `encoder-check`, `app-icon`, `kintsugi-check`) |
 
 Found on the way:
 
@@ -80,6 +80,71 @@ Glasswing: "that look always adds pink and blue to a gold cover".
 - **This file** was `HANDOFF.md`, 1700 lines that every session read whole.
 - Not done: boxes on the title card for letters its font lacks ("except the language ones").
 
+
+## Kintsugi, Opus 5.6's look (2026-12-21; role `pick`; approved, **release on hold**)
+
+**The owner on the second draft: "looks good enough for release / but not yet".** Do not push `main` or run `release.ps1` until
+they say so: Kintsugi's commits are on it, and either would publish it. If something else must be released first, do it from
+a worktree of `origin/main` with only that change.
+
+The owner: "a beautiful new music visualizer style option in waveform that shows off all your capabilities and attention to
+detail", "general, not track specific", "something we could have never imagined could have been made", and a high quality
+draft of a song of my choice. Everything accepted so far is light on black; this one is a solid thing.
+
+- `shaders/scenes/kintsugi.glsl` (its header says what each part does) and `stviz/kintsugi.py`. The cover is a sheet of black
+  lacquer with the badge set in it. Cracks run out from the badge through the first part of the song and fill with gold; in a
+  groove the plates stand ajar and every kick goes out through them as a wave; a build-up bulges the sheet and hammers on it
+  with its snares; a drop blows it into 820 solid shards, toward us and away into the dark, that drift round the badge as one
+  slow wheel, tied by threads of gold, and are broken finer kick by kick; then they settle home one after another from the
+  badge outward and molten gold runs in behind them. Each mending leaves more gold: finer cracks are gilded after each drop,
+  and the song ends on a whole sheet covered in it. The badge never breaks.
+- **The owner's notes on the first draft**: "lots of z fighting in the shards", "shards going back to the same place and
+  stopping abruptly is jarring", "kick waves during full shard separations are also jarring for the shards / good idea though
+  i like it". `tools/kintsugi_check.py` was written to measure each of them, on that draft first, then on every change:
+  - *Pieces through each other*: 30 to 90 pairs at any moment of a drop, 99 px deep; none now, in the air, on the draft's song
+    (on 36 other sheets: something touching in 10 of 396 moments, at most 8 px deep, far out). A burst used to put every
+    plate and shard somewhere of its own; now seen from the front no piece ever lies over another (`poseOf` says why that
+    holds), and how high each stands is free. Also: one sheet in four had two first cracks that crossed, with whole plates
+    lying in each other; and 1,200 triangles at the sharp tips of pieces were folded over inside their own piece (`_inset`,
+    `_hub`). In the groove a plate no longer slides aside into the next one; the wave only lifts and tilts them.
+  - *Four to six copies of every gold edge side by side*, which looks like z fighting too: the pieces flew home at 19 to 26 px
+    a frame with the usual four sub-samples. They are slower now, and `MORE` follows how quick they really are (copies at
+    most about 1.5 px apart).
+  - *Two more things that look like z fighting*: the window mirrored in a whole plate was torn into dark triangles along cracks
+    that were not there (every hidden shard domed the glaze by its own size), and a blurred piece kept a hard, stepped outline
+    before the dark (`lens`).
+  - *The return*: all plates used to arrive on one frame at full speed (29 px a frame to none), turning back the way they had
+    come. Now each starts and stops without a jolt, the later the farther out, and the wheel goes on forward to a whole turn.
+  - *Kicks in a drop*: a plate's pace changed by 35 to 50 px a frame at once; now by 3 at most. **Light is quick, matter is
+    heavy**: the kick is a ring of light that runs out over the rims, and the pieces only rise and sink in its swell. The house
+    zoom on kicks is down to 0.25 here for the same reason. In the groove, where the sheet is whole, the wave is as strong as it
+    was. (Tried there and dropped: the whole sheet opening round the badge on each kick. So much picture moving at once is a
+    jolt of its own, eight times draft one's biggest step from frame to frame; what is left of it is a slow breath.)
+- The notes: 96 slivers round the badge, each pushed out by a beam of light as far as its band is loud (the Default bars'
+  curve). The plates hear the same spectrum later the farther out they are, and the seams carry it outward as a glow.
+- The clock is the badge's setting, a thin ring gilded once round from the top.
+- The gold follows the song's colors a little (champagne beside a cool cover, redder beside a warm one), the light behind the
+  sheet takes them whole. The cover's Size and Brightness apply. The badge's equalizer plays when it is on.
+- `u_seed` breaks every sheet its own way (11 to 14 first cracks).
+- Engine, new: solid geometry (`gl.Solid`, meta `"solid"`, `docs/SCENES.md` 1d): depth, anti-aliased edges, a shadow map, a
+  look's own memory of the song (`u_state`, handed over at each sub-sample's own moment), and more sub-samples in the few
+  frames that need them. A look without `"solid"` goes through the same calls as before.
+- Measured with `preview qa` (flash, over, dark, fog, jump, drop/x), whole songs: Break The Sky 0.0, 0, 0, 0, 4.5, 1.07;
+  Sea of Glass 0.0, 0, 0, 0, 4.1, 1.28; One More Day 0.0, 0, 0, 0, 2.8, 1.16; Velvet Eclipse 0.5, 0, 0, 0, 3.6, 1.26. A pale
+  cover's drop is hardly brighter than its sheet: the dark behind the pieces takes the place of a bright picture.
+- 19 to 48 ms a frame at 1440p with 4 samples on a card shared with other work (Voltage 37 to 47 at the same moment). The
+  sheet takes 1 to 2 s to break, once a render.
+- Twelve other looks were drawn with the engine before and after, four moments each: the same to the bit. Acceptance has
+  "5k kintsugi": no gap in the whole sheet, the burst on its drop's frame at 60 and 30 fps, the sheet closed again after
+  it, nothing left over from the frame drawn before, no piece through another on three sheets, no jolt once thrown.
+- What went wrong on the way, so that it is not met again: shard edges lit by an extrapolated distance (white flares, SCENES.md
+  1d); gold with a diffuse term looked like cardboard (it has to mirror a room that is dark in most directions); threads
+  drawn as evenly bright grains blew out when short; small shards everywhere in a drop read as confetti (plates that hold
+  together, and break up over the drop, do not); a drift of glowing dust behind the shards read as static and went.
+- Not in the README, the changelog or a release until the owner says so. The texts for both are ready in
+  `previews\kintsugi_dev\README.md` (git-ignored), with the tools for another round: `serve.py` and `ask.py` (stills in a
+  second or two while tuning), `motion.py` (how much a look moves on kicks), `gap.py`, `check_video.py`, `high.py`.
+- Drafts 1 and 2: Velvet Eclipse, High (1440p60, 4 samples), the channel badge with its equalizer playing, seed 0.37.
 
 ## Astrolux's blades, the owner's floor and ceiling (2026-12-21; released in 0.1.0.74)
 

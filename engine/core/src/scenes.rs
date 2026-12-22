@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use rayon::prelude::*;
 use serde_json::{Map, Value};
 
-use crate::py;
+use crate::{py, solid};
 
 /// The disc system (docs/ART_DIRECTION.md section 3). A world's meta may set "disc", "rings" and "ring_fx"; these are the
 /// defaults: a big centred disc that accepts every ring style.
@@ -223,6 +223,12 @@ fn checked(root: &Path, stem: &str, palettes: &[(String, Vec<String>)]) -> (Meta
     }
     if meta.json.get("particles").is_some_and(|p| !p.as_i64().is_some_and(|p| (0..=2_000_000).contains(&p))) {
         bad.push(format!("{stem}: particles must be a whole number from 0 to 2000000"));
+    }
+    if let Some(made) = meta.json.get("solid")
+        && made.as_str().is_none_or(|name| solid::maker(name).is_none())
+    {
+        let known: Vec<&str> = solid::MAKERS.iter().map(|m| m.name).collect();
+        bad.push(format!("{stem}: solid {} must name what makes its solids (engine\\core\\src\\solid.rs): {}", py::repr(made), known.join(", ")));
     }
     if let Some(mood) = meta.json.get("mood") {
         let ok = mood.as_array().is_some_and(|m| m.len() == 2 && m.iter().all(|v| v.as_f64().is_some_and(|v| (0.0..=1.0).contains(&v))));

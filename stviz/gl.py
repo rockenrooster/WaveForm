@@ -5,6 +5,7 @@ pixels out. The whole per-frame API is Engine.frame().
 """
 from __future__ import annotations
 
+import importlib
 import json
 import re
 import sys
@@ -193,6 +194,9 @@ def _checked(stem: str, pals: dict) -> tuple[dict, list[str]]:
         count = meta.get("particles", 0)
         if type(count) is not int or not 0 <= count <= 2_000_000:
             bad.append(f"{stem}: particles must be a whole number from 0 to 2000000")
+        made = meta.get("solid")
+        if made is not None and not (isinstance(made, str) and re.fullmatch(r"[a-z_]+", made) and (ROOT / "stviz" / f"{made}.py").is_file()):
+            bad.append(f"{stem}: solid {made!r} must name a module in stviz/")
         mood = meta.get("mood", (0.5, 0.5))
         if len(mood) != 2 or not all(0.0 <= float(v) <= 1.0 for v in mood):
             bad.append(f"{stem}: mood must be [energy, brightness], each 0..1, not {mood}")
@@ -587,6 +591,99 @@ def _set(prog, **kw):
             m.value = v
 
 
+class Solid:
+    """A look's solid things (meta "solid": the name of the stviz module that makes them; docs/SCENES.md section 1d):
+    triangles with a depth of their own, for what light alone cannot draw.
+
+    The module gives geometry(seed) -> (vertices [n, 20] float32: the shader's in vec4 a_0 .. a_4; a table [h, w, 4]
+    float32, u_table), timeline(f, kick weights) -> [frames, up to 16, 4] float32, u_state, and AGES, [rows, 4] bool: which
+    of its numbers count seconds. A sub-sample gets the state of its own moment: those run on, the others move as they
+    were moving. MORE, (row, column), is where it says how many times the usual sub-samples a frame takes: a few
+    copies of a thing side by side are a blur only while they lie close, and a thing that flies apart is quick for a moment.
+
+    The scene's own file has the shaders, main() and all: WF_SOLID_VERTEX and WF_SOLID_FRAGMENT (two outputs), and WF_SHADE
+    beside WF_SOLID_VERTEX for the same triangles seen from the look's lamp. Every sub-sample they are drawn first, at its
+    own moment and jitter, with anti-aliased edges, into u_solid and u_solid_z; the scene's pass then has them to read, and
+    so do its particles."""
+    SHADE = 2048
+    UNITS = dict(u_solid=10, u_solid_z=11, u_shade=12, u_table=13)
+
+    def __init__(self, eng: "Engine", sid: str, name: str, pre: str, src: str):
+        c = self.ctx = eng.ctx
+        self.make = importlib.import_module("." + name, __package__)
+        head = pre + "#define WF_SOLID_VERTEX\n"
+        try:
+            self.prog = c.program(vertex_shader=head + "#line 1\n" + src, fragment_shader=pre + "#define WF_SOLID_FRAGMENT\n#line 1\n" + src)
+            self.dark = c.program(vertex_shader=head + "#define WF_SHADE\n#line 1\n" + src, fragment_shader="#version 330 core\nvoid main(){}")
+        except moderngl.Error as e:
+            raise RuntimeError(f"scene '{sid}': its solids failed to compile (line numbers are for {sid}.glsl):\n{e}") from None
+        self.programs = [self.prog, self.dark]
+        # The fewer sub-samples a picture has, the more each pixel's edges are sampled here: 8 to 16 looks at an edge in all.
+        k = min({1: 8, 2: 4}.get(eng.samples, 4), c.max_samples)
+        size = (eng.w, eng.h)
+        self.many = c.framebuffer([c.texture(size, 4, samples=k, dtype="f2") for _ in range(2)], c.depth_renderbuffer(size, samples=k))
+        self.tex = [eng._target(*size) for _ in range(2)]
+        self.fbo = c.framebuffer(self.tex)
+        for t in self.tex:                                # mipmapped: a look can blur them smoothly (textureLod)
+            t.build_mipmaps()
+            t.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        self.shade = c.depth_texture((self.SHADE, self.SHADE))
+        self.shade.compare_func, self.shade.repeat_x, self.shade.repeat_y = "<=", False, False
+        self.shade_fbo = c.framebuffer(depth_attachment=self.shade)
+        self.seed = self.table = None
+
+    def ready(self, seed: float) -> None:
+        """The geometry of this render's seed on the card: made once, and again only for another seed."""
+        if self.seed == seed:
+            return
+        v, table = self.make.geometry(seed)
+        if self.table is not None:
+            for x in (self.table, self.buffer, self.vao, self.vao_dark):
+                x.release()
+        self.count, self.seed = len(v), seed
+        self.buffer = self.ctx.buffer(np.ascontiguousarray(v, np.float32).tobytes())
+        self.vao, self.vao_dark = (self._array(p) for p in (self.prog, self.dark))
+        self.table = self.ctx.texture((table.shape[1], table.shape[0]), 4, np.ascontiguousarray(table, np.float32).tobytes(), dtype="f4")
+        self.table.filter = (moderngl.NEAREST, moderngl.NEAREST)
+
+    def _array(self, prog):
+        """The buffer as this program reads it: a vec4 it does not use was optimised away and is stepped over."""
+        names = [f"a_{i}" for i in range(5)]
+        have = [n for n in names if prog.get(n, None) is not None]
+        return self.ctx.vertex_array(prog, [(self.buffer, " ".join("4f" if n in have else "4x4" for n in names), *have)])
+
+    def _triangles(self, vao) -> None:
+        step = -(-(self.count // 3) // STRIPS) * 3
+        for first in range(0, self.count, step):
+            vao.render(moderngl.TRIANGLES, vertices=min(step, self.count - first), first=first)
+            _flush()
+
+    def lamp(self) -> None:
+        """The solids' depth from the look's lamp."""
+        self.shade_fbo.use()
+        self.shade_fbo.clear(depth=1.0)
+        self.ctx.enable_only(moderngl.DEPTH_TEST)
+        self._triangles(self.vao_dark)
+        self.ctx.disable(moderngl.DEPTH_TEST)
+
+    def draw(self) -> None:
+        """The solids of one sub-sample, resolved to one colour a pixel. Everything a pixel's samples do not hit stays 0,
+        so what is read back is weighted by how much of the pixel is covered."""
+        c = self.ctx
+        self.shade.use(self.UNITS["u_shade"])
+        self.table.use(self.UNITS["u_table"])
+        self.many.use()
+        self.many.clear(0.0, 0.0, 0.0, 0.0, depth=1.0)
+        c.disable(moderngl.BLEND)
+        c.enable(moderngl.DEPTH_TEST)
+        self._triangles(self.vao)
+        c.disable(moderngl.DEPTH_TEST)
+        c.copy_framebuffer(self.fbo, self.many)
+        for t, unit in zip(self.tex, (self.UNITS["u_solid"], self.UNITS["u_solid_z"])):
+            t.build_mipmaps()
+            t.use(unit)
+
+
 class Scene:
     def __init__(self, eng: "Engine", meta: dict):
         self.id, self.meta = meta["id"], meta
@@ -596,7 +693,8 @@ class Scene:
         self.disc, self.rings, self.fx = disc_spec(meta)
         src = (SH / "scenes" / f"{self.id}.glsl").read_text(encoding="utf-8")
         self.particles = meta.get("particles", 0)
-        pre = "#version 330 core\n" + eng.common + "\n"
+        made = meta.get("solid")                          # the module that makes its solids, if it has any
+        pre = "#version 330 core\n" + ("#define WF_SOLID\n" if made else "") + eng.common + "\n"
         vertex = _VERT
         if self.particles:
             pre += "#define WF_PARTICLES\n"
@@ -605,7 +703,10 @@ class Scene:
             self.prog = eng.ctx.program(vertex_shader=vertex, fragment_shader=pre + "#line 1\n" + src + _FOOT)
         except moderngl.Error as e:
             raise RuntimeError(f"scene '{self.id}' failed to compile (line numbers are for {self.id}.glsl):\n{e}") from None
-        _set(self.prog, u_spec=0, u_wave=1, u_prev=2, u_art=3, u_noise=4, u_ring=5)
+        self.solid = Solid(eng, self.id, made, pre.replace("#define WF_PARTICLES\n", ""), src) if made else None
+        self.programs = [self.prog] + (self.solid.programs if self.solid else [])
+        for q in self.programs:
+            _set(q, u_spec=0, u_wave=1, u_prev=2, u_art=3, u_noise=4, u_ring=5, **(Solid.UNITS if self.solid else {}))
         self.discharge = self.prog.get("u_discharge", None)
         self.vao = eng.ctx.vertex_array(self.prog, [])
         self.tex = [eng._target(eng.w, eng.h) for _ in range(2 if self.feedback else 1)]
@@ -668,6 +769,7 @@ class Engine:
         self._hitc = None                                 # (features, song, soft, hit_table) of the song being rendered
         self._push = self._badge = None                   # motion curves computed with the hit table
         self._discharge = None                            # optional discharge history, also built once per song
+        self._states = {}                                 # what each look with solids remembers of the song, by its module: likewise
         self._clocks = (None, {})                         # (features, {scene id: clock()}) of the song being rendered
         self._disc = dict(u_disc=(*DISC[:2], DISC[2]), u_disc0=DISC[2], u_fx=(0.6, 1.0, 1.0, 1.0), u_fx2=(1.0, 1.0, 0.0))
 
@@ -764,6 +866,18 @@ class Engine:
             if self._discharge is None:
                 self._discharge = timeline(f, self._badge[1] if self._badge is not None else f.s["kick"])
             u["discharge"] = self._discharge[i]
+        for sc in (a, b):
+            if sc is not None and sc.solid is not None:
+                m = sc.solid.make
+                if m not in self._states:
+                    self._states[m] = m.timeline(f, self._badge[1] if self._badge is not None else f.s["kick"])
+                T = self._states[m]
+                # How far each number moves in a frame: the smaller of the steps to and from this one, and none where they
+                # disagree, so that what happens on the next frame (a drop) is not smeared back into this one.
+                ahead, behind = T[min(i + 1, len(T) - 1)] - T[i], T[i] - T[max(i - 1, 0)]
+                step = np.where(ahead * behind > 0, np.sign(ahead) * np.minimum(np.abs(ahead), np.abs(behind)), 0.0)
+                step = np.where(m.AGES, 1.0 / f.fps, step)
+                u.setdefault("states", {})[m] = (T[i], step)               # now, and how far it moves in this frame
         u.update(time=i / f.fps, dt=1.0 / f.fps, dur=f.duration, seed=seed,
                  dflow=float(f.s["flow"][min(i + 1, f.n - 1)] - f.s["flow"][i]),
                  clock=lambda sc: self._clock(f, i, sc))
@@ -816,6 +930,7 @@ class Engine:
             if c is None or c[0] is not f:
                 self._badge = badge_motion(f, table) if getattr(f, "hits", None) is not None else None
                 self._discharge = None
+                self._states = {}
             c = self._hitc = (f, self.song, (hs, self.ring_soft), table)
         if getattr(f, "hits", None) is not None:
             u["kick"], u["hits"], u["zoom"] = hits_at(c[3], i, f.fps, self.ring_hold)
@@ -859,6 +974,8 @@ class Engine:
         second time (a reflection on water: common.glsl ring_light); the ring layer itself gets none."""
         c, p = self.ctx, sc.prog
         n = 1 if sc.feedback else self.samples      # feedback scenes are already temporally smooth
+        if sc.solid is not None:
+            n *= min(max(int(u["states"][sc.solid.make][0][sc.solid.make.MORE]), 1), 6)
         dst, out = sc.fbo[sc.cur], sc.tex[sc.cur]
         prev = sc.tex[sc.cur - 1] if sc.feedback else self.black
         sc.cur = (sc.cur + 1) % len(sc.tex)
@@ -866,21 +983,27 @@ class Engine:
         dst.clear()
         for unit, t in enumerate((self.spec, self.wave, prev, self.art, self.noise, ring if ring is not None else self.black)):
             t.use(unit)
-        _set(p, u_res=(self.w, self.h), u_dt=u["dt"], u_dur=u["dur"], u_seed=u["seed"], u_has_art=self.has_art, u_big=u["big"],
-             u_kick_push=u.get("kick_push", 0.0), u_badge_light=self.badge_light if ring is not None else 0, u_cover_fit=self.cover_fit,
-             u_cover_light=self.cover_light if sc.meta.get("backdrop") else 1.0,      # a world's own ghost of the cover keeps its light
-             **self._disc, **{"u_" + k: u[k] for k in SCALARS if k != "flow"})
-        m = p.get("u_pal", None)
-        if m is not None:
-            m.write(np.ascontiguousarray(pal[:m.array_length], np.float32).tobytes())   # the compiler may trim unused stops
-        m = p.get("u_hits", None)
-        if m is not None:
-            m.write(np.ascontiguousarray(u["hits"][:m.array_length], np.float32).tobytes())
+        for q in sc.programs:                       # the scene's own, and its solids'
+            _set(q, u_res=(self.w, self.h), u_dt=u["dt"], u_dur=u["dur"], u_seed=u["seed"], u_has_art=self.has_art, u_big=u["big"],
+                 u_kick_push=u.get("kick_push", 0.0), u_badge_light=self.badge_light if ring is not None else 0, u_cover_fit=self.cover_fit,
+                 u_cover_light=self.cover_light if sc.meta.get("backdrop") else 1.0,      # a world's own ghost of the cover keeps its light
+                 **self._disc, **{"u_" + k: u[k] for k in SCALARS if k != "flow"})
+            m = q.get("u_pal", None)
+            if m is not None:
+                m.write(np.ascontiguousarray(pal[:m.array_length], np.float32).tobytes())   # the compiler may trim unused stops
+            m = q.get("u_hits", None)
+            if m is not None:
+                m.write(np.ascontiguousarray(u["hits"][:m.array_length], np.float32).tobytes())
+            self._state(q, sc, u, 0.0)
+            _set(q, u_soft=u["soft"], u_kick=u["kick"] * self._kl)   # a kick's light, as much as this world shows of it
         if sc.discharge is not None:
             sc.discharge.write(u["discharge"][:sc.discharge.array_length].tobytes())
-        _set(p, u_soft=u["soft"], u_kick=u["kick"] * self._kl)   # a kick's light, as much as this world shows of it
         ago = p.get("u_clock_ago", None)            # only a scene that reads its own clock has them
         now, step, behind = u["clock"](sc) if ago is not None or p.get("u_clock", None) is not None else (0.0, 0.0, None)
+        if sc.solid is not None:                    # seen from the lamp once a frame, at its middle: a shadow is soft enough
+            sc.solid.ready(u["seed"])
+            _set(sc.solid.dark, u_time=u["time"], u_flow=u["flow"], u_clock=now, u_jitter=(0.0, 0.0), u_weight=1.0)
+            sc.solid.lamp()
         c.enable(moderngl.BLEND)
         c.blend_func = moderngl.ONE, moderngl.ONE
         if sc.particles:
@@ -888,8 +1011,14 @@ class Engine:
         for s in range(n):                          # jittered in space AND time, averaged by additive blending
             off = ((s + 0.5) / n - 0.5) * self.shutter
             jit = (_halton(s + 1, 2) - 0.5, _halton(s + 1, 3) - 0.5) if n > 1 else (0.0, 0.0)
-            _set(p, u_time=u["time"] + off * u["dt"], u_flow=u["flow"] + off * u["dflow"], u_jitter=jit, u_weight=1.0 / n,
-                 u_clock=now + off * step)
+            for q in sc.programs[:2]:
+                _set(q, u_time=u["time"] + off * u["dt"], u_flow=u["flow"] + off * u["dflow"], u_jitter=jit, u_weight=1.0 / n,
+                     u_clock=now + off * step)
+                self._state(q, sc, u, off)
+            if sc.solid is not None:
+                sc.solid.draw()
+                dst.use()
+                c.enable(moderngl.BLEND)
             if ago is not None:                     # behind this sub-sample's own moment, so its things join up with the frame's
                 ago.write(np.ascontiguousarray((behind + off * step)[:ago.array_length], np.float32).tobytes())
             self._pass(sc.vao, moderngl.TRIANGLES, 0, FULL)
@@ -899,6 +1028,17 @@ class Engine:
             c.disable(moderngl.PROGRAM_POINT_SIZE)
         c.disable(moderngl.BLEND)
         return out
+
+    @staticmethod
+    def _state(prog, sc: Scene, u: dict, off: float) -> None:
+        """What a look with solids remembers of the song (u_state), `off` of a frame from this one's moment."""
+        m = prog.get("u_state", None) if sc.solid is not None else None
+        if m is not None:
+            now, step = u["states"][sc.solid.make]
+            rows = np.zeros((m.array_length, 4), np.float32)
+            k = min(len(rows), len(now))
+            rows[:k] = now[:k] + off * step[:k]
+            m.write(rows.tobytes())
 
     def _finish(self, ta, tb, mix, P, u, fade, overlay, i, tr=None, vis_use=(1.0, 1.0)) -> bytes:
         c, H = self.ctx, HOUSE

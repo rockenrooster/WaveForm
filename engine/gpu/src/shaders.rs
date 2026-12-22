@@ -59,15 +59,30 @@ fn point_vert() -> String {
 /// The fragment shader's main, after the scene's own code.
 const FOOT: &str = "\n#ifdef WF_PARTICLES\nflat in vec4 wfSpot;\n#endif\nout vec4 o_color;\nvoid main(){\n#ifdef WF_PARTICLES\n    if(wfSpot.w > 0.0){\n        vec2 v = (gl_PointCoord - 0.5) * wfSpot.w;\n        o_color = vec4(wfSpot.rgb * exp(-dot(v, v)) * u_weight, 0.0);\n        return;\n    }\n#endif\n    vec2 fc = gl_FragCoord.xy + u_jitter;\n    vec4 c = scene((fc - 0.5 * u_res) / (0.5 * u_res.y), fc / u_res);\n    if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0);   // one NaN pixel is a black square after bloom\n    o_color = clamp(c, 0.0, 64.0) * u_weight;            // cap fireflies\n}";
 
+/// What every stage of a scene begins with. solid: it has solid things (WF_SOLID: common.glsl's part for them).
+fn head(common: &str, solid: bool) -> String {
+    format!("#version 330 core\n{}{common}\n", if solid { "#define WF_SOLID\n" } else { "" })
+}
+
 /// (vertex, fragment) of a scene: `common` is common.glsl's text, `src` the scene's.
-pub fn scene_sources(common: &str, src: &str, particles: bool) -> (String, String) {
-    let mut pre = format!("#version 330 core\n{common}\n");
+pub fn scene_sources(common: &str, src: &str, particles: bool, solid: bool) -> (String, String) {
+    let mut pre = head(common, solid);
     let mut vertex = vert();
     if particles {
         pre.push_str("#define WF_PARTICLES\n");
         vertex = format!("{pre}#define WF_VERTEX\n#line 1\n{src}{}", point_vert());
     }
     (vertex, format!("{pre}#line 1\n{src}{FOOT}"))
+}
+
+/// (vertex, fragment) of a scene's solid things, and of the same seen from the look's lamp, which only their depth is wanted of.
+pub fn solid_sources(common: &str, src: &str) -> [(String, String); 2] {
+    let pre = head(common, true);
+    let stage = |defines: &str| format!("{pre}{defines}#line 1\n{src}");
+    [
+        (stage("#define WF_SOLID_VERTEX\n"), stage("#define WF_SOLID_FRAGMENT\n")),
+        (stage("#define WF_SOLID_VERTEX\n#define WF_SHADE\n"), "#version 330 core\nvoid main(){}".to_owned()),
+    ]
 }
 
 #[cfg(test)]

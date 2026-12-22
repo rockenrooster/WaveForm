@@ -1,7 +1,9 @@
 //! numpy's random numbers, as far as the engine uses them (`np.random.default_rng(seed)`): PCG64 seeded through
-//! SeedSequence, `integers` (numpy's own method for each integer width, its 32-bit buffering included) and `uniform`
-//! (53-bit doubles). The draws are numpy's own to the bit (docs/RUST_PORT_PLAN.md 4.4): the 64x64x64 noise texture
-//! (seed 7), mood's 300 windows (seed 0), Voltage's arcs (seeds from 734).
+//! SeedSequence, `integers` (numpy's own method for each integer width, its 32-bit buffering included), `uniform`
+//! (53-bit doubles), `normal` (its ziggurat) and `permutation`. The draws are numpy's own to the bit (docs/RUST_PORT_PLAN.md
+//! 4.4): the 64x64x64 noise texture (seed 7), mood's 300 windows (seed 0), Voltage's arcs (seeds from 734), Kintsugi's cracks.
+
+use crate::ziggurat::{F, K, W};
 
 const INIT_A: u32 = 0x43b0_d7e5;
 const MULT_A: u32 = 0x931e_8875;
@@ -136,6 +138,55 @@ impl Pcg64 {
         low + (high - low) * self.next_f64()
     }
 
+    /// Generator.normal(mean, sd).
+    pub fn normal(&mut self, mean: f64, sd: f64) -> f64 {
+        mean + sd * self.standard_normal()
+    }
+
+    fn standard_normal(&mut self) -> f64 {
+        const R: f64 = 3.654_152_885_361_009;
+        const INV_R: f64 = 0.273_661_237_329_758_3;
+        loop {
+            let r = self.next_u64();
+            let (i, r) = ((r & 0xff) as usize, r >> 8);
+            let far = (r >> 1) & 0x000f_ffff_ffff_ffff;
+            let x = far as f64 * f64::from_bits(W[i]);
+            let x = if r & 1 == 1 { -x } else { x };
+            if far < K[i] {
+                return x; // 99.3 % of the time
+            }
+            if i == 0 {
+                loop {
+                    let xx = -INV_R * (-self.next_f64()).ln_1p();
+                    let yy = -(-self.next_f64()).ln_1p();
+                    if yy + yy > xx * xx {
+                        return if (far >> 8) & 1 == 1 { -(R + xx) } else { R + xx };
+                    }
+                }
+            }
+            let (f0, f1) = (f64::from_bits(F[i - 1]), f64::from_bits(F[i]));
+            if (f0 - f1) * self.next_f64() + f1 < (-0.5 * x * x).exp() {
+                return x;
+            }
+        }
+    }
+
+    /// Generator.permutation(n).
+    pub fn permutation(&mut self, n: usize) -> Vec<usize> {
+        let mut out: Vec<usize> = (0..n).collect();
+        for i in (1..n as u32).rev() {
+            let mask = u32::MAX >> i.leading_zeros(); // draws under the next power of two, until one is not past i
+            let j = loop {
+                let v = self.next_u32() & mask;
+                if v <= i {
+                    break v;
+                }
+            };
+            out.swap(i as usize, j as usize);
+        }
+        out
+    }
+
     /// Generator.integers(0, 256, n, dtype=np.uint8): bytes from 32-bit draws, low byte first.
     pub fn bytes_u8(&mut self, n: usize) -> Vec<u8> {
         let (mut buf, mut left) = (0u32, 0);
@@ -264,6 +315,22 @@ mod tests {
                 let (lo, hi, want) = (d[0].as_f64().unwrap(), d[1].as_f64().unwrap(), d[2].as_f64().unwrap());
                 assert_eq!(r.uniform(lo, hi).to_bits(), want.to_bits(), "uniform({lo}, {hi}) seed {}", case["seed"]);
             }
+        }
+    }
+
+    #[test]
+    fn normal_and_permutation_are_numpys() {
+        let fx = fixture();
+        let (case, num) = (&fx["normal"], |v: &serde_json::Value| v.as_f64().unwrap());
+        let mut r = Pcg64::new(case["seed"].as_u64().unwrap() as u128);
+        let got: Vec<f64> = (0..case["n"].as_u64().unwrap()).map(|_| r.normal(num(&case["mean"]), num(&case["sd"]))).collect();
+        assert_eq!(got[..20], case["head"].as_array().unwrap().iter().map(num).collect::<Vec<f64>>());
+        let bytes: Vec<u8> = got.iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(fnv1a(&bytes).to_string(), case["fnv1a"].as_str().unwrap(), "200,000 of them, the rare ways through the ziggurat too");
+        for case in fx["permutation"].as_array().unwrap() {
+            let n = case["n"].as_u64().unwrap() as usize;
+            let bytes: Vec<u8> = Pcg64::new(case["seed"].as_u64().unwrap() as u128).permutation(n).iter().flat_map(|v| (*v as i64).to_le_bytes()).collect();
+            assert_eq!(fnv1a(&bytes).to_string(), case["fnv1a"].as_str().unwrap(), "permutation({n})");
         }
     }
 }

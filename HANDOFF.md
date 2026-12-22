@@ -24,11 +24,17 @@ repository, and other people use it.
 
 ## Now (2026-12-21)
 
+- **Kintsugi is approved, its release on hold.** The owner, 2026-12-21: "looks good enough for release / but not yet". Its
+  commits are on `main`, not pushed: do not push `main` or run `release.ps1` here until they say so. Something else that
+  must go out first is released from a worktree of `origin/main` with only that change (the review of 2026-12-21 is on the
+  branch `review-fixes` for that, and in `main` too). Its part of the Rust engine is on the local
+  branch `rust-kintsugi` (from `rust-engine`): not pushed either. When they say go: `docs/HISTORY.md`, "Kintsugi", and then
+  take this note out.
 - `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought.
 - **Looks.** Default: Emblem, v2, v3. Worlds ("Fits each song" picks from them): Aurora, Blob, Bokeh, Clouds, Cubes,
   Eclipse, Gridrun, Mandala, Nebula, Ocean, Orbit, Saturn, Skyline. Under Pick only, until the owner moves them:
   Glasswing (`default_v4`), Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II,
-  Astrolux. In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
+  Astrolux, Kintsugi. In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
 - **The engine is Rust.** It does what the Python one did, measured against it song by song (`docs/RUST_PORT_PLAN.md`,
   which also says which commit still holds both). Older notes name Python files: `docs/HISTORY.md`'s top section has a
   table of what each became.
@@ -61,7 +67,8 @@ repository, and other people use it.
   the picture (`spectrum::bass_apart`); the finder reads them as it always did (`Heard::plain`). A change to what it
   computes: `CLAUDE.md`, Tools.
 - **Engine** (`engine\gpu\src\engine.rs`; what the hits do to the picture is in `engine\core\src\motion.rs`): the ring layer, the world (which may mirror the ring), bloom, the grade, the cover or badge
-  in the disc, the lyrics, the title. `HOUSE` holds the reactions every look gets; `[react]` multiplies them. `u_big`
+  in the disc, the lyrics, the title. A look can also have solid geometry (`solid.rs` there and in `core`, `docs/SCENES.md` 1d).
+  `HOUSE` holds the reactions every look gets; `[react]` multiplies them. `u_big`
   says how big a moment is, and every kick reaction is times it.
 - **Drops**: a main drop gets the one ring, a soft one only the flash. A list by ear (`user.json`, the app's Drops sheet)
   wins over the finder.

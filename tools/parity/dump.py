@@ -293,10 +293,32 @@ def rng(a) -> None:
     for k in range(voltage.ARCS):
         r = np.random.default_rng(734 + k)
         out["uniform"].append({"seed": 734 + k, "draws": [[lo, hi, float(r.uniform(lo, hi))] for lo, hi in pattern]})
+    normal = np.random.default_rng(11).normal(0.25, 1.5, 200_000)           # enough for the rare ways through numpy's ziggurat
+    out["normal"] = {"seed": 11, "mean": 0.25, "sd": 1.5, "n": len(normal), "head": normal[:20].tolist(), "fnv1a": str(fnv1a(normal.tobytes()))}
+    out["permutation"] = [{"seed": 5, "n": n, "fnv1a": str(fnv1a(np.random.default_rng(5).permutation(n).astype("<i8").tobytes()))} for n in (1, 2, 10, 1000, 11522)]
     path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "rng.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1), encoding="utf-8")
     print(f"{path}: {len(out['raw'])} seeds, noise fnv1a {out['noise']['fnv1a']}")
+
+
+def kintsugi(a) -> None:
+    """Kintsugi's sheets of three seeds and what the synthetic song does to them: how much there is, and some of it."""
+    from stviz import badge, gl, kintsugi as K
+    out = {"sheets": [], "songs": []}
+    for seed, every in ((0.37, 9973), (0.82, 19997), (0.11, 19997)):
+        v, t = K.geometry(seed)
+        out["sheets"].append({"seed": seed, "vertices": len(v), "threads": len(t), "every": every, "some": [[round(float(x), 9) for x in r] for r in v[::every]],
+                              "places": [[round(float(x), 9) for x in r] for r in t[::len(t) // 200, 0]]})
+    for fps, every in ((60, 61), (30, 131)):
+        f = synth_song(fps).f
+        t = K.timeline(f, badge.motion(f, gl.hit_table(f))[1])
+        rows = np.zeros((len(t), 16, 4), np.float32)
+        rows[:, :K.ROWS] = t
+        out["songs"].append({"fps": fps, "frames": len(t), "every": every, "some": [[float(f"{x:.9g}") for x in r.ravel()[:4 * K.ROWS]] for r in rows[::every]]})
+    path = Path(a.out) if a.out else ROOT / "engine" / "fixtures" / "kintsugi.json"
+    path.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
+    print(f"{path}: {path.stat().st_size} bytes")
 
 
 def np_fixture(a) -> None:
@@ -615,8 +637,10 @@ def main() -> None:
     p.add_argument("--out")
     p = sub.add_parser("fft")
     p.add_argument("--out")
+    p = sub.add_parser("kintsugi")
+    p.add_argument("--out")
     a = ap.parse_args()
-    {"gpu": gpu, "rng": rng, "np": np_fixture, "fft": fft_fixture, "colors": colors, "lyrics": lyrics, "looks": looks, "pictures": pictures, "timing": timing}[a.cmd](a)
+    {"gpu": gpu, "kintsugi": kintsugi, "rng": rng, "np": np_fixture, "fft": fft_fixture, "colors": colors, "lyrics": lyrics, "looks": looks, "pictures": pictures, "timing": timing}[a.cmd](a)
 
 
 if __name__ == "__main__":

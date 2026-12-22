@@ -151,6 +151,20 @@ impl Drop for Texture {
     }
 }
 
+/// The RGBA of a framebuffer's first picture, w x h, the top row first.
+fn light_of(gl: &glow::Context, fbo: glow::Framebuffer, w: usize, h: usize) -> Vec<[f32; 4]> {
+    let mut bytes = vec![0u8; w * h * 16];
+    // SAFETY: bytes holds exactly the w x h x 4 floats a tightly packed read gives.
+    unsafe {
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+        gl.read_buffer(glow::COLOR_ATTACHMENT0);
+        gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+        gl.read_pixels(0, 0, w as i32, h as i32, glow::RGBA, glow::FLOAT, glow::PixelPackData::Slice(Some(&mut bytes)));
+    }
+    let pixel = |p: &[u8]| std::array::from_fn(|c| f32::from_le_bytes([p[c * 4], p[c * 4 + 1], p[c * 4 + 2], p[c * 4 + 3]]));
+    bytes.chunks_exact(w * 16).rev().flat_map(|row| row.chunks_exact(16).map(pixel)).collect()
+}
+
 /// A texture that can be drawn into.
 pub struct Target {
     pub tex: Texture,
@@ -193,18 +207,7 @@ impl Target {
 
     /// Its RGBA as it is, the top row first. Waits for the card.
     pub fn read_light(&self) -> Vec<[f32; 4]> {
-        let (w, h) = (self.tex.w, self.tex.h);
-        let mut bytes = vec![0u8; w * h * 16];
-        let gl = &self.tex.ctx.gl;
-        // SAFETY: bytes holds exactly the w x h x 4 floats a tightly packed read gives.
-        unsafe {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
-            gl.read_buffer(glow::COLOR_ATTACHMENT0);
-            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
-            gl.read_pixels(0, 0, w as i32, h as i32, glow::RGBA, glow::FLOAT, glow::PixelPackData::Slice(Some(&mut bytes)));
-        }
-        let pixel = |p: &[u8]| std::array::from_fn(|c| f32::from_le_bytes([p[c * 4], p[c * 4 + 1], p[c * 4 + 2], p[c * 4 + 3]]));
-        bytes.chunks_exact(w * 16).rev().flat_map(|row| row.chunks_exact(16).map(pixel)).collect()
+        light_of(&self.tex.ctx.gl, self.fbo, self.tex.w, self.tex.h)
     }
 
     /// Its RGB, 8 bits each, the first row first. Waits for the card.
@@ -230,6 +233,225 @@ impl Drop for Target {
     }
 }
 
+/// A framebuffer that is not one plain picture: two at once, several looks a pixel, or depth alone (solid.rs).
+pub struct Layers {
+    ctx: Rc<Context>,
+    fbo: glow::Framebuffer,
+    size: (i32, i32),
+    colors: u32,
+    /// what can be read of it, if it has one look a pixel
+    pub tex: Vec<Texture>,
+    looks: Vec<glow::Texture>,
+    depth: Option<glow::Renderbuffer>,
+}
+
+impl Layers {
+    fn new(ctx: &Rc<Context>, w: usize, h: usize, colors: u32) -> Result<Layers, String> {
+        // SAFETY: a framebuffer made and bound on the current context; it is freed with what is made for it.
+        unsafe {
+            let fbo = ctx.gl.create_framebuffer()?;
+            ctx.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            Ok(Layers { ctx: ctx.clone(), fbo, size: (w as i32, h as i32), colors, tex: Vec::new(), looks: Vec::new(), depth: None })
+        }
+    }
+
+    /// Its parts hung on it: fit to draw into, and to be read from.
+    fn whole(self) -> Result<Layers, String> {
+        let gl = &self.ctx.gl;
+        // SAFETY: the framebuffer new() bound, still the current one.
+        let fine = unsafe {
+            match self.colors {
+                0 => {
+                    gl.draw_buffer(glow::NONE);
+                    gl.read_buffer(glow::NONE);
+                }
+                n => gl.draw_buffers(&(0..n).map(|k| glow::COLOR_ATTACHMENT0 + k).collect::<Vec<u32>>()),
+            }
+            gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE
+        };
+        if fine { Ok(self) } else { Err(format!("the graphics card cannot draw solid things into a {} x {} picture", self.size.0, self.size.1)) }
+    }
+
+    /// Two pictures drawn at once.
+    pub fn pair(ctx: &Rc<Context>, w: usize, h: usize) -> Result<Layers, String> {
+        let tex = [(); 2].map(|_| Texture::new(ctx, w, h, 4, Kind::Half, None));
+        let mut l = Layers::new(ctx, w, h, 2)?;
+        for (k, t) in tex.into_iter().enumerate() {
+            let t = t?;
+            t.clamp();
+            // SAFETY: a texture of this context hung on the framebuffer just bound.
+            unsafe { ctx.gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0 + k as u32, glow::TEXTURE_2D, Some(t.id), 0) };
+            l.tex.push(t);
+        }
+        l.whole()
+    }
+
+    /// The same two with this many looks a pixel (or as many as the card has), and a depth: resolve() makes one of them.
+    pub fn many(ctx: &Rc<Context>, w: usize, h: usize, looks: i32) -> Result<Layers, String> {
+        let mut l = Layers::new(ctx, w, h, 2)?;
+        let gl = &ctx.gl;
+        // SAFETY: textures and a depth buffer made on the current context and hung on the framebuffer just bound.
+        unsafe {
+            let looks = looks.min(gl.get_parameter_i32(glow::MAX_SAMPLES));
+            for k in 0..2 {
+                let id = gl.create_texture()?;
+                l.looks.push(id);
+                gl.active_texture(glow::TEXTURE0 + ctx.scratch_unit);
+                gl.bind_texture(glow::TEXTURE_2D_MULTISAMPLE, Some(id));
+                gl.tex_image_2d_multisample(glow::TEXTURE_2D_MULTISAMPLE, looks, glow::RGBA16F as i32, l.size.0, l.size.1, true);
+                gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0 + k, glow::TEXTURE_2D_MULTISAMPLE, Some(id), 0);
+            }
+            let id = gl.create_renderbuffer()?;
+            l.depth = Some(id);
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(id));
+            gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, looks, glow::DEPTH_COMPONENT24, l.size.0, l.size.1);
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(id));
+        }
+        l.whole()
+    }
+
+    /// A side^2 picture of depth alone. Reading it compares: how much of it lies as deep as this or deeper (sampler2DShadow).
+    pub fn depth(ctx: &Rc<Context>, side: usize) -> Result<Layers, String> {
+        let gl = &ctx.gl;
+        // SAFETY: as Texture::new(), a texture of depths, then hung on a framebuffer of its own.
+        unsafe {
+            let id = gl.create_texture()?;
+            let t = Texture { ctx: ctx.clone(), id, target: glow::TEXTURE_2D, w: side, h: side, format: glow::DEPTH_COMPONENT, ty: glow::FLOAT };
+            t.bind_scratch();
+            let n = side as i32;
+            gl.tex_image_2d(t.target, 0, glow::DEPTH_COMPONENT24 as i32, n, n, 0, t.format, t.ty, glow::PixelUnpackData::Slice(None));
+            gl.tex_parameter_i32(t.target, glow::TEXTURE_COMPARE_MODE, glow::COMPARE_REF_TO_TEXTURE as i32);
+            gl.tex_parameter_i32(t.target, glow::TEXTURE_COMPARE_FUNC, glow::LEQUAL as i32);
+            t.filter(glow::LINEAR, glow::LINEAR);
+            t.clamp();
+            let mut l = Layers::new(ctx, side, side, 0)?;
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::TEXTURE_2D, Some(id), 0);
+            l.tex.push(t);
+            l.whole()
+        }
+    }
+
+    /// What is drawn next goes here, over all of it: every channel 0, every depth the farthest.
+    pub fn clear(&self) {
+        let gl = &self.ctx.gl;
+        // SAFETY: binds and clears a complete framebuffer of this context.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+            gl.viewport(0, 0, self.size.0, self.size.1);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear_depth_f64(1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+        }
+    }
+
+    /// The first of a pair as it is, the top row first. Waits for the card.
+    pub fn read_light(&self) -> Vec<[f32; 4]> {
+        light_of(&self.ctx.gl, self.fbo, self.size.0 as usize, self.size.1 as usize)
+    }
+
+    /// Every pixel's looks averaged into `to`.
+    pub fn resolve(&self, to: &Layers) {
+        let ((w, h), gl) = (self.size, &self.ctx.gl);
+        // SAFETY: two complete framebuffers of one size with the same colours; `to` is only ever drawn into here.
+        unsafe {
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(to.fbo));
+            for k in (0..self.colors).map(|k| glow::COLOR_ATTACHMENT0 + k) {
+                gl.read_buffer(k);
+                gl.draw_buffer(k);
+                gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST);
+            }
+        }
+    }
+}
+
+impl Drop for Layers {
+    fn drop(&mut self) {
+        // SAFETY: made in new() and many(), deleted once.
+        unsafe {
+            self.ctx.gl.delete_framebuffer(self.fbo);
+            self.looks.iter().for_each(|t| self.ctx.gl.delete_texture(*t));
+            if let Some(d) = self.depth {
+                self.ctx.gl.delete_renderbuffer(d);
+            }
+        }
+    }
+}
+
+/// Vertices on the card, a few vec4s each: a_0, a_1 ... in the shader.
+pub struct Mesh {
+    ctx: Rc<Context>,
+    buffer: glow::Buffer,
+    /// one for each program that draws them
+    arrays: Vec<glow::VertexArray>,
+    pub count: i32,
+}
+
+impl Mesh {
+    /// each: vec4s a vertex. A program that does not use one of them steps over it (the compiler took it out).
+    pub fn new(ctx: &Rc<Context>, vertices: &[f32], each: usize, programs: &[&Program]) -> Result<Mesh, String> {
+        let gl = &ctx.gl;
+        let bytes: Vec<u8> = vertices.iter().flat_map(|v| v.to_le_bytes()).collect();
+        // SAFETY: a buffer filled with all of bytes, and vertex arrays that read it within its bounds.
+        unsafe {
+            let mut m = Mesh { ctx: ctx.clone(), buffer: gl.create_buffer()?, arrays: Vec::new(), count: (vertices.len() / (4 * each)) as i32 };
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(m.buffer));
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::STATIC_DRAW);
+            for p in programs {
+                let array = gl.create_vertex_array()?;
+                m.arrays.push(array);
+                gl.bind_vertex_array(Some(array));
+                for k in 0..each {
+                    if let Some(at) = gl.get_attrib_location(p.id, &format!("a_{k}")) {
+                        gl.enable_vertex_attrib_array(at);
+                        gl.vertex_attrib_pointer_f32(at, 4, glow::FLOAT, false, 16 * each as i32, 16 * k as i32);
+                    }
+                }
+            }
+            Ok(m)
+        }
+    }
+
+    /// Draws vertices first .. first + count with program k of new()'s, which is selected.
+    pub fn draw(&self, k: usize, mode: u32, first: i32, count: i32) {
+        // SAFETY: a vertex array of this context; the range is the caller's, within count.
+        unsafe {
+            self.ctx.gl.bind_vertex_array(Some(self.arrays[k]));
+            self.ctx.gl.draw_arrays(mode, first, count);
+        }
+    }
+
+    /// What program k of new()'s (Program::asked, selected) says of every vertex, `each` numbers a vertex. Waits for the card.
+    pub fn ask(&self, k: usize, each: usize) -> Result<Vec<f32>, String> {
+        let mut bytes = vec![0u8; self.count as usize * each * 4];
+        let gl = &self.ctx.gl;
+        // SAFETY: a buffer of exactly the bytes the vertices give, written with nothing drawn and read back whole, then freed.
+        unsafe {
+            let buffer = gl.create_buffer()?;
+            gl.bind_buffer_base(glow::TRANSFORM_FEEDBACK_BUFFER, 0, Some(buffer));
+            gl.buffer_data_size(glow::TRANSFORM_FEEDBACK_BUFFER, bytes.len() as i32, glow::STREAM_READ);
+            gl.enable(glow::RASTERIZER_DISCARD);
+            gl.begin_transform_feedback(glow::POINTS);
+            self.draw(k, glow::POINTS, 0, self.count);
+            gl.end_transform_feedback();
+            gl.disable(glow::RASTERIZER_DISCARD);
+            gl.get_buffer_sub_data(glow::TRANSFORM_FEEDBACK_BUFFER, 0, &mut bytes);
+            gl.delete_buffer(buffer);
+        }
+        Ok(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+    }
+}
+
+impl Drop for Mesh {
+    fn drop(&mut self) {
+        // SAFETY: made in new(), deleted once.
+        unsafe {
+            self.arrays.iter().for_each(|a| self.ctx.gl.delete_vertex_array(*a));
+            self.ctx.gl.delete_buffer(self.buffer);
+        }
+    }
+}
+
 struct Uniform {
     at: glow::UniformLocation,
     ty: u32,
@@ -248,6 +470,15 @@ pub struct Program {
 
 impl Program {
     pub fn new(ctx: &Rc<Context>, vertex: &str, fragment: &str) -> Result<Program, String> {
+        Program::built(ctx, &[(glow::VERTEX_SHADER, "vertex_shader", vertex), (glow::FRAGMENT_SHADER, "fragment_shader", fragment)], &[])
+    }
+
+    /// A vertex stage alone, which draws nothing: Mesh::ask has what it says in the outputs `said`.
+    pub fn asked(ctx: &Rc<Context>, vertex: &str, said: &[&str]) -> Result<Program, String> {
+        Program::built(ctx, &[(glow::VERTEX_SHADER, "vertex_shader", vertex)], said)
+    }
+
+    fn built(ctx: &Rc<Context>, stages: &[(u32, &str, &str)], said: &[&str]) -> Result<Program, String> {
         let gl = &ctx.gl;
         // SAFETY: shaders and a program made, compiled and linked on the current context, each step checked.
         unsafe {
@@ -256,7 +487,7 @@ impl Program {
             let mut p = Program { ctx: ctx.clone(), id, vao, uniforms: HashMap::new(), floats: RefCell::default() };
             let mut parts = Vec::new();
             let mut wrong = None;
-            for (kind, name, text) in [(glow::VERTEX_SHADER, "vertex_shader", vertex), (glow::FRAGMENT_SHADER, "fragment_shader", fragment)] {
+            for &(kind, name, text) in stages {
                 let s = gl.create_shader(kind)?;
                 gl.shader_source(s, text);
                 gl.compile_shader(s);
@@ -265,6 +496,9 @@ impl Program {
                 }
                 gl.attach_shader(id, s);
                 parts.push(s);
+            }
+            if !said.is_empty() {
+                gl.transform_feedback_varyings(id, said, glow::INTERLEAVED_ATTRIBS);
             }
             if wrong.is_none() {
                 gl.link_program(id);
