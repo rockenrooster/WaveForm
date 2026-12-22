@@ -332,7 +332,7 @@ impl App {
                 self.quick_drops(&song.title, song.drops.as_ref(), on);
             }
             ui.label(egui::RichText::new("Drops").color(theme::TEXT));
-            // The finder's drops, never checked by ear: it gets about one in ten wrong (tools/drop_score.py).
+            // The finder's drops, never checked by ear: it gets about one in ten wrong (waveform-engine dev drop-score).
             let unchecked = drops_on && song.drops.is_none() && self.settings.pointer("/timing/drops") != Some(&serde_json::Value::Bool(false));
             let edit = views::button(ui, "Edit…");
             if unchecked {

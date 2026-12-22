@@ -373,14 +373,14 @@ Prepared whole on the branch, so that the owner's word is all that is left:
 - The licences: `licenses\` holds the texts of the projects whose code was carried over (FreeType, Pillow, pocketfft, NumPy and
   OpenBLAS, Python, faster-whisper, CTranslate2's headers), and goes into the installer; `THIRD-PARTY-NOTICES.md` says what
   came from where.
-- The docs, in the same change: `CLAUDE.md` (Tools), `HANDOFF.md` (a new top section, with a table of what each Python file
-  became, and Commands), `docs\SCENES.md`, `.claude\agents\art-director.md`, `docs\UI_PLAN.md` section 3, `README.md`. What the
+- The docs, in the same change: `CLAUDE.md` (Tools), `HANDOFF.md` (the engine's parts and the commands), `docs\HISTORY.md`
+  (its top section has a table of what each Python file became), `docs\SCENES.md`, `.claude\agents\art-director.md`, `docs\UI_PLAN.md` section 3, `README.md`. What the
   Python's docstrings explained (what a drop is, what each column of the hit table does and why, in the owner's words) is now
   beside the Rust code.
 - Removed, in a commit of its own: `stviz\`, `tests\*.py`, `tools\*.py`, `tools\parity\`, `requirements.txt`, and the parts of
-  `dev` that only served the comparison. The commit before it still holds both engines and the harness. If `main`'s Python
-  engine changes before the merge: revert that commit, merge, port the change and check it with the harness, then revert the
-  revert.
+  `dev` that only served the comparison. The commit before it, `b7c8a2f`, still holds both engines and the harness
+  (`bf7cf9e` with Kintsugi, on the local branch `rust-kintsugi`). If `main`'s Python engine changes before the merge: check that commit out in a worktree of its own, merge `main` there, port
+  the change, check it with the harness, and bring the port here.
 
 *Done when* all of that is checked and the owner says merge. A release follows when they ask for one.
 
@@ -403,7 +403,7 @@ engine made on `main` after the branch point is ported before the switch.
 | `115c833` | `gl.py`: every full-screen pass is `STRIPS` (4) bands (`_GRID` in `_VERT` and `_POINT_VERT`; `FULL` = 24 vertices, particles start at vertex `FULL`). A scene's pass and its particles go to the card in 4 draws, each followed by `glFlush` (`Engine._pass`); bloom and the composite draw their `FULL` vertices in one draw. Frames the same to the bit. The app starts the engine below normal priority (`engine.rs`): nothing for the engine. Phases 1 and 4. | `gpu::engine` (`STRIPS`, a `glFlush` after each of a scene's draws) | phase 4's frames |
 | `0aedbab` | Match colors: `[look] badge_recolor` (true) and `cover_recolor` (false) in `config.toml`, `config.DEFAULTS` and `api.SETTINGS`; `cover.dress` takes both (`the_badge`, `the_cover`; None reads Settings, `_settings_recolor`); new `cover.tint` and `_toward(vivid=True)`; `pipeline._render` and `preview.pictures` pass them. Tests: acceptance 5b, `api_test` (settings). Phases 3 and 5. | `image::cover::Dress`, `cli::{pipeline, stage, api}` | `image\tests\covers.rs`, `cli\tests\engine.rs` |
 | `e368709`, `bd7d6e7`, `f504227`, `2c24420` | Astrolux, a new scene: no new uniform, texture or meta key. | nothing to port | its uniforms are all in `common.glsl`, unchanged since `37263b6` |
-| `6e3dda7` (branch `review-fixes`) | The bass bars: `analyze._low_spectrum`, `_bass_apart`, `_picture`, `Heard.lows` and `plain()` (the finder reads the spectrum as before). A look's variation: `looks.ring_for`, `choose(seed=)`, `api` `render` and `still` take a seed, a still says its ring and seed and draws a kept look's own. `config.one_a_title`; `look.pin` survives a save; a title card without an artist; the cache a folder a version. | `core::analysis::{spectrum, listen}`, `core::{looks, config, cache}`, `cli::{runner, api, stills, stage, checks}`, `image::title` | 3 songs' analysis (every decision the same, the values within 2e-7), 640 picks, 52 pictures the same, the ported tests |
+| `6e3dda7` (branch `review-fixes`) | The bass bars: `analyze._low_spectrum`, `_bass_apart`, `_picture`, `Heard.lows` and `plain()` (the finder reads the spectrum as before). A look's variation: `looks.ring_for`, `choose(seed=)`, `api` `render` and `still` take a seed, a still says its ring and seed and draws a kept look's own. `config.one_a_title`; `look.pin` survives a save; a title card without an artist; the cache a folder a version. | `core::analysis::{spectrum, listen}`, `core::{looks, config, cache}`, `cli::{runner, api, stills, stage, checks}`, `image::title` | 57 of 57 songs' analysis (every decision and curve the same; the spectrum's values within 2e-7, the matrix product's), drop-score as before, 640 picks, 215 of 215 answers of the API, pictures among them, the ported tests |
 | `0d8b193`, `fd3c335` (Kintsugi: its release is on hold, so its port is on the local branch `rust-kintsugi`) | `stviz/kintsugi.py` (the fracture, the song's timeline); `gl.Solid` (meta `"solid"`: triangles with depth, a lamp's shadow map, `u_state` at each sub-sample's own moment, more sub-samples where a frame asks); numpy's `normal` and `permutation`; `tools/kintsugi_check.py`; acceptance 5k. | `core::{kintsugi, solid, ziggurat, rng}`, `gpu::{solid, gl, engine, sheet}`, `dev kintsugi-check` | The draws to the bit (200,000 `normal`). Eight sheets: every vertex within 8e-9; 13 to 53 of about 11,500 threads of gold run from the crack's other side, or from the next crack where three pieces meet: which comes first hangs on the last bit of a sine, which numpy rounds its own way. The timeline of five songs at 60 and 30 fps: the same but the camera's three numbers, 3e-8 apart. Whole frames: 81 dB or better, and with the same sheet and timeline in both engines 19 of 19 to the bit. `kintsugi-check` prints what Python's does. `core\tests\kintsugi.rs`, `gpu\tests\kintsugi.rs`. |
 
 ## 7. Risks
@@ -472,8 +472,8 @@ The defaults hold until the owner says otherwise.
 | 3 Pictures | 3 to 4 | Done 2026-12-21 (below). |
 | 4 GPU and preview | 2 to 4 | Done 2026-12-21 (below). |
 | 5 Pipeline, API, runner | 3 to 4 | Done 2026-12-21 (below); decision 3 is the owner's. |
-| 6 Lyric timing | 2 to 4 | |
-| 7 Switch | 1 to 2 | |
+| 6 Lyric timing | 2 to 4 | Done 2026-12-21 (below). |
+| 7 Switch | 1 to 2 | Prepared 2026-12-21 (below); merging and releasing are the owner's word. |
 | All | 16 to 27 | |
 
 The analysis is the long pole: the drop finder's numbers must hold to the last drop. Tolerances changed, differences
@@ -566,3 +566,31 @@ explained, and each gate's measurements go here as the phases are done.
 - Found on the way: `read_to_end` on a child's pipe (the 0xC0000409 crash of 0.1.0.11) was about to come back in the
   engine: `media::encode::output` reads with `read`. A graphics card that refuses a context is asked twice more. Listing the
   looks asked the disk 265 questions each time: now the folder is read once and kept while it is unchanged.
+
+### Phase 6 (2026-12-21)
+
+- The spike: CTranslate2's own published library does it (section 5, phase 6), so nothing of it is built and the arithmetic
+  is faster-whisper's own.
+- `tools\parity\speech.py`: the tokens and word pieces of all 5,128 lines tried (every written line in the songs' tags, and
+  made-up ones) the same; the spectrogram the same to the bit; songs heard and their written lines timed by both engines: the
+  same words, every time 0 ms apart, every line placed the same, the LRC files identical (29 songs have written lyrics; the
+  ones done so far are 9 of 9).
+- At first a third of the words came out 10 to 20 ms away: 2.4 % of the spectrogram's last bits differed, and Whisper rounds
+  what it reads to 8 bits. `speech\src\mel.rs` adds a band's bins as OpenBLAS does, and a test holds it to that.
+- Listening takes as long as before: it is the same library doing the same work (on a busy PC 6 to 29 s to load, 120 to
+  150 s to hear a song, in either engine).
+- The download, tried in an empty folder: 23,391,005 bytes, the two DLLs the same as the package's, a missing model file
+  fetched again by itself.
+
+### Phase 7 (prepared 2026-12-21)
+
+- `build.ps1` builds, stages and tries the app folder: the staged programs answer with nothing but Windows and the bundled
+  ffmpeg to lean on, an installed copy carries none of this channel's own settings, and an unknown file stops the build. The
+  installer is 56.8 MB (0.1.0.74: 74.4 MB), the app folder 214 MB, most of it ffmpeg.
+- An upgrade of a copy of the installed 0.1.0.74 in a temp folder with a LOCALAPPDATA of its own: the owner's 34 files
+  unchanged, the Python parts and the old caches gone, every answer of the API the same but for the space left on the drive,
+  the speech model taken over with nothing to download, the app open with all its songs.
+- Start-up, with the computer busy: `api info` 7.1 s with Python, 1.5 s now; one still 9.3 s and 3.7 s.
+- `Make Videos.bat` asks its questions and makes a video with the new program.
+- After the review's changes (the ledger, `6e3dda7`): `dev drop-score` with the frozen marks says what `CLAUDE.md` asks for:
+  74 of 76 main drops with the ring, 3 false rings, 12 of 15 soft drops; 30 fps 73 of 76 and 4; 91 pinned marks clean.

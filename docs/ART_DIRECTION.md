@@ -463,7 +463,7 @@ get `u_kick` and `u_hits[8]`).
     big; a step up that much louder likewise, Unbroken 1:42). The same drop back after a short break is soft. A
     short section that runs into a bigger one is its pre-drop (soft, if the sub-bass arrives with it) or its
     build-up (nothing).
-  - Scored against the list with nothing pinned (`python tools\drop_score.py`): 75 of the 78 main drops found,
+  - Scored against the list with nothing pinned (`waveform-engine dev drop-score`): 75 of the 78 main drops found,
     74 with their ring, two rings where the list has no main drop, both in Weightless (the version before the
     rebuild: 37, with eight songs pinned). What it cannot get is a matter of the tune, not of the levels (Weightless' first drop has no bass at
     all; Nova Horizon's second build-up measures like Gold to Silver's drop; Beyond Gravity's second chorus is
@@ -474,7 +474,7 @@ get `u_kick` and `u_hits[8]`).
   approved is what they get. A new song has no list and gets the detector alone; the check and its sheet are how
   a wrong drop of it is put right. A number is a main drop, `"113.0 soft"` a soft one; a time is put on the hit within 0.07 s
   of it, else used as it is (two drops start on a beat with no hit of its own).
-- **The check** (`python tools\drop_reel.py`): a clip round every drop, with the song's time as a big running
+- **The check** (`waveform-engine dev drop-reel`): a clip round every drop, with the song's time as a big running
   clock in tenths (it turns yellow on the drop's own frame) and `MAIN drop: ring` or `soft drop: flash, no ring`
   in the title line. It also writes `previews/review/drop_check.md`, one line per clip for the owner to fill in
   (a time read off the clock, `ring`, `no ring`, `not a drop`, and a `missing:` line per song). The clock
@@ -887,7 +887,7 @@ and thirty-eight covers of every colour in one frame.
   the beat 2.9 on average, from 3.8 (clouds: 1.6; most of what is left is the bars, the equalizer).
 - Flash check on Tidal Ascent, both colour modes: 1.5 per second.
 
-**The runner.** `python -m stviz` with no parameters (what `Make Videos.bat` starts) is a simple runner that
+**The runner.** `waveform-engine make` with no parameters (what `Make Videos.bat` starts) is a simple runner that
 asks, step by step, with Enter for the usual answer: 1 songs, 2 look, 3 what to do with songs that already have
 a video (only when there are some), 4 quality, then a summary and Enter to start. The owner: "the script should
 just be a simple runner with user selected options once the script is run, I don't like using parameters, keep
@@ -895,7 +895,7 @@ the parameters for automation ... it will eventually be a user facing app with a
 fill one `Job` (songs, look, redo, quality) that `run()` renders; the parameters fill the same `Job`
 (`from_args`), and a UI later will too.
 
-**Asking for a look** (`python -m stviz --look`, and the runner's second question), for one song or many:
+**Asking for a look** (`waveform-engine make --look`, and the runner's second question), for one song or many:
 `random` (each song gets the world that fits it: the default), `default` (this look; `[look] default` names
 it), or one world by name for every song picked. With `default` or a name, songs that already have a video are
 made again with that look. A song's look is kept beside its video (`output/<song>.look.json`) AND in
@@ -961,7 +961,7 @@ Light, Weightless: a calm song stays sparse) and against spectrograms for timing
 transient starts in).
 
 `_drums` is still there and still feeds the beat grid and the drop finder, whose rules were tuned on its numbers:
-no drop moved, and `tools\drop_score.py` reads 75 of 78 as before. `Features.hits`, `s["kick"]` and
+no drop moved, and the drop scorer reads 75 of 78 as before. `Features.hits`, `s["kick"]` and
 `s["kick_acc"]` are the new reading. `preview._CACHE_V` is 10.
 
 How to look at it again: the scripts are not in the project (they were scratch), but the method is two pictures.
@@ -980,12 +980,12 @@ sixteenth for the hit's amp there. Columns that stay high down the rows are the 
 - **Role `legacy`**: a visual that is kept and can be asked for by name, and is never picked by the program
   (`looks.legacy()`). `looks.visuals()` lists worlds, channel looks and legacy ones. Short names `d2`, `d3`
   (`looks.ALIAS`).
-- **Settings in one place**: `stviz/config.py` reads `config.toml`, then `user.json`, then a run's overrides.
+- **Settings in one place**: `engine\core\src\config.rs` reads `config.toml`, then `user.json`, then a run's overrides.
   New keys: `[timing] drops` (false: no drop finding at all) and `[react] camera | kick_light | flash`
   (multipliers on the house reactions, 1 = as designed). `--no-drops` on the command line.
-- **`stviz/api.py`**: the engine for a program, JSON lines (`docs/UI_PLAN.md` section 3). `__main__.run(..., emit=)`
-  reports the same run as events.
-- `tools\all_visuals.py` keeps a fixed number and seed per visual (`ORDER`: append, never reorder).
+- **`waveform-engine api`**: the engine for a program, JSON lines (`docs/UI_PLAN.md` section 3): the same run, reported as
+  events.
+- `waveform-engine dev all-visuals` keeps a fixed number and seed per visual (`ORDER`: append, never reorder).
 
 ### 7.3 The scenes
 
@@ -1036,7 +1036,7 @@ sixteenth for the hit's amp there. Columns that stay high down the rows are the 
 
 ### 7.4 Whole-song numbers after round 4
 
-`python -m stviz.preview qa --scenes ... --song "Velvet Eclipse" --where 3` (the whole song at preview size;
+`waveform-engine preview qa --scenes ... --song "Velvet Eclipse" --where 3` (the whole song at preview size;
 `flash` is the most flashes in any second, the limit is 3):
 
 | look | ring | mean brightness | flash (most in a second) | biggest jump | 3 a second or more |

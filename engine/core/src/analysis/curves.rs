@@ -1,4 +1,4 @@
-//! The analysis' curves (stviz/analyze.py): the envelope follower, gaussian smoothing, onsets, the drop finder's drum
+//! The analysis' curves: the envelope follower, gaussian smoothing, onsets, the drop finder's drum
 //! hits, loudness, the drop finder's four curves, the energy curve's sections, and the impulses and counters projected
 //! on a video's frames. Each in numpy's precision and order, step by step: a curve numpy keeps in float32 is float32
 //! here, a sum runs in numpy's order (crate::np).

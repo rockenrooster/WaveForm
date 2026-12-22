@@ -580,7 +580,7 @@ mod tests {
         assert_eq!(selfcheck(), Ok("timing OK"));
     }
 
-    /// Python's own answers on made-up lyrics (tools\parity\dump.py timing).
+    /// The Python engine's own answers on made-up lyrics (fixtures/timing.json).
     #[test]
     fn pythons_answers() {
         let f: Value = serde_json::from_str(include_str!("../../fixtures/timing.json")).unwrap();

@@ -1147,7 +1147,7 @@ fn main() -> eframe::Result {
     if std::env::var_os("WAVEFORM_TEST_FAILURE").is_some() {
         panic!("a test of the message shown when WaveForm cannot go on"); // a development aid: shows that message
     }
-    // The 48 px drawing (tools\app_icon.py): Windows scales it for the title bar and taskbar far better than the 256.
+    // The 48 px drawing (waveform-engine dev app-icon): Windows scales it for the title bar and taskbar far better than the 256.
     let icon = egui::IconData { rgba: include_bytes!("../assets/icon_48.rgba").to_vec(), width: 48, height: 48 };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

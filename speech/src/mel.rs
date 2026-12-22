@@ -92,11 +92,6 @@ impl Mel {
         }
         out
     }
-
-    /// The bands one after the other, for the parity check.
-    pub fn data(&self) -> &[f32] {
-        &self.data
-    }
 }
 
 #[cfg(test)]

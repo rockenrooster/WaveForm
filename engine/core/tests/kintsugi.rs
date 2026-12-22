@@ -1,5 +1,5 @@
 //! Kintsugi's sheet (core::kintsugi) without a graphics card: one seed is one sheet, a drop breaks it on its own frame at every frame
-//! rate and it closes again, and both are what the Python engine made (engine\fixtures\kintsugi.json, by tools\parity\dump.py kintsugi).
+//! rate and it closes again, and both are what the Python engine made (engine\fixtures\kintsugi.json).
 //! What it looks like, and that no piece goes through another: gpu\tests\kintsugi.rs.
 
 use std::sync::{Arc, LazyLock};

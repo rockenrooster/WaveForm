@@ -9,7 +9,6 @@ mod api_lyrics;
 mod app_icon;
 mod checks;
 mod dev;
-mod dev_pictures;
 mod drop_reel;
 mod drop_score;
 mod encoder_check;

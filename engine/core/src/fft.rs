@@ -542,7 +542,7 @@ mod tests {
         v.iter().flat_map(|(a, b)| a.to_le_bytes().into_iter().chain(b.to_le_bytes())).collect()
     }
 
-    /// numpy's spectra (tools\\parity\\dump.py fft) of default_rng(n).random(n), as float32 and as float64.
+    /// numpy's own spectra (fixtures/fft.json) of default_rng(n).random(n), as float32 and as float64.
     #[test]
     fn spectra_are_numpys_to_the_bit() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/fft.json");

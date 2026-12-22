@@ -802,7 +802,6 @@ name = "waveform-gpu"
 version = "0.0.0"
 dependencies = [
  "glow",
- "serde_json",
  "waveform-core",
  "waveform-image",
  "windows-sys",

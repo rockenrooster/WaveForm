@@ -45,8 +45,7 @@ fn answer(folders: &(PathBuf, PathBuf), ear: &mut Option<Listener>, req: &Value)
         *ear = None; // the one before goes first: each holds the model
         let audio = decode(Path::new(text("song")?))?;
         let cores = std::thread::available_parallelism().map_or(8, |n| n.get());
-        let threads = req["threads"].as_u64().map_or((cores / 2).max(4), |n| n as usize); // about the physical cores
-        let whisper = Whisper::open(&folders.0, &folders.1, threads)?;
+        let whisper = Whisper::open(&folders.0, &folders.1, (cores / 2).max(4))?; // about the physical cores
         let listener = Listener::new(whisper, Tokens::read(&folders.1)?, &audio, req["language"].as_str())?;
         let seconds = listener.seconds();
         *ear = Some(listener);
@@ -59,27 +58,8 @@ fn answer(folders: &(PathBuf, PathBuf), ear: &mut Option<Listener>, req: &Value)
             let time = |key: &str| req[key].as_f64().ok_or_else(|| format!("a request without {key:?}"));
             Ok(json!({"words": ear.place(text("text")?, time("t0")?, time("t1")?)?}))
         }
-        "mel" => {
-            // for the parity check: the spectrogram as raw float32, a band after the other
-            let bytes: Vec<u8> = ear.mel().data().iter().flat_map(|v| v.to_le_bytes()).collect();
-            std::fs::write(text("out")?, bytes).map_err(|e| e.to_string())?;
-            Ok(json!({"bands": ear.mel().bands, "frames": ear.mel().frames}))
-        }
         other => Err(format!("it cannot {other:?}")),
     }
-}
-
-/// waveform-speech.exe tokens <model folder>: for the parity check, the tokens of each line of stdin and their words.
-fn tokens(model: &Path) -> Result<(), String> {
-    let mut t = Tokens::read(model)?;
-    t.listen_for("en")?;
-    say(&json!({"suppressed": t.suppressed()?}));
-    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-        let line: String = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-        let ids = t.encode(&line);
-        say(&json!({"ids": ids, "text": t.decode(&ids), "words": t.words(&ids)}));
-    }
-    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -88,15 +68,6 @@ fn main() -> ExitCode {
         eprintln!("waveform-speech {}: waveform-speech <library folder> <model folder>", env!("CARGO_PKG_VERSION"));
         return ExitCode::from(2);
     };
-    if library.as_os_str() == "tokens" {
-        return tokens(model).map_or_else(
-            |e| {
-                eprintln!("{e}");
-                ExitCode::FAILURE
-            },
-            |()| ExitCode::SUCCESS,
-        );
-    }
     let folders = (library.clone(), model.clone());
     let mut ear = None;
     for line in std::io::stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
