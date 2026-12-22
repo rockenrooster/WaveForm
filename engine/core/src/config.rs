@@ -283,7 +283,7 @@ pub fn made(root: &Path, out_dir: &Path, songs: &[PathBuf]) -> HashMap<PathBuf, 
                 others.push((std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), p));
             }
         }
-        others.sort_by(|a, b| b.0.cmp(&a.0));
+        others.sort_by_key(|o| std::cmp::Reverse(o.0));
         videos.extend(others.into_iter().map(|o| o.1.clone()));
         if !videos.is_empty() {
             out.insert(s.clone(), videos);
@@ -346,7 +346,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("config.toml"), "songs_dir = \"\"\noutput_dir = \"out\"\n").unwrap();
         let (one, two) = (root.join("A").join("01 Intro.flac"), root.join("B").join("01 Intro.mp3"));
-        assert_eq!(one_a_title([one.clone(), two.clone()]), [one.clone()], "the same name: one song in two formats");
+        assert_eq!(one_a_title([one.clone(), two.clone()]), std::slice::from_ref(&one), "the same name: one song in two formats");
         let user = json!({"song_titles": {two.to_string_lossy().replace('\\', "/").to_uppercase(): "01 Intro - B"}});
         std::fs::write(root.join("user.json"), user.to_string()).unwrap();
         load(&root, None, true).unwrap();

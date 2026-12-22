@@ -1990,7 +1990,7 @@ mod screen {
         s.click("Stop");
         std::thread::sleep(Duration::from_millis(600));
         s.settle();
-        s.click("Stop the render?");
+        s.click("Stop it?");
         s.until("the stop", 30, |a| !a.rendering());
         assert!(!dir.join("videos").join("Alpha.mp4").exists());
         s.app.engine.take().unwrap().shut_down();

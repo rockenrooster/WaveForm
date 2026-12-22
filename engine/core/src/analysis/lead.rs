@@ -70,6 +70,7 @@ pub struct Sound {
 /// second. voice is the sound both channels share in the range a voice or a lead plays in, syllable each new vowel, consonant or note
 /// of it: they move in a passage so loud that a level meter no longer does. starts: where one of those begins. pan: -1 left .. 1 right,
 /// for 16 bands.
+#[allow(clippy::type_complexity)]
 pub fn sound(pcm: &[f32], n: usize) -> Sound {
     let size = 2048;
     let win: Vec<f32> = np::hanning(size).into_iter().map(|w| (w / size as f64) as f32).collect();
