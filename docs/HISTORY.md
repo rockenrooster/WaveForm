@@ -38,7 +38,7 @@ edge, the air.
 marched a tree of distances: an AMD card's compiler took five minutes over it, and it could not carry more detail. This one is grown on the
 processor (space colonisation: the crown is filled with points that want light, and the wood reaches for them) and drawn as solid things: bark with light in its
 cracks, 5200 blossoms, each a note that was played, 2600 loose petals, a wreath of roots that holds the cover, their feet under water. It compiles in ten seconds the
-first time.
+first time. The sky is the cover's own light far out of focus: 21 "pixels" across were too many, an eclipse's moon stood behind the trunk as a dark square; 7 are not.
 
 **Faultline and Pressure**: "a little too responsive" (the drafts of 2026-12-21). `tools\response_check.py` is `waveform-engine dev response` now and gives the
 same numbers. Notes and kicks (Skyward, 34 to 50 s): Faultline 0.54 and 2.04 before, 0.41 and 1.66 now; Pressure 0.64 and 1.91, now 0.52 and 1.33. Looks the owner

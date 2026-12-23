@@ -275,7 +275,8 @@ void main(){
 vec3 dusk(vec2 p, float h){
     float asp = u_res.x / u_res.y, side = mix(asp, 1.0, u_cover_fit) * 1.06, open_ = sat(0.25 + 0.75 * u_energy + 0.30 * u_drop);
     vec2 c = p - 0.012 * vec2(sin(0.031 * u_time + 4.0 * u_seed), cos(0.023 * u_time + 9.0 * u_seed));
-    vec3 art = art_cap(art_soft(c / (2.0 * side) + 0.5, 5.6) * art_gain(0.018), 0.055);
+    // (so far out of focus that nothing in it keeps a shape: at 5.6 an eclipse's moon stood behind the trunk as a dark square)
+    vec3 art = art_cap(art_soft(c / (2.0 * side) + 0.5, 7.1) * art_gain(0.018), 0.055);
     vec3 col = mix(mix(dye(C_MID), dye(C_HI), smoothstep(-0.9, 0.9, p.x + 0.6 * p.y)) * 0.018, art, u_has_art);
     col = mix(vec3(luma(col)), col, 0.86);
     col *= 0.095 / (0.095 + max(col.r, max(col.g, col.b)));
