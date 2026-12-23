@@ -74,7 +74,7 @@ vec3 molten(float h){
 }
 vec3 grey(vec3 c, float k){ return mix(c, vec3(luma(c)), k); }
 vec3 night(){ return dye(mix(C_LOW, C_BG, 0.15) + 0.004); }
-vec3 moonlight(){ return dye(mix(pow(textureLod(u_art, vec2(0.5), 20.0).rgb, vec3(2.2)) * u_has_art + 0.02, C_LOW, 0.55) + 0.05); }
+vec3 moonlight(){ return dye(mix(pow(textureLod(u_art, vec2(0.5), 20.0).rgb, vec3(2.2)) * u_has_art + 0.02, C_LOW, 0.36) + 0.05); }
 vec3 spark_(){ return mix(vec3(0.70, 0.80, 1.0), night() / max(luma(night()), 0.05) * 0.75, 0.25); }                                // lightning
 
 // ------------------------------------------------------------------------------------------------ the mountain

@@ -49,7 +49,7 @@ coast that capped the height (a table mountain), clots as bright as single spark
 |---|---|---|---|---|---|---|
 | Faultline | 0.5, 0.5 | 0 | 2.9, 4.2 | 2.07, 1.92 | 17 | 0.42, 3 |
 | Pressure | 0.5, 0.5 | 0 | 1.7, 1.8 | 1.48, 1.52 | 13 | 0.50, 3 |
-| Volcano | 0, 0 | 0 | 2.3, 2.0 | 1.54, 1.49 | 45 | 0.21, 2 |
+| Volcano | 0, 0 | 0 | 2.4, 2.0 | 1.48, 1.44 | 45 | 0.21, 2 |
 | Revolution | 1.5, 1.0 | 0 | 9.0, 13.5 | 1.36, 1.53 | 12 to 19 | 0.25, 1 |
 
 (Overcharge, Break The Sky; RX 9070 XT at 1440p with 4 samples; notes on Velvet Eclipse, 34 to 50 s.)
