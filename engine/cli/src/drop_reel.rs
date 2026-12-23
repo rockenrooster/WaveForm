@@ -82,6 +82,7 @@ fn clips(root: &Path, cfg: &Value, song: &mut Song, tmp: &Path, out: &mut Vec<Cl
             audio: &song.path.to_string_lossy(),
             duration: (to - from) as f64 / fps,
             start: from as f64 / fps,
+            lead: 0.0,
             crf: 27,
             preset: "veryfast",
             gpu: None,

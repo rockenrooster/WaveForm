@@ -287,6 +287,8 @@ struct Song {
     /// the spectrum as the looks draw it (lead::rows): how much its notes stand out, whether each side has its own channel
     rows: Option<((f64, bool), Vec<u8>)>,
     /// what each look with solids remembers of it, by its maker
+    /// when its first sound is, seconds
+    begins: f64,
     states: HashMap<&'static str, Vec<State>>,
     clocks: HashMap<String, Vec<f64>>,
 }
@@ -359,6 +361,9 @@ pub struct Engine {
     /// how long the drop's row stays in u_hits (meta "ring_hold")
     pub ring_hold: f64,
     pub react: React,
+    /// seconds of picture still to come before the song begins; 0: it plays. The look is shown at its first frame's place, time under 0 and
+    /// nothing sounding (meta "lead_in": Revolution's needle comes down first)
+    pub before: f64,
     /// the song's own "fit", "vignette" and "brightness" (colors::framing)
     pub cover_fit: f64,
     pub vignette: f64,
@@ -449,6 +454,7 @@ impl Engine {
             ring_soft: 0.0,
             ring_hold: 0.0,
             react: React::default(),
+            before: 0.0,
             cover_fit: 0.0,
             vignette: 1.0,
             cover_light: 1.0,
@@ -470,7 +476,7 @@ impl Engine {
             name => Some(solid::maker(name).ok_or_else(|| format!("scene '{id}': nothing makes the solid things \"{name}\""))?),
         };
         // (one that always has the badge on its body has no other half)
-        let asks = Asks { laid: meta.on("wrapped"), ..asked(id, &meta, particles > 0, maker.is_some())? };
+        let asks = Asks { laid: meta.always_laid(), ..asked(id, &meta, particles > 0, maker.is_some())? };
         let prog = self.compiled(id, &src, asks)?;
         let solid = maker.map(|m| Solid::new(&self.ctx, id, m, &self.lib, &src, asks, (self.w, self.h), self.samples)).transpose()?;
         let lens = match asks.lens() {
@@ -515,7 +521,7 @@ impl Engine {
 
     /// The look as the song has it: with the badge round its own body when it can and the song says so, else in its disc.
     fn wear(&self, sc: &mut Scene) -> Result<(), String> {
-        let want = Asks { laid: self.wrap && sc.meta.on("wrap") || sc.meta.on("wrapped"), ..sc.asks };
+        let want = Asks { laid: self.wrap && sc.meta.on("wrap") || sc.meta.always_laid(), ..sc.asks };
         if sc.asks != want {
             if sc.other.is_none() {
                 let src = read_text(&scenes::scenes_dir(&self.root).join(format!("{}.glsl", sc.id)))?;
@@ -623,6 +629,7 @@ impl Engine {
                 growth: None,
                 record: None,
                 rows: None,
+                begins: f.begins(),
                 states: HashMap::new(),
                 clocks: HashMap::new(),
             },
@@ -632,13 +639,15 @@ impl Engine {
     pub fn scalars(&mut self, f: &Features, i: usize) -> Scalars {
         self.hear(f);
         let song = self.heard.as_ref().unwrap();
-        let at = |name: &str| f64::from(f.get(name)[i]);
-        let (kick, hits, zoom) = motion::hits_at(&song.table, i, f.fps, self.ring_hold);
+        let hush = self.before > 0.0; // before the song: what it does at once is nothing yet
+        let at = |name: &str| if hush && ["bass", "mid", "high", "level", "hit", "impact", "loud"].contains(&name) { 0.0 } else { f64::from(f.get(name)[i]) };
+        let table: &[Row] = if hush { &[] } else { &song.table };
+        let (kick, hits, zoom) = motion::hits_at(table, i, f.fps, self.ring_hold);
         let (energy, drop) = (at("energy"), at("drop"));
         // the wind-up before a beat kick: in grooves and drops (energy 0.45 .. 0.65, or a drop), none in a calm part
         let loud_part = motion::smooth((energy - 0.45) / 0.2).max(motion::smooth((drop - 0.6) / 0.35));
         let k = self.react.voice;
-        let lead = (k > 0.0 || self.react.stereo).then(|| f.heard.lead());
+        let lead = (!hush && (k > 0.0 || self.react.stereo)).then(|| f.heard.lead());
         let tick = (frame_at(i as i64, f.fps, RATE) as usize).min(f.heard.n_out.saturating_sub(1));
         let of = |x: fn(&Lead) -> &Vec<f32>| lead.map_or(0.0, |l| k * f64::from(x(l)[tick]));
         let (moves, weights) = &song.badge;
@@ -652,7 +661,7 @@ impl Engine {
             hit: at("hit"),
             kick_acc: at("kick_acc"),
             hit_acc: at("hit_acc"),
-            flow: at("flow"),
+            flow: at("flow") - motion::FLOW_SLOWEST * self.before,
             drop,
             build: at("build"),
             impact: at("impact"),
@@ -662,7 +671,7 @@ impl Engine {
             big: self.song * motion::hit_gain(energy, drop),
             loud_part,
             badge: f64::from(moves[i]),
-            dip: if loud_part > 0.0 { motion::dip_at(&song.table, i, f.fps, Some(weights)) * loud_part } else { 0.0 },
+            dip: if loud_part > 0.0 { motion::dip_at(table, i, f.fps, Some(weights)) * loud_part } else { 0.0 },
             kick_push: song.push.get(i).or(song.push.last()).map_or(0.0, |&v| f64::from(v)),
             drop_age: f.events.iter().rev().find(|e| e.0 <= i).map_or(99.0, |e| (i - e.0) as f64 / f.fps as f64),
             soft: self.soft,
@@ -670,7 +679,7 @@ impl Engine {
             syllable: of(|l| &l.syllable),
             breath: of(|l| &l.breath),
             lean: lead.filter(|_| self.react.stereo).map_or(0.0, |l| f64::from(l.lean[tick])),
-            beats: motion::beats_at(&song.table, i, f.fps),
+            beats: motion::beats_at(table, i, f.fps),
             notes: lead.map_or([[0.0; 4]; NOTES], |l| l.notes[tick].map(|[at, reach, age, pan]| [at, reach * k as f32, age, pan])),
         }
     }
@@ -749,9 +758,14 @@ impl Engine {
             let (lead, sides) = ((k > 0.0).then(|| (f.heard.lead(), k as f32)), stereo.then(|| f.heard.sides()));
             song.rows = Some(((k, stereo), lead::rows(&f.heard.spec, lead, sides)));
         }
-        self.spec.write(&f.slab_of(&song.rows.as_ref().unwrap().1, i));
+        if self.before > 0.0 {
+            self.spec.write(&[0u8, 128].repeat(HIST * N_BANDS));
+            self.wave.write(&bytes_of(&[[0.0; 2]; WAVE_N]));
+        } else {
+            self.spec.write(&f.slab_of(&song.rows.as_ref().unwrap().1, i));
+            self.wave.write(&bytes_of(&f.wave(i)));
+        }
         self.spec.mipmaps();
-        self.wave.write(&bytes_of(&f.wave(i)));
         if [Some(&*a), b.as_deref()].into_iter().flatten().flat_map(Scene::listeners).any(|p| p.has("u_discharge") || p.has("u_struck")) {
             let song = self.heard.as_mut().unwrap();
             if song.discharge.is_none() {
@@ -848,6 +862,7 @@ impl Engine {
         p.set("u_dt", &[1.0 / f.fps as f64]);
         p.set("u_dur", &[f.duration]);
         p.set("u_seed", &[shot.seed]);
+        p.set("u_begins", &[self.heard.as_ref().map_or(0.0, |s| s.begins)]);
         p.set("u_has_art", &[if self.art.is_some() { 1.0 } else { 0.0 }]);
         p.set("u_big", &[u.big]);
         p.set("u_kick_push", &[u.kick_push]);
@@ -911,7 +926,7 @@ impl Engine {
         }
         if let Some((record, land)) = song.record.as_ref().filter(|_| p.has("u_land")) {
             land.bind(7);
-            let at = record.at(i, f.fps);
+            let at = record.at(i as f64 / f.fps as f64 - self.before);
             p.set("u_spin", &at.spin);
             p.write("u_eye", &at.eye);
         }
@@ -970,7 +985,7 @@ impl Engine {
             t.bind(unit as u32);
         }
         let fps = f.fps as f64;
-        let dt = 1.0 / fps;
+        let (dt, here) = (1.0 / fps, i as f64 / fps - self.before);
         let remember = |p: &Program, m: &Option<Moment>, off: f64| {
             if let Some(m) = m {
                 p.write("u_state", &m.at(off));
@@ -993,7 +1008,7 @@ impl Engine {
         // where a program stands in time: off of a frame from the frame's own moment
         let moment_of = |p: &Program, off: f64, jitter: [f64; 2], weight: f64| {
             p.select();
-            p.set("u_time", &[i as f64 / fps + off * dt]);
+            p.set("u_time", &[here + off * dt]);
             p.set("u_flow", &[u.flow + off * dflow]);
             p.set("u_jitter", &jitter);
             p.set("u_weight", &[weight]);
@@ -1003,7 +1018,7 @@ impl Engine {
         // the same three for points drawn as their way, which ask for the moments round this one too (shaders::point_sources)
         let around = |p: &Program, off: f64| {
             for (name, v) in [
-                ("wfu_time", i as f64 / fps + off * dt),
+                ("wfu_time", here + off * dt),
                 ("wfu_flow", u.flow + off * dflow),
                 ("wfu_clock", now + off * step),
                 ("wfFlowPace", dflow * fps),

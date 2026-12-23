@@ -8,6 +8,43 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## Four looks after their second drafts: Faultline as it was, Pressure lying down, Revolution's needle first, a larger Volcano (2026-12-23; not released)
+
+The owner, of the High drafts of that morning: "for volcano: badge can be more like the moon in the distant sky, less visible because of atmospheric fog, etc. volcano looks ok, but need to have a
+lot more detail, look more epic and cinematic, slower lava flows, overall good work so far. Revolution: music should only start when needle touches, so it may need to be quicker at the
+start. don't go too crazy with DOF at the needle close up. Good work. faultline: eww no bubblyness, that's not what i meant, i think i was try to explain a smoother response, go back. I did
+like one of your screenshots though watching you work (attached). Pressure is good, but lean into the horizontal rather than circle". The picture was the first Faultline at 20, 62, 95 and
+130 s with their badge in the gap. Then: "drafts".
+
+**Faultline** is the look of 7a59ee8 again. Everything in it that hears the song goes through a simulation of four rows of cells now (docs/SCENES.md, 1f): the lips are two heavy strings that
+the wave pulls at, a needle is up in a tenth of a second and gone in half a one, only the loudest of its neighbourhood stands tall, a kick's front slows down on its way out, lightning grows and
+dies away in half a second, a third as many threads cross the gap. In five seconds of a drop 7.26 levels moved from frame to frame before and 3.90 do now, and of that 0.39 and 0.23 went
+straight back; calm part 4.36 and 2.36, 0.35 and 0.19. In the gap stands the user's own badge (`"wrapped": "own"`), whole, sharp and lit, its bars shorter than on the badge so that they fit
+beside the name; without one the cover, as before. A noise lookup became one cell, so it is faster too: 22 ms a frame before, 17 now.
+
+**Pressure**: the pool is a bar 6 long and 1.2 deep, twenty-three places in a row under it, bass in the middle. A build-up draws it into a rod. The eye goes sideways and the picture is shifted
+back (a view camera), so the bar stays level. The long lamp first drew a white outline round every hill; it stands over each hill now and is seen only from under it. The bar was black
+between the glints until the ceiling got the cover's own light, large and soft.
+
+**Revolution**: the needle came down in 2.6 s while the music played. It comes down in 1.15 s and touches on the song's first sound now. Half of the owner's songs sound within 0.1 s, so a
+video may begin before its song (meta `"lead_in"`, docs/SCENES.md 1g): Velvet Eclipse, whose first sound is at 0.4 s, gets 0.8 s of picture first. `a_look_may_begin_before_its_song`
+holds picture and sound of the file together. The lens is a third as far open close to the needle.
+
+**Volcano**: the mountain is a third larger, with spurs, ledges, rubble, snow, a broken lip and the shadow of one ridge on the next; clouds lie against it, steam stands where lava meets the
+sea, black rocks stand before us, thin cloud drifts over the sky. The lava creeps: 0.25 units a second at the lip and 0.04 at the shore, where notes ran down at 1.6 before. Each river is a row of
+cells in which heat is carried down and cools, so the mountain shows the last half a minute. The moon is two thirds as large, pale, and drowned in haze toward its foot; the ring of the sound wave
+round it is gone, the wave runs over the bay instead and draws the reflections aside. Tried and left: rocks of round billows (lumps), a cloud belt of one thickness (a ring round the mountain),
+ash with little erosion (round puffs loose in the sky), a fountain whose sheaves lean out (wings).
+
+| look | flash | over | jump | drop/x | ms | notes, frames late |
+|---|---|---|---|---|---|---|
+| Faultline | 0.5, 0.5 | 0 | 2.9, 4.2 | 2.07, 1.92 | 17 | 0.42, 3 |
+| Pressure | 0.5, 0.5 | 0 | 1.7, 1.8 | 1.48, 1.52 | 13 | 0.50, 3 |
+| Volcano | 0, 0 | 0 | 3.0, 6.0 | 1.42, 1.48 | 27 | 0.40, 2 |
+| Revolution | 1.5, 1.0 | 0 | 9.0, 13.5 | 1.36, 1.53 | 12 to 19 | 0.25, 1 |
+
+(Overcharge, Break The Sky; RX 9070 XT at 1440p with 4 samples; notes on Velvet Eclipse, 34 to 50 s.)
+
 ## A lens and real water for the engine, five looks made with them, and the badge on seven looks' own objects (2026-12-22, the night; not released)
 
 The owner, after High drafts of the new looks on Velvet Eclipse and the list of what the engine could not do: "can you add these?" (depth of field inside a look, points

@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
+use waveform_core::colors::Tuning;
 use waveform_core::looks::{Look, Picker, recall, remember, resolve, visuals};
 use waveform_core::random::Random;
-use waveform_core::scenes::{Manifest, disc_spec, manifest, palette_names};
+use waveform_core::scenes::{Manifest, Meta, disc_spec, manifest, palette_names};
 use waveform_core::{config, mood};
 
 static ROOT: LazyLock<PathBuf> = LazyLock::new(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
@@ -226,10 +227,15 @@ fn the_looks_that_lay_the_badge_on_their_object() {
     let mut laying: Vec<&str> = MAN.0.iter().filter(|m| m.on("wrap") && !m.on("wrapped")).map(|m| m.id.as_str()).collect();
     laying.sort_unstable();
     assert_eq!(laying, ["blob", "clouds", "eclipse", "eclipse_ii", "ocean", "orbit", "periapsis"]);
-    let always: Vec<&str> = MAN.0.iter().filter(|m| m.on("wrapped")).map(|m| m.id.as_str()).collect();
-    assert_eq!(always, ["revolution"], "the record's label is the badge, whatever the song says");
+    let these = |is: fn(&Meta) -> bool| MAN.0.iter().filter(|m| is(m)).map(|m| m.id.as_str()).collect::<Vec<_>>();
+    assert_eq!(these(Meta::always_laid), ["revolution"], "the record's label is the badge, whatever the song says");
+    assert_eq!(these(|m| m.str("wrapped") == "own"), ["faultline"], "a badge of the user's own stands in its gap, else the cover");
+    let gap = MAN.get("faultline").unwrap();
+    let picks = |badge: &str| Tuning { badge: Some(badge.into()), ..Tuning::default() };
+    assert!(gap.lays_badge(None, "mine.png") && !gap.lays_badge(None, "") && gap.lays_badge(Some(&picks("other.png")), ""));
+    assert!(!gap.lays_badge(Some(&picks("cover")), "mine.png"), "the song has its cover there");
     for m in MAN.0.iter() {
-        assert_eq!(text(&m.id).contains("#ifdef WF_WRAP"), m.on("wrap") && !m.on("wrapped"), "{}", m.id);
+        assert_eq!(text(&m.id).contains("#ifdef WF_WRAP"), m.on("wrap") && !m.always_laid(), "{}", m.id);
         assert!(!m.on("wrap") || (0.2..2.0).contains(&m.num("wrap", 0.0)), "{}: \"wrap\" is how large the badge is there at its middle", m.id);
     }
 }

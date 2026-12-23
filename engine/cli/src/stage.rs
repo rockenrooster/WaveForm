@@ -153,7 +153,7 @@ impl Song {
             let (name, cols) = self.colors(root, world, ask)?;
             (name, Some(cols))
         };
-        let wrap = world.on("wrapped") || own.is_some_and(|t| t.wrap) && world.on("wrap");
+        let wrap = world.lays_badge(own, cfg["look"]["badge"].as_str().unwrap_or(""));
         let dress = Dress {
             root,
             meta: world,

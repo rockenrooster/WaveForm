@@ -69,6 +69,18 @@ impl Meta {
         self.json.get(key).unwrap_or(&Value::Null)
     }
 
+    /// The look has the badge on its own object whatever a song says ("wrapped": true; Revolution's label).
+    pub fn always_laid(&self) -> bool {
+        matches!(self.get("wrapped"), Value::Bool(true))
+    }
+
+    /// Whether the badge is laid on the look's own object: always (always_laid); when there is one of the user's own, Settings' or one the song picks, and the
+    /// song does not have its cover there ("wrapped": "own"; Faultline's gap); or where it can be ("wrap") and the song asks for it.
+    pub fn lays_badge(&self, own: Option<&crate::colors::Tuning>, badge: &str) -> bool {
+        let theirs = own.and_then(|t| t.badge.as_deref()).map_or(!badge.is_empty(), |pick| pick != "cover");
+        self.always_laid() || self.str("wrapped") == "own" && theirs || self.on("wrap") && own.is_some_and(|t| t.wrap)
+    }
+
     pub fn str(&self, key: &str) -> &str {
         self.get(key).as_str().unwrap_or("")
     }

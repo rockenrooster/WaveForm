@@ -187,6 +187,8 @@ pub struct Visual {
     pub backdrop: bool,
     /// The look has an object of its own that a song can have its badge laid round (the Appearance sheet).
     pub wrap: bool,
+    /// It shows Settings' badge on its own object unasked: the label of Revolution's record, what stands in Faultline's gap.
+    pub badge: bool,
     /// The ring styles round the cover this look can have (its scene's "rings"), the first the one its pictures show
     /// unless one is chosen for it (Settings' look.rings, the Look column's Ring row).
     pub rings: Vec<String>,

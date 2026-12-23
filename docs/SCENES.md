@@ -130,7 +130,8 @@ such a song, so without it the look stays the same to the bit (`the_looks_that_l
 draws the badge and returns alpha 0 over the object. For a ball, `badge_ball(q, px, mid, lat, lon)` (`common.glsl`) gives the surface, the badge on it as
 a map lies on a globe, and how much print is near; `badge_laid(ball, body, day, own)` puts it on the body. `u_art` stays the cover; with
 `"wrap_ground": true` it is the badge (Orbit: the ground is the badge). `"wrapped": true` beside it: always, with no switch (Revolution's
-label). Where the badge is not laid at `u_disc`, say how large a pixel is in its space in `wf_meter_px`, or its LEDs are drawn as coarse as there.
+label). `"wrapped": "own"`: when there is a badge of the user's own (Settings' or one the song picks), and the look without `WF_WRAP` when there is none (Faultline: the badge in the gap, or
+the cover). Where the badge is not laid at `u_disc`, say how large a pixel is in its space in `wf_meter_px`, or its LEDs are drawn as coarse as there.
 Straight, unless the thing it lies on leans (the owner: "the looks that are not off kilter should be not off kilter").
 
 Look-dev, in PowerShell, in this folder (`waveform-engine` below is `.\engine\target\release\waveform-engine.exe`;
@@ -357,7 +358,7 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
 - `water()`: waves that run, cross and come back, the short ones ahead of the long. `syrup()`: something thick; what pushes lifts round hills at once, and they lean into
   each other and sink as honey does. `cloth()`: a point a cell, held by its threads (two fields, 960 ticks a second for a hundred cells).
 - **Push toward a height, not with a force**: `push = 600.0 * max(want - was.x, 0.0)`. It is there within three frames and never higher than asked, and
-  then the liquid has it (Pressure, Faultline).
+  then the liquid has it (Pressure).
 - The music is the frame's the tick belongs to. `u_late` is how far the tick is from the frame (0 or less): a hit is `u_beats[k].x + u_late` old.
 - **It is a look's memory too.** What a frame cannot know (how much of an eruption still stands, how far a pool is spread) can live in a cell of its own,
   read with `texelFetch(u_sim, ivec2(0), 0)`. Keep two rows of nothing between such cells and a liquid, or it leaks in.
@@ -365,9 +366,20 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
   song has to run there first, a second or two; states are kept every 8 s for whoever goes back and forth.
 - A liquid that must not reach the grid's edge: make it calmer there (`0.4 + 9.0 * smoothstep(0.42, 0.5, ...)`), or its waves come back.
 - **A line can go through it as well.** The sound wave as it is, is a new line on every frame, and it twitches. A row of cells of its own (`a.y` where it is, `a.z` how fast it goes)
-  that follows `u_wave` with a time of 0.045 s and leans on its neighbours is there within three frames and flows (`thread()` in Pressure and Faultline).
+  that follows `u_wave` with a time of 0.045 s and leans on its neighbours is there within three frames and flows (`thread()` in Pressure, `wire()` in Volcano).
+- **It makes any answer smooth.** Faultline's needles, lips and gap are rows of cells that follow the sound: up with 27 a second, down with 7.5 (a critically damped spring,
+  whose stiffness depends on whether it rises or falls). Of all that moved in its drops 0.39 went straight back in the next frame before, 0.23 now, and there is half as much of it.
+- **Something can be carried along.** Volcano's rivers are rows in which heat moves on from cell to cell at the pace of the lava and cools: half a minute of notes on a mountain, where the
+  spectrum's own history ends after 4.27 s.
 - One call of each heavy function in `scene()`. A mirror that calls the room twice, and a room that calls the wall twice, are eight walls to the compiler: Pressure
   took it over a minute, and three seconds once the ray simply went on from the mirror.
+
+## 1g. Optional: a look that begins before its song
+
+`"lead_in": 1.25` asks for that many seconds of picture until the song's first sound (`u_begins`, seconds: the first sample a hundredth as loud as the loudest). A song that is
+silent for so long has it already; for any other the video begins as much earlier: `u_time` is under 0 there, nothing sounds, `u_spin` and `u_eye` go on backward as they were at the
+beginning, and the sound of the file is put off by as much (`pipeline.rs`; `"lead_in"` in the sidecar). Only a video has it: a still, a clip and the app's own preview begin
+with the song. `preview still <look> --at -0.6` and `strip --at -0.8` show it. Revolution's needle comes down in it and touches at `u_begins`; `_start.glsl` is its test card.
 
 ## 2. Art direction (the rules that make it look expensive)
 

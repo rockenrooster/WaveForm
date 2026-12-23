@@ -48,6 +48,13 @@ impl Features {
         self.s.iter().map(|(k, v)| (*k, f64::from(v[i]))).collect()
     }
 
+    /// When the song's first sound is, in seconds: its first sample a hundredth as loud as its loudest (0 for one that is silent throughout).
+    pub fn begins(&self) -> f64 {
+        let (h, loud) = (&self.heard, (0.01 * self.heard.peak) as f32);
+        let from = 2 * super::listen::PAD;
+        h.pcm[from..].iter().position(|v| v.abs() > loud).map_or(0.0, |k| (k / 2) as f64 / SR as f64)
+    }
+
     /// [HIST, N_BANDS] bytes: row 0 now, row k k/60 s ago, read from the analysis' own rows whatever the fps.
     pub fn spec_slab(&self, i: usize) -> Vec<u8> {
         let spec = &self.heard.spec;

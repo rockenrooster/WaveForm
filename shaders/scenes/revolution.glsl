@@ -3,7 +3,7 @@
  "demo_palette": "ember", "affinity": ["revolution", "record", "vinyl"],
  "cover": "world", "wrap": 0.40, "wrapped": true, "disc": [0.0, 0.0, 0.40], "rings": ["none"], "particles": 620000,
  "lens": ["depth", "focus", "streaks", "sweep"],
- "clock": [0.5, 0.35, 1.0], "hit_soft": 0.25, "ring_soft": 0.6,
+ "clock": [0.5, 0.35, 1.0], "hit_soft": 0.25, "ring_soft": 0.6, "lead_in": 1.25,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0, "pulse": 0.35},
  "post": {"bloom": 0.70, "threshold": 0.80, "vignette": 0.38, "ca": 0.16, "grain": 0.40, "punch": 0.25, "punch_impact": 0.50, "flash": 0.08}}
 */
@@ -30,7 +30,9 @@
 //                    seen: the needle comes down; the flight behind it; down between the ridges in a build; up on the drop,
 //                    until the mountains are grooves; round it; over the badge to the needle; the needle coming on; along the arm;
 //                    over the rim; a long lens through the crown; the whole record leaning in the dark (core/flight.rs plans it).
-//                    It has a real lens: what each shot is about is sharp, and what is much nearer or farther is not
+//                    It has a real lens: what each shot is about is sharp, and what is much nearer or farther is not, a little of it at the needle
+//   the beginning    is the needle coming down: it touches the land on the song's first sound (the owner: "music should only start when needle
+//                    touches"). A song that sounds at once has as much picture before it as that takes (meta "lead_in")
 //   a drop           sets the camera off, and a wave runs through the record from the label to the rim
 //   the end          lifts the needle and brings the record to rest, seen whole, with the picture on it complete and upright
 //   the seed         says which stars there are
@@ -113,6 +115,9 @@ float bearing(float r){ return acos(clamp((r * r + PIVOT * PIVOT - ARM * ARM) / 
 vec3 round_(float a){ return vec3(cos(a), 0.0, sin(a)); }
 vec3 local(vec3 p){ p -= NX * RN; return vec3(dot(p, NX), p.y, dot(p, NZ)); }     // in the needle's own measure: x outwards, y up, z towards the arm
 
+// How far the lens is open: wide from far off, a third of that close to the needle (the owner: "don't go too crazy with DOF at the needle close up").
+float open_wide(){ return 0.0045 * FOC * FOC * FOC * mix(0.30, 1.0, smoothstep(1.2, 3.2, FOCUS)); }
+
 void setup(){
     float w = within();
     OVER = smoothstep(u_dur - 14.0, u_dur - 4.5, u_time);               // the end: the whole cover shines once more
@@ -145,7 +150,8 @@ void setup(){
     NX = round_(PHN);
     NZ = vec3(NX.z, 0.0, -NX.x);                                        // the land comes from there
     HUNG = max(0.0, 1.3 * TALL - 0.17);                                 // higher over higher land
-    OFF = 0.34 * sq(1.0 - smoothstep(0.0, 2.6, u_time)) + 0.45 * smoothstep(u_dur - 3.4, u_dur - 0.4, u_time);   // the needle comes down, and is lifted at the end
+    float down = sat((u_begins - u_time) / 1.15);                        // the needle comes down, there on the song's first sound, and is lifted at the end
+    OFF = 0.27 * down * (0.35 + 0.65 * down) + 0.45 * smoothstep(u_dur - 3.4, u_dur - 0.4, u_time);
     POST = vec3(PIVOT, 0.62 + HUNG, 0.0);
     TIP = NX * RN;
     SILK = 1.0 - smoothstep(0.05, 0.60, RISE);
@@ -442,14 +448,15 @@ vec3 facing(vec3 q, float wide){
 }
 
 // ------------------------------------------------------------------------------------------------ light
-float touching(){ return smoothstep(0.10, 0.0, OFF); }
+float touching(){ return smoothstep(0.014, 0.0, OFF); }
+float struck(){ return u_time < u_begins ? 0.0 : exp(-(u_time - u_begins) / 0.40); }          // it has just touched
 // The hollows of the arm, where parts meet: less light gets there. 1 open.
 float open_(vec3 q, vec3 n){
     float s = 0.0;
     for(int i = 1; i <= 4; i++){ float h = 0.016 * float(i); s += (h - arm(q + n * h).x) / h * (1.15 - 0.2 * float(i)); }
     return exp(-0.95 * max(s, 0.0));
 }
-float burning(){ return touching() * (0.16 + 0.62 * sq(u_level) + 0.30 * u_kick * u_big + 0.15 * u_drop); }    // the light where the needle meets the land
+float burning(){ return touching() * (0.16 + 0.62 * sq(u_level) + 0.30 * u_kick * u_big + 0.15 * u_drop + 0.55 * struck()); }    // the light where the needle meets the land
 // Two far lamps for the shine of the record when it is seen from above. They stand still while it turns.
 vec3 lamp(int i){ float a = PHN + (i == 0 ? 2.05 : 0.55) + 0.10 * sin(0.07 * u_clock); return normalize(vec3(cos(a), i == 0 ? 0.70 : 0.85, sin(a))); }
 // The shine of a groove: bright where the half way between light and eye stands across it.
@@ -747,7 +754,7 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
     setup();
     p = vec2(0.0); radius = 0.0; light = vec3(0.0);
     vec3 h = hash33(vec3(float(id), 7.0, 3.0)), g = hash33(vec3(float(id), 19.0, 5.0));
-    float up = smoothstep(0.0, 1.0, RISE), open = 0.0045 * FOC * FOC * FOC;
+    float up = smoothstep(0.0, 1.0, RISE), open = open_wide();
     if(id < NOTES){
         // Every loud place on the strip has a note over it. A drop lifts them off the record, the high ones highest.
         float u = TURNS * h.x, f = h.y, x = (h.z < 0.5 ? -0.5 : 0.5) * f;
@@ -805,9 +812,9 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         radius = (0.0009 + 0.0011 * g.x) * FOC / max(s.z, 0.25);
         vec3 toMoon = normalize(MOON - CAM);
         light = moonlight() * (0.035 + 0.30 * pow(sat(dot(normalize(P - CAM), toMoon)), 6.0)) * smoothstep(0.08, 0.2, d) * smoothstep(0.75, 0.5, d) * (1.0 - smoothstep(0.1, 0.6, RISE));
-        light *= 1.6 * (0.6 + 0.4 * sin(0.9 * u_time + TAU * g.y)) * smoothstep(2.6 * TALL, 1.2 * TALL, P.y);
+        light *= 1.2 * (0.6 + 0.4 * sin(0.9 * u_time + TAU * g.y)) * smoothstep(2.6 * TALL, 1.2 * TALL, P.y);
         wf_depth = s.z; wf_soft = 0.01;
-        wf_blur = defocus(s.z, FOCUS, open / FOCUS);
+        wf_blur = defocus(s.z, FOCUS, 0.0045 * FOC * FOC * FOC / FOCUS);
     }
 }
 #else
@@ -863,7 +870,7 @@ vec4 scene(vec2 p, vec2 uv){
     col += crown(CAM, d, reach, pix);
 
     wf_depth = reach * ahead;
-    wf_blur = defocus(wf_depth, FOCUS, 0.0045 * FOC * FOC * FOC / FOCUS);
+    wf_blur = defocus(wf_depth, FOCUS, open_wide() / FOCUS);
     wf_sweep = passes(P, onLand && !onArm && length(P.xz) > INNER ? vec3(-P.z, 0.0, P.x) * TAU * u_spin.y : vec3(0.0));
     return vec4(col, 0.0);
 }

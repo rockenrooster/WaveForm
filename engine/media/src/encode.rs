@@ -247,6 +247,8 @@ pub struct Job<'a> {
     /// always passed on: it also trims the silence the old pipeline padded on
     pub duration: f64,
     pub start: f64,
+    /// seconds of picture before the sound: silence is put before it (and it is encoded anew, whatever it was)
+    pub lead: f64,
     pub crf: i64,
     pub preset: &'a str,
     pub gpu: Option<&'a Gpu>,
@@ -270,7 +272,12 @@ impl Encoder {
     ///   "unknown". A graphics card encoder gets both.
     /// - AAC audio is stream-copied (no second lossy generation); anything else becomes AAC 384k.
     pub fn open(j: &Job) -> Result<Encoder, String> {
-        let audio: &[&str] = if audio_codec(j.audio) == "aac" { &["copy"] } else { &["aac", "-b:a", "384k"] };
+        let late = format!("adelay={:.0}:all=1", 1000.0 * j.lead);
+        let audio: &[&str] = match () {
+            () if j.lead > 0.0 => &["aac", "-b:a", "384k", "-af", &late],
+            () if audio_codec(j.audio) == "aac" => &["copy"],
+            () => &["aac", "-b:a", "384k"],
+        };
         let (video, pix) = video_args(j.fps, j.crf, j.preset, j.gpu, j.qp);
         let (given, made): (&[&str], &str) = match j.frames {
             Frames::Rgb => (&["rgb24"], "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,"),
@@ -285,7 +292,7 @@ impl Encoder {
             .args(video)
             .arg("-c:a")
             .args(audio)
-            .args(["-t", &format!("{:.3}", j.duration), "-map_metadata", "-1"]); // the names below, and nothing else of the song file's
+            .args(["-t", &format!("{:.3}", j.duration + j.lead), "-map_metadata", "-1"]); // the names below, and nothing else of the song file's
         for (key, value) in [("title", j.title), ("artist", j.artist)] {
             if !value.is_empty() {
                 cmd.args(["-metadata", &format!("{key}={value}")]);

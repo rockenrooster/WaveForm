@@ -47,7 +47,7 @@ Options every command takes:
     --wrap                     the badge is laid round the look's own body, in a look that can (meta \"wrap\")
     --res WxH  --samples N  --seed S  --fps N
     --out <path>               .jpg writes JPEG (quality 90), anything else PNG
-still also takes --lyrics <file.lrc> [--lyrics-style name]; strip takes --cols N and --tag T.
+still and strip take an --at under 0: before the song, in a look that begins there (meta \"lead_in\"). still also takes --lyrics <file.lrc> [--lyrics-style name]; strip takes --cols N and --tag T.
 
 qa renders at 640x360, 30 fps, 2 samples, with each scene's ring and the song's cover:
     luma   mean picture brightness 0..255 while the song is audible: mean, 5th and 95th percentile
@@ -192,6 +192,7 @@ impl Preview {
         let mut song = self.preview_song()?;
         let mut stage = self.stage("1280x720")?;
         let i = frame_index(&song.f, at)?;
+        stage.eng.before = at.parse::<f64>().map_or(0.0, |t| (-t).max(0.0)); // --at -0.5: before the song, in a look that begins there
         if let Some(path) = self.text("lyrics") {
             // the song's lyrics, as a render shows them
             let src = lyrics::read_text_any(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
@@ -213,13 +214,19 @@ impl Preview {
         let scene = &self.scene;
         let mut song = self.preview_song()?;
         let mut stage = self.stage("1280x720")?;
-        let first = frame_index(&song.f, self.text("at").unwrap_or("0"))? as i64;
+        let at = self.text("at").unwrap_or("0");
         let (step, fps) = (self.num("step", 10.0)?, song.f.fps as f64);
+        let first = match at.parse::<f64>() {
+            Ok(t) if t < 0.0 => (t * fps).round_ties_even() as i64, // before the song
+            _ => frame_index(&song.f, at)? as i64,
+        };
         let mut tiles = Vec::new();
         for k in 0..self.num("n", 16)? {
-            let i = (first + (f64::from(k) * step * fps).round_ties_even() as i64).clamp(0, song.f.n as i64 - 1) as usize;
+            let on = first + (f64::from(k) * step * fps).round_ties_even() as i64;
+            let i = on.clamp(0, song.f.n as i64 - 1) as usize;
+            stage.eng.before = (-on).max(0) as f64 / fps;
             let drop = if song.f.get("drop")[i] > 0.5 { " DROP" } else { "" };
-            tiles.push((self.shot(&mut stage, &mut song, scene, i)?, format!("{scene} t={:.2}s{drop}", i as f64 / fps)));
+            tiles.push((self.shot(&mut stage, &mut song, scene, i)?, format!("{scene} t={:.2}s{drop}", on.min(i as i64) as f64 / fps)));
         }
         self.save(&grid(&tiles, self.num("cols", 4)?, 480, 270, 26)?, &format!("strip_{scene}{}.png", self.text("tag").unwrap_or("")))
     }
@@ -328,6 +335,7 @@ impl Preview {
             audio: &song.path.to_string_lossy(),
             duration,
             start,
+            lead: 0.0,
             crf: self.num("crf", 16)?,
             preset: "medium",
             gpu: None,

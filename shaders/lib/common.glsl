@@ -31,6 +31,7 @@ uniform vec2  u_res;
 uniform float u_time;      // seconds since song start (sub-frame accurate under motion blur)
 uniform float u_dt;        // seconds per frame
 uniform float u_dur;       // song length in seconds
+uniform float u_begins;    // when the song's first sound is, seconds. A look with a "lead_in" is shown before the song too: u_time is under 0 then
 uniform float u_flow;      // "musical time": advances 0.4x..1.6x real time with intensity. Use for travel.
 uniform float u_seed;      // 0..1, constant for one render. Use it to vary structure between songs.
 

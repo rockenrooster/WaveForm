@@ -599,7 +599,7 @@ impl App {
             self.colors.own.badge = choice;
             self.colors.changed();
         }
-        let channel = info.visuals.iter().any(|v| v.id == look && v.emblem);
+        let channel = info.visuals.iter().any(|v| v.id == look && (v.emblem || v.badge));
         let note = match badge.as_deref() {
             Some(path) if path != "cover" && path != "waveform" && !std::path::Path::new(path).is_file() => {
                 ui.label(RichText::new("That picture is not there any more: WaveForm's badge is used.").font(theme::small()).color(CAUTION));

@@ -841,23 +841,34 @@ What it was until then, the cover's disc as the planet:
   - Two or three small moons orbit, each pulsing with a band.
 - Quiet: a still, elegant planet. Drop: the rims shake, waves chase each other.
 
-**pressure** and **faultline**, since the night of 2026-12-22 (the owner of the drafts before: "Both faultline and pressure need to be reworked. I kind of like
-Faultline, but it is so big and busy, also needs a bit more viscosity", then "Pressure too"). What they were went from edge to edge, in needles, hairlines and lightning.
-- One thing in a dark picture, with room round it. Pressure: a pool. Faultline: a seam that ends well inside the frame. No crack, spark or needle beside it.
-- What moves is thick: a simulated liquid (`syrup()`), up within three frames of the sound, a second to sink. Round tops, no points. The exact answer to the sound is
-  one thin bright line in each, the wave itself, and it is thick too: drawn as it is, a new line on every frame, it was the one thing that twitched in a calm picture.
-- The build and the drop are what the stuff does: the pool draws together into a bead and is let go; the seam is a taut hair and is pulled open, and the
-  film between its lips stretches, tears and leaves a few strands. The strands keep to the sides, the cover stays free.
-- The cover is a thing in the room (a picture on the wall and in the metal; what lies behind the glass), whole and readable, not a backdrop as wide as the frame.
+**faultline** (the owner, of its first drafts: "I kind of like Faultline, but it is so big and busy, also needs a bit more viscosity"; of the seam with a thick liquid in it that
+was made of that: "eww no bubblyness, that's not what i meant, i think i was try to explain a smoother response, go back", with a picture of the first one with their badge in its gap that
+they liked). So: the first look, and smooth. A word like "viscosity" was about how it moves, not about what it is made of: ask, or show one picture, before a look is made anew.
+- The crack, its needles, the torn lips, the lightning and the cracked pane are the picture. What changed is how they take the sound: everything goes through a simulation, starts at
+  once, is up in a tenth of a second and takes half a second to go. A few needles stand tall and the rest lie low; lightning grows, stays and dies away.
+- In the gap stands the badge, as wide as the picture, the name whole and sharp in its own light, its bars in the room beside it. Nothing covers the name but a few thin threads.
+
+**pressure** (the owner: "so big and busy", "needs a bit more viscosity", then of the round pool of metal: "is good, but lean into the horizontal rather than circle").
+- One long, level bar in a dark room; everything in the picture runs along it: the hills in a row, the wire of light as the horizon, the cover's light along the wall, the lamp's line on
+  the rim. The eye goes sideways past it and the picture is shifted back, as a view camera does, so nothing ever leans.
+- What moves is thick: a simulated liquid (`syrup()`), up within three frames of the sound, a second to sink. Peaks, no bubbles. The sound wave is one thin bright line and is thick too:
+  drawn as it is, a new line on every frame, it was the one thing that twitched in a calm picture.
+- The build and the drop are what the stuff does: it draws together into a thin rod and is let go.
+- The metal is black where nothing is mirrored: a large soft light of the cover's own colours over it gives it a body, and the lamp must stand over each hill, or its edge draws an outline.
 
 **revolution** (the owner: "the badge should stay flat in the center of the record, filling up the whole center with the wave form spectrum data showing as the
 border and should start a tad farther back to show the full needle"). The badge is the label: flat, upright for whoever looks, its border the wave's two lines and a crown
-of bars that leans outwards, so it reads from above and from the land. Every shot has the badge or the needle in it; which of them is in focus is part of the shot.
+of bars that leans outwards, so it reads from above and from the land. Every shot has the badge or the needle in it; which of them is in focus is part of the shot, but close to the
+needle little is out of it ("don't go too crazy with DOF at the needle close up"). The needle comes down first and touches on the song's first sound ("music should only start when needle
+touches").
 
 **volcano** (the owner: "pull over the volcano look, I want you to FULLY remaster it like we did with Saturn", "replace bird with volcano explosion", "too specific to
-wings/bird songs"). A mountain and its moon, the cover, on either side of the middle, a bay before them that mirrors both. The mountain is black rock; all light is the lava's, the
-fountain's and the moon's. Ash is grey: half the colour is taken out of what falls on it, or a gold cover's fire under a blue cover's moon makes it pink. Sparks are drawn as long as
-a photograph by night has them. The drop's ring of light in the air is a breath, not a line.
+wings/bird songs"; of the first drafts: "badge can be more like the moon in the distant sky, less visible because of atmospheric fog", "need to have a lot more detail, look more epic and
+cinematic, slower lava flows, overall good work so far"). Large things are slow: the lava creeps, the ash rises slowly after the blast, the clouds drift. Depth is made of layers: black rocks
+before us, the bay, steam at the shore, the mountain with cloud against its shoulders, two ranges far off, the sky's own cloud. The moon, the cover, is small, pale and half drowned in haze; no
+line is drawn round it. The mountain is black rock lit from one side, with the shadow of one ridge on the next, and snow where nothing burns; all other light is the lava's, the fountain's
+and the moon's. Lava is white only near the lip and has a colour below it. Ash and cloud are grey: half the colour is taken out of what falls on them, or a gold cover's fire under a blue
+cover's moon makes them pink. The fountain stands upright: sheaves that lean to both sides looked like wings.
 
 **stage**, **abyss**, **ferris** (retired in round 3). Files kept as `_stage.glsl`, `_abyss.glsl`
 and `_ferris.glsl`.

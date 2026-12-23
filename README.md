@@ -107,7 +107,7 @@ the first note: its ridges are high where the song is loud. A needle as big as a
 played glows behind it in the cover's colors, until the song has painted your cover right across the record. Your badge is
 the record's label. It lies flat in the middle and fills it, stays upright however the camera turns, and the sound is its
 border: the wave as two lines and a crown of bars, one for each pitch. The camera has a real lens and shows it all off in one
-slow take. Every part of the song has a view of its own, from the valley behind the needle to the whole record leaning in the
+slow take. It begins with the needle coming down, and the music starts when it touches. Every part of the song has a view of its own, from the valley behind the needle to the whole record leaning in the
 dark, and **Shuffle** gives another flight. By [jaserand-1985](https://github.com/jaserand-1985/WaveForm), with a new camera
 and a new label.
 
@@ -117,22 +117,23 @@ is a note that was played, so each song grows a tree of its own. While a drop bu
 when it lands, it climbs back through the whole tree, the blossoms open wide and petals fly. At the end the song goes by
 once more, blossom by blossom. The idea is [jaserand-1985](https://github.com/jaserand-1985/WaveForm)'s.
 
-**Faultline**, under **Pick**, is a seam in a pane of dark glass, and something thick and glowing that the song presses out of
-it. The white wire in the seam is the sound wave. The notes push the melt out over the glass, bass in the middle and highs
-toward the ends; it swells, leans together and is drawn back like honey. A drop pulls the seam open: the melt stretches
-across the gap, thins and tears, and behind it is your cover, with strands of melt still holding the two lips together.
+**Faultline**, under **Pick**, is a pane of dark glass with a crack of light straight across it, and the song presses through.
+The crack is the sound wave. Needles of light stand out of it for the notes, bass in the middle and highs toward the ends; a
+kick runs along it to both ends and splits the glass as it goes. A drop tears the pane open, and in the gap stands your
+badge, from side to side of the picture, its name whole and its bars playing. Without a badge of your own it is your cover.
 
-**Pressure**, under **Pick**, is a pool of thick liquid metal on black glass, with your cover hung on the wall behind it and
-mirrored in it. The song presses on the pool from below: each note lifts a hill at a place of its own, there at once and slow
-to sink. A line of light along the foot of the wall is the sound wave. While a drop builds the metal draws together into one
-tight, trembling bead; the drop lets go of it.
+**Pressure**, under **Pick**, is a long bar of liquid metal on black glass, with your cover hung on the wall behind it and its
+light running out along the wall to both sides. The song presses on the bar from below: the notes lift a range of hills along
+it, bass in the middle and highs toward the ends, there at once and slow to sink. A line of light along the horizon is the
+sound wave. While a drop builds the metal draws together into a thin, tight rod that trembles; the drop lets go of it.
 
-**Volcano**, under **Pick**, is a mountain of fire across a bay at night, with your cover for its moon and both of them in the
-water. The rivers of lava are the notes: each has a pitch of its own and burns as far down the mountain as that is loud. The
-halo round the moon is the sound wave. The fountain in the crater stands as high as the song is loud, and every kick flares it
-and throws rocks that fall on the slopes, lie there glowing and go out. Before a drop the lava sinks and the water trembles. Then the mountain erupts: a cloud of ash boils up out
-of the picture, with small lightning in it, bombs draw their arcs, and one wave runs out over the bay. The moon rises with the
-song. After a look by [jaserand-1985](https://github.com/jaserand-1985/WaveForm).
+**Volcano**, under **Pick**, is a mountain of fire across a bay at night, with clouds lying against its slopes and your cover
+as the moon, small and far away behind haze and drifting cloud. The rivers of lava are the notes: each has a pitch of its own,
+and what a note lets out at the crater creeps down the valley for half a minute. The fountain stands as high as the song is
+loud, and every kick flares it and throws rocks that fall on the slopes, lie there glowing and go out. The sound wave runs over
+the bay and draws every reflection aside. Before a drop the lava sinks and the water trembles. Then the mountain erupts: a
+cloud of ash boils up out of the picture, lit by lightning, bombs draw their arcs, and one wave runs out over the bay. The moon
+rises with the song. After a look by [jaserand-1985](https://github.com/jaserand-1985/WaveForm).
 
 If your logo has an equalizer printed above and below its name, a song's **Appearance** sheet has **Play its
 equalizer** beside its badge: its bars then light up with that song's music in the Default looks, Glasswing,

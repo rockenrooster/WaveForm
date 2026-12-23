@@ -202,7 +202,7 @@ fn render(
     let (palette, cols) = cover::look_colors(root, &art, &look.palette, own)?;
     let tuned = own.is_some_and(Tuning::recolored);
     let discs: Vec<[f64; 3]> = std::iter::once(a.disc).chain(b.as_ref().map(|b| b.disc)).collect();
-    let wrap = a.meta.on("wrapped") || own.is_some_and(|t| t.wrap) && a.meta.on("wrap");
+    let wrap = a.meta.lays_badge(own, cfg["look"]["badge"].as_str().unwrap_or(""));
     let dress = Dress {
         root,
         meta: &a.meta,
@@ -244,6 +244,8 @@ fn render(
     // refuses, gives them as RGB, each read back as it is drawn.
     let mut hand =
         if Handover::fits(w, h) { Handover::new(&eng, (W, H)).map_err(|e| eprintln!("warning: frames are read back one by one: {e}")).ok() } else { None };
+    // A look that begins before its song (meta "lead_in", seconds until the first sound): as many frames of it alone as the song leaves too few.
+    let ahead = ((a.meta.num("lead_in", 0.0) - f.begins()).max(0.0) * f.fps as f64).ceil() as usize;
     let mut enc = Writer::new(Encoder::open(&Job {
         out: &part_path.to_string_lossy(),
         w,
@@ -253,6 +255,7 @@ fn render(
         audio: &song.to_string_lossy(),
         duration: f.duration,
         start: 0.0,
+        lead: ahead as f64 / f.fps as f64,
         crf,
         preset: x264("preset").as_str().unwrap_or("medium"),
         gpu,
@@ -266,9 +269,10 @@ fn render(
     };
     let (mut flashes, mut held) = (Flashes::default(), Duration::ZERO);
     let (fade_in, fade_out) = (num("timing", "fade_in", 0.0), num("timing", "fade_out", 0.0));
-    for (i, &mix) in mix.iter().enumerate() {
-        let t = i as f64 / f.fps as f64;
-        let fade = ramp(fade_in, t) * ramp(fade_out, f.duration - t);
+    for (k, (i, &mix)) in std::iter::repeat_n((0, &mix[0]), ahead).chain(mix.iter().enumerate()).enumerate() {
+        eng.before = ahead.saturating_sub(k) as f64 / f.fps as f64;
+        let t = i as f64 / f.fps as f64 - eng.before;
+        let fade = ramp(fade_in, k as f64 / f.fps as f64) * ramp(fade_out, f.duration - t);
         let overlay = title_alpha(t, mode) * eng.lyrics.as_ref().map_or(1.0, |l| 1.0 - l.presence(t)); // it gives way to lyrics
         let shot = Shot { mix: f64::from(mix), pal: &pal, seed: look.seed, fade, overlay };
         if let Some(hand) = &mut hand {
@@ -282,7 +286,7 @@ fn render(
             flashes.add(&thumb(&frame, w, h));
             enc.write(frame).map_err(stopped)?;
         }
-        held += progress(i + 1, f.n);
+        held += progress(k + 1, f.n + ahead);
     }
     while let Some(frame) = hand.as_mut().map(|h| h.collect(enc.buffer())).transpose()?.flatten() {
         flashes.add(&frame.thumb);
@@ -319,13 +323,13 @@ fn render(
         }));
     }
     std::mem::forget(part); // it is the video now
-    sidecar(out, cfg, f, look, &circle.id, &cols, own, &stats);
+    sidecar(out, cfg, f, look, &circle.id, &cols, own, &stats, ahead as f64 / f.fps as f64);
     Ok(stats)
 }
 
 /// The song's look beside its video: never half a file after a crash. The video is made by now: a sidecar held open is a
 /// warning, not a failure.
-fn sidecar(out: &Path, cfg: &Value, f: &Features, look: &Look, circle: &str, cols: &[String], own: Option<&Tuning>, stats: &Stats) {
+fn sidecar(out: &Path, cfg: &Value, f: &Features, look: &Look, circle: &str, cols: &[String], own: Option<&Tuning>, stats: &Stats, lead: f64) {
     let side = out.with_extension("look.json");
     let mut all = Map::new();
     let old: Option<Value> = std::fs::read_to_string(&side).ok().and_then(|s| serde_json::from_str(&s).ok());
@@ -340,6 +344,10 @@ fn sidecar(out: &Path, cfg: &Value, f: &Features, look: &Look, circle: &str, col
     });
     if let Value::Object(new) = new {
         all.extend(new);
+    }
+    all.remove("lead_in");
+    if lead > 0.0 {
+        all.insert("lead_in".into(), json!(py::round_to(lead, 3))); // the picture that comes before the song: its times are the song's
     }
     if let Err(e) = config::write_atomic(&side, py::dumps(&Value::Object(all), None, true).as_bytes()) {
         eprintln!("warning: {} was not written ({e}); looks.json still keeps the look", side.file_name().unwrap_or_default().to_string_lossy());
@@ -406,6 +414,38 @@ mod tests {
             let peak = (j - 5..j + 6).rev().max_by_key(|i| light[*i]).unwrap();
             assert!(peak.abs_diff(j) <= 1, "the flash for the kick at {} s is on frame {peak}, expected {j}", k as f64 / 2.0);
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A look with a "lead_in" is on screen before the song: as long as it asks for until the first sound, and picture and sound of the file begin
+    /// together (the owner, of Revolution: "music should only start when needle touches").
+    #[test]
+    #[ignore = "needs a graphics card and ffmpeg"]
+    fn a_look_may_begin_before_its_song() {
+        let (root, dir, song, cfg) = setup("start", 320, 180);
+        let quiet = (0.3 * SR as f64) as usize * 2; // 0.3 s of silence, then the loud part
+        waveform_media::write_wav(&song, &[vec![0.0; quiet], synth_song()[20 * 2 * SR..26 * 2 * SR].to_vec()].concat()).unwrap();
+        let (f, out) = (heard(&dir, &song, &cfg), dir.join("start.mp4"));
+        assert!((f.begins() - 0.3).abs() < 0.02, "the first sound: {}", f.begins());
+        let mut told = (0, 0);
+        render_song(&root, &song, &out, &cfg, &f, &look("_start", "mono"), &mut |done, all| {
+            told = (done, all);
+            Duration::ZERO
+        })
+        .unwrap();
+        let ahead = ((1.0 - f.begins()) * 30.0).ceil() as usize;
+        assert_eq!(told, (f.n + ahead, f.n + ahead));
+        let args = ["-vf", "scale=16:9", "-pix_fmt", "gray", "-f", "rawvideo", "-"];
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&out).args(args).output().unwrap().stdout;
+        let white = raw.chunks_exact(16 * 9).position(|f| f.iter().map(|v| u32::from(*v)).sum::<u32>() > 16 * 9 * 128).unwrap() as f64 / 30.0;
+        let pcm = waveform_media::decode(&out.to_string_lossy()).unwrap();
+        let sound = pcm.iter().position(|v| v.abs() > 0.02).unwrap() as f64 / 2.0 / SR as f64;
+        assert!(
+            (raw.len() / (16 * 9)).abs_diff(f.n + ahead) <= 1 && (white - sound).abs() < 0.05 && (sound - 1.0).abs() < 0.08,
+            "picture {white:.3} s, sound {sound:.3} s"
+        );
+        let side: Value = serde_json::from_str(&std::fs::read_to_string(out.with_extension("look.json")).unwrap()).unwrap();
+        assert_eq!(side["lead_in"], json!(py::round_to(ahead as f64 / 30.0, 3)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

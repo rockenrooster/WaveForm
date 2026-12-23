@@ -70,17 +70,18 @@ impl Record {
         }
     }
 
-    /// Frame `i` of a video.
-    pub fn at(&self, i: usize, fps: usize) -> Heading {
-        let x = i as f64 * RATE as f64 / fps as f64;
-        let (played, next) = (sample(&self.spin, x), sample(&self.spin, x + 1.0));
+    /// At `t` seconds of the song. Before it begins (t under 0) the record turns as fast as at its beginning, and the camera is on its way.
+    pub fn at(&self, t: f64) -> Heading {
+        let x = t * RATE as f64;
+        let turned = |x: f64| sample(&self.spin, x) + x.min(0.0) * (sample(&self.spin, 1.0) - self.spin[0]);
+        let (played, next) = (turned(x), turned(x + 1.0));
         let seconds = self.spin.len() as f64 / RATE as f64 / self.turns;
         let row = |of: &dyn Fn(&Pose) -> [f64; 4]| {
             let at = |x: f64| {
                 let path = &self.flight.path;
-                let x = x.clamp(0.0, (path.len() - 1) as f64);
-                let (a, b) = (of(&path[x as usize]), of(&path[(x as usize + 1).min(path.len() - 1)]));
-                std::array::from_fn::<f64, 4, _>(|k| a[k] + (b[k] - a[k]) * x.fract())
+                let on = x.clamp(0.0, (path.len() - 1) as f64);
+                let (a, b) = (of(&path[on as usize]), of(&path[(on as usize + 1).min(path.len() - 1)]));
+                std::array::from_fn::<f64, 4, _>(|k| a[k] + (b[k] - a[k]) * (on.fract() + x.min(0.0)))
             };
             // The pace between the frame's two neighbours: the camera is where it says, whatever moment of the frame is drawn.
             let (now, before, after) = (at(x), at(x - 0.5), at(x + 0.5));
@@ -265,14 +266,26 @@ mod tests {
         assert!(common.contains(&format!("u_eye[{EYE}]")), "common.glsl");
     }
 
+    /// A video may begin before its song (Revolution's needle comes down first): the record turns then as it does at the song's beginning, and
+    /// neither it nor the camera jumps where the song sets in.
+    #[test]
+    fn before_the_song_it_turns_already() {
+        let r = song();
+        let (a, b, c) = (r.at(-1.0 / 60.0), r.at(0.0), r.at(1.0 / 60.0));
+        assert!(b.spin[0] == 0.0 && a.spin[0] < 0.0 && (a.spin[0] + c.spin[0]).abs() < 1e-6, "{:?} {:?} {:?}", a.spin, b.spin, c.spin);
+        let step = |p: &Heading, q: &Heading| std::array::from_fn::<f32, 3, _>(|k| q.eye[0][k] - p.eye[0][k]);
+        assert!(step(&a, &b).iter().zip(step(&b, &c)).all(|(x, y)| (x - y).abs() < 1e-4));
+        assert!(r.at(-1.2).eye.iter().flatten().all(|v| v.is_finite()));
+    }
+
     #[test]
     fn it_reads_the_same_at_every_rate_and_a_short_silence_is_a_record_too() {
         let r = song();
         for fps in [24, 25, 30, 50] {
-            assert_eq!(r.at(63 * fps, fps).eye, r.at(63 * 60, 60).eye, "{fps}");
+            assert_eq!(r.at((63 * fps) as f64 / fps as f64).eye, r.at(63.0).eye, "{fps}");
         }
         let none = Record::new(&[], &[], &[], &[], &[], 0.37);
-        let at = none.at(3, 60);
+        let at = none.at(0.05);
         assert!(at.spin.iter().all(|v| v.is_finite()) && at.eye.iter().flatten().all(|v| v.is_finite()) && none.land.iter().all(|&v| v == 0));
     }
 }
