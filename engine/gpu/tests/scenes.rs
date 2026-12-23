@@ -93,12 +93,12 @@ fn every_scene_compiles_and_shows_the_cover() {
     for id in scenes::scene_files(&ROOT, true) {
         let mut sc = eng.load(&id).unwrap_or_else(|e| panic!("{e}"));
         let Some(meta) = man.get(&id) else { continue };
-        let [x0, y0, r0] = sc.disc;
-        assert!(x0.abs() < 1.7 && y0.abs() < 0.9 && r0 > 0.08 && r0 < 0.6, "{id}: its disc is off the frame");
         for j in i - 30..i {
             frame(&mut eng, &f, j, &mut sc, None, &pal, 0.5); // some history for feedback scenes
         }
         let shown = frame(&mut eng, &f, i, &mut sc, None, &pal, 0.5);
+        let [x0, y0, r0] = if sc.flies() { eng.disc } else { sc.disc };
+        assert!(x0.abs() < 1.7 && y0.abs() < 0.9 && r0 > 0.08 && r0 < 0.6, "{id}: its disc is off the frame");
         let mean = shown.mean(|_, _| true);
         assert!(mean > 1.0 && mean < 200.0, "{id}: the frame is black or blown out ({mean:.1})");
         if sc.feedback() || !["main", "pick", "test", "optin"].iter().any(|r| meta.has_role(r)) {

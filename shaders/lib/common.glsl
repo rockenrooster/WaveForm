@@ -56,6 +56,16 @@ uniform float u_clock_ago[CLOCK_AGO];  // how far that clock stood behind, now a
                                        // use clock_age()
 uniform float u_soft;                  // the song: 0 punchy .. 1 calm (gl.song_soft). A calm song's light swells, it does not snap.
 uniform vec4 u_discharge[43];          // Voltage only: what the music does to its arcs, its sky and its notes, worked out a song ahead (stviz/voltage.py timeline)
+uniform float u_drop_age;              // seconds since the last drop began, a soft one too; 99 before the first
+// The whole song, for a look that remembers it or knows what comes: worked out once a song when a look reads the texture.
+uniform sampler2D u_memory;            // x: pitch, as spec()'s; y: how far the song had grown. r: the loudest that pitch was there (core/growth.rs; Heartwood)
+uniform float u_grown;                 // how far it has grown now, 0..1, never falling; loud music grows it faster
+uniform sampler2D u_land;              // the song as a strip: x the pitch, y the song, 0 its beginning. r how loud, g and b the left and the right
+                                       // channel, a how intense (core/record.rs; Revolution)
+uniform vec4  u_spin;                  // turns played, their pace a second, the turns the song has, seconds a turn takes
+uniform vec4  u_eye[7];                // a camera flown by a plan of the whole song (core/flight.rs): 0 where it is, w its focal length; 2 the way it looks,
+                                       // w how high it is, 0..1; 4 what is up, w how far ahead the cover hangs; each followed by its pace a second;
+                                       // 6 what is up when the song is over (x, z)
 uniform sampler2D u_spec;              // x: 30 Hz..16 kHz log, y: age, 0 = now .. 1 = 4.27 s ago. r: how loud, both channels; g: how much louder the
                                        // right one is than the left, 128 of 255: the same. Read it with spec(), specAt(), specSoft() or specTex()
 uniform sampler2D u_wave;              // x: 43 ms of waveform, r = left, g = right, -1..1

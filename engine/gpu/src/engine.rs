@@ -9,7 +9,9 @@ use glow::HasContext;
 use waveform_core::analysis::lead::{self, Lead, NOTES};
 use waveform_core::analysis::project::Features;
 use waveform_core::analysis::{HIST, N_BANDS, RATE, WAVE_N, frame_at};
+use waveform_core::growth::{self, Growth};
 use waveform_core::motion::{self, HITS, Row};
+use waveform_core::record::{self, Record};
 use waveform_core::scenes::{self, Fx, Meta, read_text};
 use waveform_core::solid::{Moment, State};
 use waveform_core::{badge, rng, solid, voltage};
@@ -150,7 +152,7 @@ impl Scene {
     /// Where its textures are bound.
     fn wire(p: &Program) {
         p.select();
-        for (name, unit) in ["u_spec", "u_wave", "u_prev", "u_art", "u_noise", "u_ring"].into_iter().zip(0..).chain(UNITS) {
+        for (name, unit) in ["u_spec", "u_wave", "u_prev", "u_art", "u_noise", "u_ring", "u_memory", "u_land"].into_iter().zip(0..).chain(UNITS) {
             p.set(name, &[f64::from(unit)]);
         }
     }
@@ -168,6 +170,11 @@ impl Scene {
     /// row first; none if it has none.
     pub fn solids(&self) -> Option<Vec<[f32; 4]>> {
         self.solid.as_ref().map(|s| s.drawn.read_light())
+    }
+
+    /// Its camera is flown by a plan of the whole song (core::flight), and the cover moves in the picture with it.
+    pub fn flies(&self) -> bool {
+        self.prog.has("u_eye")
     }
 
     /// It draws on its own frame before (a scene that keeps a history).
@@ -231,6 +238,8 @@ pub struct Scalars {
     pub badge: f64,
     pub dip: f64,
     pub kick_push: f64,
+    /// seconds since the last drop began, a soft one too; 99 before the first
+    pub drop_age: f64,
     pub soft: f64,
     /// the voice, its syllables, its swell (Lead::breath) and the notes, times [react] voice; the side the sound is on, 0 without [react] stereo
     pub voice: f64,
@@ -250,6 +259,9 @@ struct Song {
     /// the badge's movement and each frame's kick weight
     badge: (Vec<f32>, Vec<f32>),
     discharge: Option<Vec<[[f32; 4]; voltage::ROWS]>>,
+    /// the whole song as Heartwood's tree remembers it, and as the record Revolution plays
+    growth: Option<(Growth, Texture)>,
+    record: Option<(Record, Texture)>,
     /// the spectrum as the looks draw it (lead::rows): how much its notes stand out, whether each side has its own channel
     rows: Option<((f64, bool), Vec<u8>)>,
     /// what each look with solids remembers of it, by its maker
@@ -538,6 +550,8 @@ impl Engine {
                 table,
                 push,
                 discharge: None,
+                growth: None,
+                record: None,
                 rows: None,
                 states: HashMap::new(),
                 clocks: HashMap::new(),
@@ -580,12 +594,41 @@ impl Engine {
             badge: f64::from(moves[i]),
             dip: if loud_part > 0.0 { motion::dip_at(&song.table, i, f.fps, Some(weights)) * loud_part } else { 0.0 },
             kick_push: song.push.get(i).or(song.push.last()).map_or(0.0, |&v| f64::from(v)),
+            drop_age: f.events.iter().rev().find(|e| e.0 <= i).map_or(99.0, |e| (i - e.0) as f64 / f.fps as f64),
             soft: self.soft,
             voice: of(|l| &l.voice),
             syllable: of(|l| &l.syllable),
             breath: of(|l| &l.breath),
             lean: lead.filter(|_| self.react.stereo).map_or(0.0, |l| f64::from(l.lean[tick])),
             notes: lead.map_or([[0.0; 4]; NOTES], |l| l.notes[tick].map(|[at, reach, age, pan]| [at, reach * k as f32, age, pan])),
+        }
+    }
+
+    /// Where a look has its disc at frame i, and how big at rest: the place in its meta, or where its own camera sees the cover.
+    fn place(&self, sc: &Scene, i: usize, fps: usize) -> [f64; 3] {
+        let record = self.heard.as_ref().and_then(|s| s.record.as_ref()).filter(|_| sc.flies());
+        record.map_or(sc.disc, |(r, _)| r.at(i, fps).moon)
+    }
+
+    /// The whole song, for the looks among these that read it: worked out and sent to the card once a song, when one is first drawn.
+    fn remember<'a>(&mut self, f: &Features, looks: impl Iterator<Item = &'a Scene>) {
+        let song = self.heard.as_mut().unwrap();
+        for p in looks.map(|sc| &sc.prog) {
+            if p.has("u_memory") && song.growth.is_none() {
+                let tree = Growth::new(&f.heard.spec);
+                let rings = Texture::new(&self.ctx, growth::COLS, growth::ROWS, 1, Kind::Byte, Some(&tree.rings)).expect("the song's memory on the graphics card");
+                rings.clamp();
+                song.growth = Some((tree, rings));
+            }
+            if p.has("u_land") && song.record.is_none() {
+                let second = |i: usize| i as f64 / f.fps as f64;
+                let drops: Vec<(f64, f64, bool)> = f.events.iter().map(|&(a, b, main)| (second(a), second(b), main)).collect();
+                let record = Record::of(&f.heard, &drops);
+                let land = Texture::new(&self.ctx, record::COLS, record::ROWS, 4, Kind::Byte, Some(&record.land)).expect("the song's record on the graphics card");
+                land.clamp();
+                land.mipmaps();
+                song.record = Some((record, land));
+            }
         }
     }
 
@@ -634,6 +677,7 @@ impl Engine {
                 song.discharge = Some(voltage::timeline(f, &song.badge.1));
             }
         }
+        self.remember(f, [Some(&*a), b.as_deref()].into_iter().flatten());
         for made in [Some(&*a), b.as_deref()].into_iter().flatten().filter_map(|sc| sc.solid.as_ref()) {
             let Song { states, badge, .. } = self.heard.as_mut().unwrap();
             states.entry(made.maker.name).or_insert_with(|| (made.maker.timeline)(f, &badge.1));
@@ -663,7 +707,7 @@ impl Engine {
         let own = |s: &Scene| if s.own_lead { 0.0 } else { 1.0 };
         let house_lead = (1.0 - mix) * own(a) + mix * own(b.as_deref().unwrap_or(a));
         (u.breath, u.lean) = (u.breath * house_lead, u.lean * house_lead);
-        let mut disc = disc_uniforms(a, b.as_deref().unwrap_or(a), mix, &u);
+        let mut disc = disc_uniforms(a, b.as_deref().unwrap_or(a), [&*a, b.as_deref().unwrap_or(a)].map(|s| self.place(s, i, f.fps)), mix, &u);
         if self.layout != (0.0, 1.0) && a.meta.is_emblem() {
             // lyrics: the figure makes room under it
             let (lift, s) = self.layout;
@@ -772,6 +816,7 @@ impl Engine {
                 ("u_build", u.build),
                 ("u_impact", u.impact),
                 ("u_loud", u.loud),
+                ("u_drop_age", u.drop_age),
                 ("u_soft", u.soft),
                 ("u_voice", u.voice),
                 ("u_syllable", u.syllable),
@@ -787,8 +832,20 @@ impl Engine {
         }
         let p = &sc.prog;
         p.select();
-        if let Some(d) = self.heard.as_ref().and_then(|s| s.discharge.as_ref()) {
-            p.write("u_discharge", &d[i]);
+        if let Some(song) = &self.heard {
+            if let Some(d) = &song.discharge {
+                p.write("u_discharge", &d[i]);
+            }
+            if let Some((tree, rings)) = song.growth.as_ref().filter(|_| p.has("u_memory")) {
+                rings.bind(6);
+                p.set("u_grown", &[tree.at(i, f.fps)]);
+            }
+            if let Some((record, land)) = song.record.as_ref().filter(|_| p.has("u_land")) {
+                land.bind(7);
+                let at = record.at(i, f.fps);
+                p.set("u_spin", &at.spin);
+                p.write("u_eye", &at.eye);
+            }
         }
         let flow = f.get("flow");
         let dflow = f64::from(flow[(i + 1).min(f.n - 1)] - flow[i]);
@@ -954,9 +1011,10 @@ impl Scene {
     }
 }
 
-fn disc_uniforms(a: &Scene, b: &Scene, mix: f64, u: &Scalars) -> Disc {
+/// at: where each of the two has its disc now (Engine::place).
+fn disc_uniforms(a: &Scene, b: &Scene, at: [[f64; 3]; 2], mix: f64, u: &Scalars) -> Disc {
     let lerp = |x: f64, y: f64| (1.0 - mix) * x + mix * y;
-    let [x, y, r0] = std::array::from_fn(|k| lerp(a.disc[k], b.disc[k]));
+    let [x, y, r0] = std::array::from_fn(|k| lerp(at[0][k], at[1][k]));
     let (p, q) = (&a.fx, &b.fx);
     let r = motion::disc_radius(r0, lerp(p.pulse, q.pulse), u.bass, u.kick, Some(u.zoom), Some((u.loud_part, u.badge)), u.dip, u.big);
     Disc {

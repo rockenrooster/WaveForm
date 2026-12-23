@@ -44,6 +44,7 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Some("moods") => crate::moods::main(&crate::root()?, &args[1..]).map(|()| ExitCode::SUCCESS),
+        Some("flight") => flight(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some("checks") => {
             // new-user: of an installed copy, before it is shipped
             let mut bad = crate::checks::checks(&crate::root()?)?;
@@ -79,9 +80,28 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         Some("all-visuals") => all_visuals(&args[1..]),
         Some("app-icon") => crate::app_icon::main(&crate::root()?, args.get(1).map(Path::new)).map(|()| ExitCode::SUCCESS),
         _ => Err("dev <tool>: checks, selftest, timing-selfcheck, time-lyrics, drop-score, drop-rules, drop-reel, encoder-check, kintsugi-check, all-visuals, app-icon, synth-song, \
-                  mood, moods, listen, dump"
+                  mood, moods, flight, listen, dump"
             .into()),
     }
+}
+
+/// Revolution's shots in these songs (core::flight): when each is, and how fast the camera is at the most.
+fn flight(songs: &[String]) -> Result<(), String> {
+    if songs.is_empty() {
+        return Err("dev flight <song> [<song> ...]".into());
+    }
+    let root = crate::root()?;
+    let cfg = waveform_core::config::load(&root, None, false)?;
+    for song in songs {
+        let f = waveform_core::cache::features_with(&root, Path::new(song), 60, &cfg)?;
+        let drops: Vec<(f64, f64, bool)> = f.events.iter().map(|&(a, b, main)| (a as f64 / 60.0, b as f64 / 60.0, main)).collect();
+        let flight = waveform_core::record::Record::of(&f.heard, &drops).flight;
+        let (turning, moving) = flight.fastest();
+        println!("{} ({:.0} s, drops {})", waveform_core::config::title_of(Path::new(song)), f.duration, drops.iter().map(|d| format!("{:.0}-{:.0}", d.0, d.1)).collect::<Vec<_>>().join(" "));
+        println!("  {}", flight.cues.iter().map(|c| format!("{:.0} {:?}", c.at, c.shot)).collect::<Vec<_>>().join(", "));
+        println!("  at the most {turning:.0} degrees and {moving:.2} label radii a second");
+    }
+    Ok(())
 }
 
 /// Named arrays in a folder, as numpy reads them (np.fromfile): raw little-endian files, their dtype and shape in index.json.
