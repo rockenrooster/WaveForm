@@ -9,6 +9,7 @@ pub mod difflib;
 pub mod fft;
 pub mod flight;
 pub mod growth;
+pub mod heartwood;
 pub mod kintsugi;
 pub mod looks;
 pub mod lyrics;

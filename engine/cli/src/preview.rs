@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 use waveform_core::analysis::project::drop_mix;
+use waveform_core::colors::Tuning;
 use waveform_core::lyrics::parse_lrc;
 use waveform_core::{colors, config, lyrics, np, scenes};
 use waveform_gpu::lyrics::{LAYOUT, Track};
@@ -42,6 +43,7 @@ Options every command takes:
     --palette cover|emblem|demo|<name>  colours: from the song's cover (default), the channel's own, the scene's demo_palette, or
                                palettes.json
     --no-disc                  the world alone: no ring, no cover
+    --badge <png>              this picture in the middle, and --bars: its printed equalizer plays (as the Colors sheet's switch has it)
     --res WxH  --samples N  --seed S  --fps N
     --out <path>               .jpg writes JPEG (quality 90), anything else PNG
 still also takes --lyrics <file.lrc> [--lyrics-style name]; strip takes --cols N and --tag T.
@@ -60,7 +62,7 @@ qa renders at 640x360, 30 fps, 2 samples, with each scene's ring and the song's 
     title  mean brightness of the title corner (bottom-left 35 % x 18 %) during the first 10 s
     --where N lists the seconds to look at with strip --at <t> --step 0.033";
 
-const COMMON: &str = "song fps res samples palette ring no-disc seed out";
+const COMMON: &str = "song fps res samples palette ring no-disc badge bars seed out";
 type Run = fn(&Preview) -> Result<(), String>;
 /// A command, whether it takes a scene, and its own options.
 const COMMANDS: [(&str, bool, &str, Run); 11] = [
@@ -546,7 +548,7 @@ pub fn main(root: &Path, args: &[String]) -> Result<i32, String> {
         if !known(key) || key.is_empty() {
             return Err(format!("preview {name}: unrecognized: {a}"));
         }
-        let value = if key == "no-disc" { Some(String::new()) } else { value.or_else(|| it.next().cloned()) };
+        let value = if ["no-disc", "bars"].contains(&key) { Some(String::new()) } else { value.or_else(|| it.next().cloned()) };
         given.insert(key.to_owned(), value.ok_or_else(|| format!("--{key} needs a value"))?);
     }
     if takes_scene && scene.is_none() {
@@ -559,7 +561,9 @@ pub fn main(root: &Path, args: &[String]) -> Result<i32, String> {
     let mut p = Preview { root: root.to_owned(), cfg: config::load(root, None, true)?, scene: scene.unwrap_or_default(), given, fps: 60, ask: Ask::default() };
     p.fps = p.num("fps", 60)?;
     let palette = p.text("palette").unwrap_or("cover").to_owned();
-    p.ask = Ask { palette, ring, no_disc: p.text("no-disc").is_some(), seed: p.num("seed", 0.37)?, tuning: None };
+    let (badge, equalizer) = (p.text("badge").map(str::to_owned), p.text("bars").is_some());
+    let tuning = (badge.is_some() || equalizer).then(|| Tuning { badge, equalizer, ..Tuning::default() });
+    p.ask = Ask { palette, ring, no_disc: p.text("no-disc").is_some(), seed: p.num("seed", 0.37)?, tuning };
     run(&p)?;
     Ok(0)
 }

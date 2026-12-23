@@ -12,6 +12,7 @@
 use std::f64::consts::{PI, TAU};
 
 use crate::analysis::RATE;
+use crate::rng::Pcg64;
 
 pub type V3 = [f64; 3];
 
@@ -114,7 +115,7 @@ impl Ground {
     }
 
     /// How near a place is to the arm: its mount, its tube (a bend from the mount to the headshell), the headshell over the needle.
-    fn to_arm(&self, p: V3) -> f64 {
+    fn off_arm(&self, p: V3) -> f64 {
         let (post, shell) = self.arm();
         let (tip, _, along) = self.needle();
         let bend = add(add(tip, mul(along, 1.95)), [0.0, 0.52 + self.hung(), 0.0]);
@@ -251,12 +252,24 @@ pub enum Shot {
 use Shot::*;
 
 /// What a song without a drop goes through after its opening, and the kinds the others choose from: quiet stretches, builds, the moment a
-/// drop lands, a drop that goes on. In the order they are seen; past the end from the start again, seen from the other side.
+/// drop lands, a drop that goes on. Every variation of the look has an order of its own for them (plan), so that two songs are not flown
+/// alike and Shuffle gives another flight; past the end from the start again, seen from the other side.
 const PLAIN: [Shot; 12] = [Wing, Rim, Crane, Orbit, Lake, Oncoming, Saturn, Arm, Helix, Tele, Chase, Trail];
 const CALM: [Shot; 7] = [Wing, Lake, Oncoming, Arm, Rim, Trail, Helix];
 const BUILD: [Shot; 2] = [Canyon, Tele];
 const LANDS: [Shot; 3] = [Crane, Saturn, Chase];
 const GOES_ON: [Shot; 3] = [Orbit, Helix, Trail];
+
+/// Shots that look alike have the same number: those from straight above, those at the needle's heel in the land, those over the light it
+/// leaves.
+fn view(shot: Shot) -> usize {
+    match shot {
+        Crane | Helix | Rest => 0,
+        Wing | Canyon => 1,
+        Chase | Trail => 2,
+        other => 3 + other as usize,
+    }
+}
 
 /// A shot in the song: when the camera sets out for it, how long it takes to get there, which side it is seen from, and which way the
 /// camera faced when it set out. A shot that can be had from any side starts from there, so the camera never spins round to get it.
@@ -274,6 +287,8 @@ pub struct Cue {
 /// Seconds a shot has at the least once the camera is there, and about how long one is in all.
 const REST: f64 = 3.5;
 const EACH: f64 = 20.0;
+/// How often the shots are dealt (plan).
+const DEALS: usize = 48;
 /// A build's shot begins this long before the drop.
 const BEFORE: f64 = 11.5;
 /// The last shot, seconds before the end; later when a drop lands shortly before it, and not at all with less left than the second.
@@ -290,7 +305,8 @@ fn travel(a: &Pose, b: &Pose) -> f64 {
 }
 
 /// How a shot looks `x` seconds after the camera set out for it, over ground `g`. Every one is in slow motion of its own, and no two in the
-/// same: pull back, pan, push in, crane, orbit, track. side: 1, or -1 for the same from the other side. facing: Cue's.
+/// same: pull back, pan, push in, crane, orbit, track. A move that has gone far enough slows down to rest (held): it never just stops.
+/// side: 1, or -1 for the same from the other side. facing: Cue's.
 fn pose(shot: Shot, x: f64, side: f64, facing: f64, g: &Ground) -> Pose {
     let (tip, out, along) = g.needle();
     let at = |o: f64, y: f64, l: f64| add(add(tip, mul(out, o)), add([0.0, y, 0.0], mul(along, l)));
@@ -298,8 +314,12 @@ fn pose(shot: Shot, x: f64, side: f64, facing: f64, g: &Ground) -> Pose {
     match shot {
         // The needle comes down and touches the land, near enough to count the diamond's facets; the camera draws back from it.
         Touch => {
-            let k = x.min(30.0);
-            Pose::looking(at(0.17 + 0.014 * k, 0.120 + 0.006 * k, -0.33 - 0.026 * k), at(-0.09 - 0.012 * k, 0.165, 0.05), 0.0, 1.5, 0.0).with(-0.86 + 0.012 * k, 0.24, 0.27)
+            let k = held(x, 30.0);
+            Pose::looking(at(0.17 + 0.014 * k, 0.120 + 0.006 * k, -0.33 - 0.026 * k), at(-0.09 - 0.012 * k, 0.165, 0.05), 0.0, 1.5, 0.0).with(
+                -0.86 + 0.012 * k,
+                0.24,
+                0.27,
+            )
         }
         // Low behind the needle and beside it, over the valley it leaves; the look wanders over the mountains and back.
         Wing => {
@@ -310,14 +330,14 @@ fn pose(shot: Shot, x: f64, side: f64, facing: f64, g: &Ground) -> Pose {
         }
         // Down between the ridges, closing in: what goes by stands higher than the camera.
         Canyon => {
-            let (mut eye, way) = g.behind(0.66 - 0.011 * x.min(16.0), 0.52 * side.max(0.0) + 0.66 * (-side).max(0.0));
+            let (mut eye, way) = g.behind(0.66 - 0.011 * held(x, 16.0), 0.52 * side.max(0.0) + 0.66 * (-side).max(0.0));
             eye[1] = g.tall * 0.72 * g.over;
-            level(eye, way, 0.150, 1.55).with(-0.10, 0.09, 0.29 + 0.003 * x.min(16.0)).close()
+            level(eye, way, 0.150, 1.55).with(-0.10, 0.09, 0.29 + 0.003 * held(x, 16.0)).close()
         }
         // Straight up from the needle until the mountains are the grooves of a record.
         Crane => {
             let way = polar(facing + 0.016 * x * side, 1.0, 0.0);
-            Pose::above([0.0; 3], way, 0.05 + 0.006 * x.min(30.0), 5.17, 1.5)
+            Pose::above([0.0; 3], way, 0.05 + 0.006 * held(x, 30.0), 5.17, 1.5)
         }
         // Leaning over the record and round it.
         Orbit => {
@@ -331,11 +351,15 @@ fn pose(shot: Shot, x: f64, side: f64, facing: f64, g: &Ground) -> Pose {
             Pose::looking(eye, polar(g.a + (0.16 - 0.010 * x) * side, g.r, 0.30), 0.0, 1.45, 0.0).with((0.50 - 0.008 * x) * side, 0.27, 0.27)
         }
         // In front of the needle, looking back: it comes on, and what it has played burns behind it.
-        Oncoming => Pose::looking(at(-0.50 - 0.007 * x, 0.135 + 0.004 * x, 0.36 + 0.012 * x), at(-0.10, 0.165, -0.24), 0.0, 1.45, 0.0).with(0.66 - 0.006 * x, 0.36, 0.27),
+        Oncoming => Pose::looking(at(-0.50 - 0.007 * x, 0.135 + 0.004 * x, 0.36 + 0.012 * x), at(-0.10, 0.165, -0.24), 0.0, 1.45, 0.0).with(
+            0.66 - 0.006 * x,
+            0.36,
+            0.27,
+        ),
         // Along the arm, from its weight to the headshell, with the record turning under it.
         Arm => {
             let (post, shell) = g.arm();
-            let (d, k) = (sub(shell, post), -0.13 + 0.018 * x.min(34.0));
+            let (d, k) = (sub(shell, post), -0.13 + 0.018 * held(x, 34.0));
             let away = unit([d[2], 0.0, -d[0]]);
             let away = if dot(away, post) < 0.0 { mul(away, -1.0) } else { away };
             let eye = add(add(post, mul(d, k)), add(mul(away, 0.46), [0.0, 0.44, 0.0]));
@@ -350,31 +374,31 @@ fn pose(shot: Shot, x: f64, side: f64, facing: f64, g: &Ground) -> Pose {
         // A long lens from the far side: the needle at work, small and sharp, before a cover as big as a mountain. It zooms in.
         Tele => {
             let eye = polar(g.a + (PI - 0.30) * side, 4.35, 0.74);
-            Pose::looking(eye, add(tip, add([0.0, 0.52, 0.0], mul(along, 0.10))), 0.0, 2.9 * (0.026 * x.min(20.0)).exp(), 0.26).with(-0.40 * side, 0.30, 0.38)
+            Pose::looking(eye, add(tip, add([0.0, 0.52, 0.0], mul(along, 0.10))), 0.0, 2.9 * (0.026 * held(x, 20.0)).exp(), 0.26).with(-0.40 * side, 0.30, 0.38)
         }
         // Far out, the record on edge: a planet and its ring, tilted, with the light streaming off it.
         Saturn => {
             // Not from behind the arm's mount, which would stand before the cover.
             let from = (facing + PI).rem_euclid(TAU);
             let a = from.clamp(0.62, TAU - 0.62) + 0.020 * x * if from < PI { 1.0 } else { -1.0 };
-            let up = 0.27 + 0.004 * x.min(30.0);
+            let up = 0.27 + 0.004 * held(x, 30.0);
             let eye = polar(a, 6.9 * up.cos(), 6.9 * up.sin());
             Pose::looking(eye, [0.0, 0.46, 0.0], 0.17 * side, 1.95, 0.92).hanging([0.0, 1.10, 0.0], 1.0)
         }
         // Over the needle's shoulder and rising: the trail of light it draws.
         Chase => {
-            let up = 0.95 + 0.030 * x.min(26.0);
+            let up = 0.95 + 0.030 * held(x, 26.0);
             Pose::looking(at(0.30 * side, up, -1.05), at(-0.42, 0.0, 0.28), 0.0, 1.45, 0.72).hanging([0.0, 0.52, 0.0], 0.52)
         }
         // Straight down, near the land and off its middle, turning: the grooves go by like weather.
         Helix => {
             let way = polar(facing + (0.10 + 0.034 * x) * side, 1.0, 0.0);
-            Pose::above(polar(g.a - 0.55 * side, 0.92, 0.0), way, 0.34, 3.15 + 0.022 * x.min(30.0), 1.5).hanging([0.0, 0.42, 0.0], 0.86)
+            Pose::above(polar(g.a - 0.55 * side, 0.92, 0.0), way, 0.34, 3.15 + 0.022 * held(x, 30.0), 1.5).hanging([0.0, 0.42, 0.0], 0.86)
         }
         // Over what has been played, a little way up, along the grooves to the needle: the land the song has lit.
         Trail => {
-            let (a, r) = (g.a + 1.12 - 0.016 * x.min(30.0), mix(g.r, OUTER, 0.45));
-            Pose::looking(polar(a, r + 0.10, 0.62 + 0.006 * x.min(30.0)), polar(a - 0.62, r - 0.34, 0.06), 0.0, 1.45, 0.62).hanging([0.0, 0.60, 0.0], 0.42)
+            let (a, r) = (g.a + 1.12 - 0.016 * held(x, 30.0), mix(g.r, OUTER, 0.45));
+            Pose::looking(polar(a, r + 0.10, 0.62 + 0.006 * held(x, 30.0)), polar(a - 0.62, r - 0.34, 0.06), 0.0, 1.45, 0.62).hanging([0.0, 0.60, 0.0], 0.42)
         }
         // The whole record, straight and still. The picture the song has painted on it comes to rest upright (Flight::home).
         Rest => Pose::above([0.0; 3], polar(facing, 1.0, 0.0), 0.004, 5.17, 1.5),
@@ -390,15 +414,16 @@ pub struct Flight {
 }
 
 impl Flight {
-    /// long: the song in seconds; drops: the start and end of each, and whether it is a big one; ground(t).
-    pub fn new(long: f64, drops: &[(f64, f64, bool)], ground: &dyn Fn(f64) -> Ground) -> Flight {
-        let cues = plan(long, drops, ground);
+    /// long: the song in seconds; drops: the start and end of each, and whether it is a big one; ground(t); seed: the look's variation, which
+    /// has its shots in an order of its own.
+    pub fn new(long: f64, drops: &[(f64, f64, bool)], ground: &dyn Fn(f64) -> Ground, seed: f64) -> Flight {
+        let cues = plan(long, drops, ground, seed);
         let n = ((long * RATE as f64) as usize).max(2);
         let mut path: Vec<Pose> = (0..n).map(|i| at(&cues, i as f64 / RATE as f64, ground)).collect();
         // Where the way leads through the arm it goes over it, and is up there in good time.
         let lift: Vec<f64> = (0..n)
             .map(|i| {
-                let near = (1.0 - ground(i as f64 / RATE as f64).to_arm(path[i].eye) / 0.40).clamp(0.0, 1.0);
+                let near = (1.0 - ground(i as f64 / RATE as f64).off_arm(path[i].eye) / 0.40).clamp(0.0, 1.0);
                 0.34 * near * (2.0 - near)
             })
             .collect();
@@ -409,19 +434,21 @@ impl Flight {
         Flight { cues, path, home }
     }
 
-    /// The most it turns, in degrees, and moves in a second.
-    pub fn fastest(&self) -> (f64, f64) {
+    /// The most it turns, in degrees, and moves in a second, and the most its pace changes from one tick to the next (a jolt).
+    pub fn fastest(&self) -> [f64; 3] {
         let hz = RATE as f64;
-        let pairs = || self.path.windows(2);
-        let turning = pairs().map(|w| between(&w[0], &w[1]).1).fold(0.0, f64::max) * hz;
-        let moving = pairs().map(|w| dot(sub(w[1].eye, w[0].eye), sub(w[1].eye, w[0].eye)).sqrt()).fold(0.0, f64::max) * hz;
-        (turning.to_degrees(), moving)
+        let long = |v: V3| dot(v, v).sqrt();
+        let pace: Vec<V3> = self.path.windows(2).map(|w| mul(sub(w[1].eye, w[0].eye), hz)).collect();
+        let turning = self.path.windows(2).map(|w| between(&w[0], &w[1]).1).fold(0.0, f64::max) * hz;
+        let moving = pace.iter().map(|&v| long(v)).fold(0.0, f64::max);
+        [turning.to_degrees(), moving, pace.windows(2).map(|w| long(sub(w[1], w[0]))).fold(0.0, f64::max)]
     }
 }
 
 /// Never less than any of `x`, and without a corner: the highest within `half` ticks, averaged twice over as many.
 fn eased(x: &[f64], half: usize) -> Vec<f64> {
-    let around = |x: &[f64], of: &dyn Fn(&[f64]) -> f64| -> Vec<f64> { (0..x.len()).map(|i| of(&x[i.saturating_sub(half)..(i + half + 1).min(x.len())])).collect() };
+    let around =
+        |x: &[f64], of: &dyn Fn(&[f64]) -> f64| -> Vec<f64> { (0..x.len()).map(|i| of(&x[i.saturating_sub(half)..(i + half + 1).min(x.len())])).collect() };
     if x.iter().all(|v| *v == 0.0) {
         return x.to_vec();
     }
@@ -450,9 +477,10 @@ fn at(cues: &[Cue], t: f64, ground: &dyn Fn(f64) -> Ground) -> Pose {
     // The whole cover is in the picture.
     let r = held(p.moon[2], 0.46);
     p.moon = [held(p.moon[0], 1.70 - r), held(p.moon[1], 0.965 - r), r];
-    // It keeps clear of the land under it.
-    let floor = 0.62 * g.tall * g.over;
-    if p.eye[1] < floor + 0.02 && (INNER..3.2).contains(&p.eye[0].hypot(p.eye[2])) {
+    // It keeps clear of the land under it, and rises in good time where it comes in over the rim or the lake.
+    let (out, rise) = (p.eye[0].hypot(p.eye[2]), |from: f64, to: f64, v: f64| smoother(((v - from) / (to - from)).clamp(0.0, 1.0)));
+    let floor = 0.62 * g.tall * g.over * rise(INNER - 0.35, INNER, out) * rise(OUTER + 0.9, OUTER + 0.1, out);
+    if p.eye[1] < floor + 0.02 {
         p.eye[1] = floor + 0.02 * ((p.eye[1] - floor) / 0.02 - 1.0).exp();
     }
     // Where it hangs over the record, the cover is as near as it has to be not to dip into the land; where it stands in the sky, the
@@ -464,34 +492,55 @@ fn at(cues: &[Cue], t: f64, ground: &dyn Fn(f64) -> Ground) -> Pose {
     p
 }
 
-/// Which shot when.
-fn plan(long: f64, drops: &[(f64, f64, bool)], ground: &dyn Fn(f64) -> Ground) -> Vec<Cue> {
-    // What each part of the song asks for, in order: when, which kind, and whether it is to the moment, whatever else has to make way.
-    let mut asked: Vec<(f64, &[Shot], bool)> = vec![];
-    let fill = |asked: &mut Vec<(f64, &[Shot], bool)>, from: f64, to: f64, kind: &'static [Shot]| {
-        let n = ((to - from) / EACH).round().max(1.0) as usize;
-        asked.extend((0..n).map(|k| (from + (to - from) * k as f64 / n as f64, kind, false)));
+/// Which shot when. The shots are dealt a few dozen times, and the flight is the deal that is the least like itself: with the fewest shots that
+/// look like the one before, the fewest that come twice, least of all soon again, and none that goes on for long.
+fn plan(long: f64, drops: &[(f64, f64, bool)], ground: &dyn Fn(f64) -> Ground, seed: f64) -> Vec<Cue> {
+    let mut rng = Pcg64::new(((seed * 9973.0).round_ties_even() as i64 + 31) as u128);
+    let mut deal = |kind: &[Shot]| -> Vec<Shot> { rng.permutation(kind.len()).into_iter().map(|k| kind[k]).collect() };
+    let ways: Vec<Vec<Cue>> = (0..DEALS).map(|_| dealt(long, drops, ground, [&PLAIN[..], &CALM, &BUILD, &LANDS, &GOES_ON].map(&mut deal))).collect();
+    let dull = |cues: &Vec<Cue>| {
+        let alike = cues.windows(2).filter(|w| view(w[0].shot) == view(w[1].shot)).count();
+        let soon = cues.windows(3).filter(|w| w[0].shot == w[2].shot).count();
+        let again = (0..cues.len()).filter(|&i| cues[..i].iter().any(|c| c.shot == cues[i].shot)).count();
+        let ends = cues.iter().skip(1).map(|c| c.at).chain([long]);
+        let stays: f64 = cues.iter().zip(ends).map(|(c, end)| ((end - c.at - 1.2 * EACH) / 4.0).ceil().max(0.0)).sum();
+        3 * alike + 6 * soon + 2 * again + stays as usize
     };
+    ways.into_iter().min_by_key(dull).unwrap_or_default()
+}
+
+/// What a part of the song asks for: when, which kind of shot, and whether it is to the moment, whatever else has to make way.
+type Asked<'a> = (f64, &'a [Shot], bool);
+
+/// As many of a kind as fit between two moments.
+fn fill<'a>(asked: &mut Vec<Asked<'a>>, from: f64, to: f64, kind: &'a [Shot]) {
+    let n = ((to - from) / EACH).round().max(1.0) as usize;
+    asked.extend((0..n).map(|k| (from + (to - from) * k as f64 / n as f64, kind, false)));
+}
+
+/// The flight with the kinds of shot (PLAIN and the rest) in these orders.
+fn dealt(long: f64, drops: &[(f64, f64, bool)], ground: &dyn Fn(f64) -> Ground, [plain, calm, builds, lands, goes_on]: [Vec<Shot>; 5]) -> Vec<Cue> {
+    let mut asked: Vec<Asked> = vec![];
     // The opening has a shot of its own.
     let mut quiet = 12.0;
     for &(from, to, _) in drops {
         let build = from - quiet > BEFORE + 9.0;
         let until = if build { from - BEFORE } else { from };
         if until - quiet > 9.0 {
-            fill(&mut asked, quiet, until, &CALM);
+            fill(&mut asked, quiet, until, &calm);
         }
         if build {
-            asked.push((from - BEFORE, &BUILD, false));
+            asked.push((from - BEFORE, &builds, false));
         }
-        asked.push((from, &LANDS, true));
+        asked.push((from, &lands, true));
         if to - from > 24.0 {
-            fill(&mut asked, from + (0.5 * (to - from)).min(16.0), to.min(long - HOME).max(from + 17.0), &GOES_ON);
+            fill(&mut asked, from + (0.5 * (to - from)).min(16.0), to.min(long - HOME).max(from + 17.0), &goes_on);
         }
         quiet = to;
     }
     let home = drops.last().map_or(0.0, |d| d.0 + 13.0).max(long - HOME);
     if home - quiet > 9.0 {
-        fill(&mut asked, quiet, home, if drops.is_empty() { &PLAIN } else { &CALM });
+        fill(&mut asked, quiet, home, if drops.is_empty() { &plain } else { &calm });
     }
     if home < long - LATEST {
         asked.push((home, &[Rest], true));
@@ -517,8 +566,9 @@ fn plan(long: f64, drops: &[(f64, f64, bool)], ground: &dyn Fn(f64) -> Ground) -
         // go before it. If none fits, the shot that is on goes on.
         let seen = |shot: Shot| cues.iter().filter(|c| c.shot == shot).count();
         let least = kind.iter().map(|&shot| seen(shot)).min().unwrap_or(0);
+        // (of those seen as often, the one that is longest ago)
         let mut ones: Vec<Shot> = kind.to_vec();
-        ones.sort_by_key(|&shot| seen(shot));
+        ones.sort_by_key(|&shot| (seen(shot), cues.iter().rposition(|c| c.shot == shot)));
         let cue = |shot: Shot| {
             let (side, facing) = (if seen(shot).is_multiple_of(2) { 1.0 } else { -1.0 }, facing(&now));
             let there = pose(shot, 0.0, side, facing, &ground(t));
@@ -537,16 +587,20 @@ fn plan(long: f64, drops: &[(f64, f64, bool)], ground: &dyn Fn(f64) -> Ground) -
 mod tests {
     use super::*;
 
+    /// A song's drops: from, to, and whether it is a main one.
+    type Drops = Vec<(f64, f64, bool)>;
+
     /// A song of `long` seconds whose record turns evenly.
-    fn flown(long: f64, drops: &[(f64, f64, bool)]) -> (Flight, impl Fn(f64) -> Ground) {
+    fn flown(long: f64, drops: &[(f64, f64, bool)], seed: f64) -> (Flight, impl Fn(f64) -> Ground) {
         let turns = (long / 22.0).clamp(6.0, 14.0);
         let ground = move |t: f64| Ground::new((t / long).clamp(0.0, 1.0) * turns, turns, 1.35);
-        (Flight::new(long, drops, &ground), ground)
+        (Flight::new(long, drops, &ground, seed), ground)
     }
 
     /// Songs as they come: none, one, two or three drops, close ones, long ones, one at the very start, one to the very end.
-    fn songs() -> Vec<(f64, Vec<(f64, f64, bool)>)> {
-        vec![
+    /// Each in a few variations of the look.
+    fn songs() -> Vec<(f64, Drops, f64)> {
+        let songs = [
             (169.0, vec![(41.2, 65.0, true), (82.3, 118.0, false), (126.9, 150.0, true)]),
             (214.0, vec![(58.0, 88.0, true), (140.0, 178.0, true)]),
             (240.0, vec![]),
@@ -556,54 +610,67 @@ mod tests {
             (201.0, (0..6).map(|k| (30.0 + 26.0 * f64::from(k), 38.0 + 26.0 * f64::from(k), k % 2 == 0)).collect()),
             (24.0, vec![(12.0, 20.0, true)]),
             (5.0, vec![]),
-        ]
+        ];
+        songs.into_iter().flat_map(|(long, drops)| [0.0, 0.37, 0.5, 0.82, 0.93].map(|seed| (long, drops.clone(), seed))).collect()
     }
 
     #[test]
     fn no_shot_comes_twice_before_all_of_its_kind_have_been_seen() {
-        for (long, drops) in songs() {
-            let shots: Vec<Shot> = flown(long, &drops).0.cues.iter().map(|c| c.shot).collect();
+        let (mut alike, mut all) = (0, 0);
+        for (long, drops, seed) in songs() {
+            let shots: Vec<Shot> = flown(long, &drops, seed).0.cues.iter().map(|c| c.shot).collect();
             // The one that comes again is one of a kind that has no other left.
             for (i, shot) in shots.iter().enumerate().filter(|(i, s)| shots[..*i].contains(s)) {
                 let kinds = [&CALM[..], &BUILD, &LANDS, &GOES_ON, &PLAIN];
                 assert!(kinds.iter().any(|k| k.contains(shot) && k.iter().all(|s| shots[..i].contains(s))), "{long}: {shots:?}");
             }
             assert!(shots.windows(3).all(|w| w[0] != w[1] && w[0] != w[2]), "{long}: {shots:?}");
+            let cues = flown(long, &drops, seed).0.cues;
+            let stay = cues.windows(2).map(|w| w[1].at - w[0].at).fold(0.0, f64::max);
+            assert!(stay < 36.0, "{long}: {stay:.0} s in one place, {shots:?}");
+            (alike, all) = (alike + shots.windows(2).skip(1).filter(|w| view(w[0]) == view(w[1])).count(), all + shots.len());
             if long > 60.0 {
                 assert!(shots[0] == Touch && *shots.last().unwrap() == Rest && shots.len() >= 6, "{long}: {shots:?}");
             }
         }
-        // The song this was tuned with sees ten of the fifteen.
-        assert!(flown(songs()[0].0, &songs()[0].1).0.cues.len() >= 9);
+        assert!(20 * alike < all, "{alike} of {all} look like the one before");
+        // Three minutes with three drops have eight shots at the least.
+        assert!(songs()[..5].iter().all(|(long, drops, seed)| flown(*long, drops, *seed).0.cues.len() >= 8));
+    }
+
+    /// Two songs of one build are not flown alike, nor is one song in two variations; the same one is always flown the same.
+    #[test]
+    fn every_variation_has_a_flight_of_its_own() {
+        let (long, drops, _) = &songs()[0];
+        let shots = |seed: f64| flown(*long, drops, seed).0.cues.iter().map(|c| c.shot).collect::<Vec<Shot>>();
+        let all: Vec<Vec<Shot>> = (0..24).map(|k| shots(f64::from(k) / 24.0 + 0.01)).collect();
+        let apart = all.iter().map(|s| format!("{s:?}")).collect::<std::collections::HashSet<_>>().len();
+        assert!(apart >= 18, "{apart} different ones of 24");
+        assert_eq!(shots(0.37), shots(0.37));
     }
 
     /// The owner: "moves too fast". A pan of 24 degrees a second at the most, and most of the time far less; nothing starts, stops or turns
     /// round with a jolt.
     #[test]
     fn the_camera_is_slow_and_never_jolts() {
-        for (long, drops) in songs() {
-            let path = flown(long, &drops).0.path;
-            let hz = RATE as f64;
-            let turning: Vec<f64> = path.windows(2).map(|w| between(&w[0], &w[1]).1 * hz).collect();
-            let moving: Vec<V3> = path.windows(2).map(|w| mul(sub(w[1].eye, w[0].eye), hz)).collect();
-            let most = |v: &[f64]| v.iter().copied().fold(0.0, f64::max);
-            let mut calm = turning.clone();
+        for (long, drops, seed) in songs() {
+            let flight = flown(long, &drops, seed).0;
+            let [turning, _, jolt] = flight.fastest();
+            assert!(turning < 25.0 && jolt < 0.015, "{long} {seed}: {turning:.1} degrees a second, a jolt of {jolt:.4}");
+            let mut calm: Vec<f64> = flight.path.windows(2).map(|w| between(&w[0], &w[1]).1.to_degrees() * RATE as f64).collect();
             calm.sort_by(f64::total_cmp);
-            assert!(most(&turning).to_degrees() < 25.0, "{long}: {:.1} degrees a second", most(&turning).to_degrees());
-            assert!(calm[calm.len() / 2].to_degrees() < 6.0, "{long}: {:.1} at the middle", calm[calm.len() / 2].to_degrees());
-            let jolts: Vec<f64> = moving.windows(2).map(|w| dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt()).collect();
-            assert!(most(&jolts) < 0.030, "{long}: {:.4} at {:.2} s", most(&jolts), jolts.iter().position(|j| *j == most(&jolts)).unwrap() as f64 / hz);
+            assert!(calm[calm.len() / 2] < 6.0, "{long} {seed}: {:.1} degrees a second at the middle", calm[calm.len() / 2]);
         }
     }
 
     #[test]
     fn the_camera_keeps_clear_of_the_arm_and_the_land_and_the_cover_in_the_picture() {
-        for (long, drops) in songs() {
-            let (flight, ground) = flown(long, &drops);
+        for (long, drops, seed) in songs() {
+            let (flight, ground) = flown(long, &drops, seed);
             for (i, p) in flight.path.iter().enumerate() {
                 let t = i as f64 / RATE as f64;
                 let g = ground(t);
-                assert!(g.to_arm(p.eye) > 0.10, "{long}: {:.3} from the arm at {t:.1} s", g.to_arm(p.eye));
+                assert!(g.off_arm(p.eye) > 0.10, "{long}: {:.3} from the arm at {t:.1} s", g.off_arm(p.eye));
                 assert!(p.eye[1] > 0.55 * g.tall, "{long}: {:.3} high at {t:.1} s", p.eye[1]);
                 let [x, y, r] = p.moon;
                 assert!(x.abs() + r < 1.72 && y.abs() + r < 0.99 && (0.18..0.52).contains(&r), "{long}: the cover is at {x:.2} {y:.2} {r:.2} at {t:.1} s");
@@ -615,8 +682,8 @@ mod tests {
 
     #[test]
     fn a_drop_is_where_the_camera_sets_out() {
-        let (long, drops) = &songs()[1];
-        let cues = flown(*long, drops).0.cues;
+        let (long, drops, seed) = &songs()[7];
+        let cues = flown(*long, drops, *seed).0.cues;
         for (from, _, _) in drops {
             assert!(cues.iter().any(|c| c.at == *from && LANDS.contains(&c.shot)), "{cues:?}");
         }

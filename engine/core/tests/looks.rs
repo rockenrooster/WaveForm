@@ -204,6 +204,18 @@ fn every_look_gets_songs() {
     assert!(got.len() >= 23 && got.values().all(|&n| (0.45..1.9).contains(&share(n))), "{:?}", got.iter().map(|(k, &n)| (k, share(n))).collect::<Vec<_>>());
 }
 
+/// A look that lays the badge on something of its own (badge_print) is a badge look, plays the badge's bars and leaves no disc for the
+/// badge to be laid over a second time. Without "disc_meter" the bars stand still as they are printed.
+#[test]
+fn a_look_that_prints_the_badge_plays_its_bars() {
+    let prints: Vec<_> =
+        MAN.0.iter().filter(|m| std::fs::read_to_string(ROOT.join(format!("shaders/scenes/{}.glsl", m.id))).unwrap().contains("badge_print(")).collect();
+    assert!(prints.iter().any(|m| m.id == "saturn"));
+    for m in prints {
+        assert!(m.is_emblem() && m.on("disc_meter") && m.str("cover") == "world", "{}", m.id);
+    }
+}
+
 /// The channel's own look: asked for, never picked. The looks under Pick are among those picked for a song (the owner, 2026-12-22).
 #[test]
 fn a_look_is_asked_for_by_name() {

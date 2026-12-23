@@ -20,6 +20,7 @@ mod make;
 mod moods;
 mod pipeline;
 mod preview;
+mod response;
 mod runner;
 mod speech;
 mod stage;

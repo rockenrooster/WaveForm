@@ -97,7 +97,7 @@ fn every_scene_compiles_and_shows_the_cover() {
             frame(&mut eng, &f, j, &mut sc, None, &pal, 0.5); // some history for feedback scenes
         }
         let shown = frame(&mut eng, &f, i, &mut sc, None, &pal, 0.5);
-        let [x0, y0, r0] = if sc.flies() { eng.disc } else { sc.disc };
+        let [x0, y0, r0] = if sc.moves() { eng.disc } else { sc.disc };
         assert!(x0.abs() < 1.7 && y0.abs() < 0.9 && r0 > 0.08 && r0 < 0.6, "{id}: its disc is off the frame");
         let mean = shown.mean(|_, _| true);
         assert!(mean > 1.0 && mean < 200.0, "{id}: the frame is black or blown out ({mean:.1})");
@@ -466,6 +466,72 @@ fn voltage_strikes_on_its_drums_and_never_on_the_badge() {
     let pairs = standing_at[0].iter().zip(&standing_at[1]);
     let (n, off) = pairs.fold((0.0, 0.0), |(n, off), (a, b)| (n + 1.0, off + a.abs_diff(*b) as f64));
     assert!(off / n < 0.25, "Draft and High strike differently");
+}
+
+/// Saturn's badge lies on the globe and not over the picture: the look draws it itself and leaves no disc for the compositor. Its bars play
+/// there: at full level the globe has their light, above the wordmark and below it, and nothing changes in the sky round it. What the rings
+/// pass in front of is hidden by them. Without a badge it is a planet.
+#[test]
+#[ignore = "needs a graphics card"]
+fn saturns_badge_lies_on_the_globe_and_plays() {
+    let _card = alone();
+    let (w, h, pal) = (960usize, 540usize, palette("static"));
+    let dir = std::env::temp_dir().join(format!("waveform-saturn-{}", std::process::id()));
+    let badge = dir.join("badge.png");
+    file::save(&badge, &printed(0, 200)).unwrap();
+    let mut eng = engine(w, h, 1);
+    eng.react = React { camera: 0.0, voice: 0.0, ..React::default() };
+    let (mut look, mut ring) = (eng.load("saturn").unwrap(), eng.load("circle_none").unwrap());
+    let mut f = song(30);
+    let mut shot = |eng: &mut Engine, level: f32| {
+        let heard = Arc::make_mut(&mut f.heard);
+        heard.spec = vec![level; N_BANDS * heard.n_out];
+        f.id += 1 << 40;
+        let shown = frame(eng, &f, 21 * 30, &mut look, Some(&mut ring), &pal, 0.37);
+        assert!(look.light().iter().all(|p| p[3] == 0.0), "it left a disc to be laid over the picture");
+        (shown, eng.disc)
+    };
+    let bare = shot(&mut eng, 0.0).0;
+    eng.set_cover(Some(&with_badge(&eng.load("saturn").unwrap(), &badge, h, true))).unwrap();
+    let ((dark, disc), (lit, _)) = (shot(&mut eng, 0.0), shot(&mut eng, 1.0));
+    // The bars are where the badge has them: over its middle and under it, within its circle on the globe.
+    let [x0, y0, r] = disc;
+    let bank = |p: &Picture, from: f64, to: f64| p.mean(|x, y| (x - x0).abs() < 0.30 * r && (from * r..to * r).contains(&(y - y0)));
+    let (above, below) = (bank(&lit, 0.10, 0.45) - bank(&dark, 0.10, 0.45), bank(&lit, -0.35, -0.12) - bank(&dark, -0.35, -0.12));
+    assert!(above > 12.0 && below > 6.0, "the bars do not play on the globe: {above:.1} {below:.1}");
+    let far = |p: &Picture| p.mean(|x, y| x < -1.5 && y > 0.7);
+    assert!((far(&lit) - far(&dark)).abs() < 3.0, "the sky plays along: {:.1} {:.1}", far(&lit), far(&dark));
+    let on = |p: &Picture| p.mean(|x, y| (x - x0).hypot(y - y0) < 0.35 * r);
+    assert!((on(&bare) - on(&dark)).abs() > 1.0, "the badge is not on the globe");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Heartwood's tree stands in more and more of the picture as the song goes on, and what it is on a frame does not depend on the frame drawn
+/// before it: a still and a video show the same tree.
+#[test]
+#[ignore = "needs a graphics card"]
+fn heartwoods_tree_grows_and_a_seek_finds_it_as_it_is() {
+    let _card = alone();
+    let (f, pal) = (song(30), palette("static"));
+    let mut eng = engine(480, 270, 1);
+    let (mut look, mut ring) = (eng.load("heartwood").unwrap(), eng.load("circle_none").unwrap());
+    let mut wood = |i: usize| -> (f64, Vec<[f32; 4]>, [f64; 3]) {
+        frame(&mut eng, &f, i, &mut look, Some(&mut ring), &pal, 0.37);
+        let solids = look.solids().unwrap();
+        (solids.iter().map(|p| f64::from(p[3])).sum::<f64>() / solids.len() as f64, look.light(), eng.disc)
+    };
+    let (early, _, near) = wood(30);
+    let (late, seen, far) = wood(f.n - 60);
+    assert!(early > 0.02 && late > 1.6 * early, "the tree covers {early:.3} of the picture and then {late:.3}");
+    assert!(near[2] > 1.2 * far[2], "the camera draws back from it: {near:?} {far:?}");
+    wood(300);
+    assert!(near_enough(&wood(f.n - 60).1, &seen), "the tree depends on the frame drawn before it");
+}
+
+/// near(), but for a single grain here or there.
+fn near_enough(a: &[[f32; 4]], b: &[[f32; 4]]) -> bool {
+    let off = a.iter().flatten().zip(b.iter().flatten()).filter(|(x, y)| (*x - *y).abs() > 0.002 + 0.02 * y.abs()).count();
+    off < a.len() / 2000
 }
 
 /// The emblem is in the disc of the channel look and the cover behind it, in the cover's colours.

@@ -2,7 +2,7 @@
 //! docs/SCENES.md section 1d). A maker is a module of this crate; gpu::solid draws what it gives.
 
 use crate::analysis::project::Features;
-use crate::kintsugi;
+use crate::{heartwood, kintsugi};
 
 /// The rows of u_state (shaders/lib/common.glsl).
 pub const ROWS: usize = 16;
@@ -35,10 +35,21 @@ pub struct Maker {
     /// where a frame says how many times the usual sub-samples it takes, 1 to 6: row, column. A few copies of a thing side by side are a
     /// blur only while they lie close, and a thing that flies apart is quick for a moment.
     pub more: (usize, usize),
+    /// where the cover is in the picture on a frame, and how big, if the look moves it: middle x, y, radius
+    pub place: Option<fn(&State) -> [f64; 3]>,
 }
 
-pub const MAKERS: &[Maker] =
-    &[Maker { name: "kintsugi", geometry: kintsugi::geometry, timeline: kintsugi::timeline, ages: kintsugi::AGES, more: kintsugi::MORE }];
+pub const MAKERS: &[Maker] = &[
+    Maker { name: "kintsugi", geometry: kintsugi::geometry, timeline: kintsugi::timeline, ages: kintsugi::AGES, more: kintsugi::MORE, place: None },
+    Maker {
+        name: "heartwood",
+        geometry: heartwood::geometry,
+        timeline: heartwood::timeline,
+        ages: heartwood::AGES,
+        more: heartwood::MORE,
+        place: Some(heartwood::place),
+    },
+];
 
 pub fn maker(name: &str) -> Option<&'static Maker> {
     MAKERS.iter().find(|m| m.name == name)
@@ -87,7 +98,7 @@ mod tests {
 
     #[test]
     fn a_sub_sample_gets_its_own_moment() {
-        let mut m = Maker { name: "t", geometry: kintsugi::geometry, timeline: kintsugi::timeline, ages: [[false; 4]; ROWS], more: (3, 3) };
+        let mut m = Maker { name: "t", geometry: kintsugi::geometry, timeline: kintsugi::timeline, ages: [[false; 4]; ROWS], more: (3, 3), place: None };
         m.ages[1][0] = true;
         let row = |a: f32, age: f32, times: f32| -> State {
             let mut s = [[0.0; 4]; ROWS];

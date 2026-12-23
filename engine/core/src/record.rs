@@ -35,31 +35,41 @@ pub struct Heading {
 pub struct Record {
     turns: f64,
     spin: Vec<f64>,
+    over: Vec<f64>,
+    drops: Vec<(f64, f64, bool)>,
     pub flight: Flight,
+    /// the variation of the look the flight is for
+    seed: f64,
     /// `ROWS` rows of `COLS` RGBA pixels, the song's beginning first. Red: how loud that pitch was there. Green and blue: the left and the
     /// right channel, alpha: how intense the song was, the same for every pitch.
     pub land: Vec<u8>,
 }
 
 impl Record {
-    /// `drops`: the start and end of each in seconds, and whether it is a big one.
-    pub fn of(h: &Heard, drops: &[(f64, f64, bool)]) -> Record {
-        Record::new(&h.spec, &h.s.flow, &h.s.energy, h.pcm.get(2 * PAD..).unwrap_or_default(), drops)
+    /// `drops`: the start and end of each in seconds, and whether it is a big one. `seed`: the variation of the look (fly).
+    pub fn of(h: &Heard, drops: &[(f64, f64, bool)], seed: f64) -> Record {
+        Record::new(&h.spec, &h.s.flow, &h.s.energy, h.pcm.get(2 * PAD..).unwrap_or_default(), drops, seed)
     }
 
     /// `spec` (`N_BANDS` a tick), `flow`, the musical clock, and `energy`, the sections' intensity, at the analysis' rate; `pcm` both channels in
     /// turn, from the song's first sample.
-    pub fn new(spec: &[f32], flow: &[f32], energy: &[f32], pcm: &[f32], drops: &[(f64, f64, bool)]) -> Record {
+    pub fn new(spec: &[f32], flow: &[f32], energy: &[f32], pcm: &[f32], drops: &[(f64, f64, bool)], seed: f64) -> Record {
         let n = (spec.len() / N_BANDS).max(2);
-        let long = n as f64 / RATE as f64;
-        let turns = (long / TURN).clamp(TURNS.0, TURNS.1);
+        let turns = (n as f64 / RATE as f64 / TURN).clamp(TURNS.0, TURNS.1);
         let spin = spin(flow, n, turns);
         let sides = sides(pcm, n);
         let over = over(spec, &sides);
-        let ground = |t: f64| Ground::new(sample(&spin, t * RATE as f64), turns, sample(&over, t * RATE as f64));
-        let flight = Flight::new(long, drops, &ground);
         let land = land(spec, energy, &sides, drops, &spin, turns);
-        Record { turns, spin, flight, land }
+        let flight = flown(turns, &spin, &over, drops, seed);
+        Record { turns, spin, over, drops: drops.to_vec(), flight, seed, land }
+    }
+
+    /// Have the camera fly as this variation of the look does.
+    pub fn fly(&mut self, seed: f64) {
+        if seed != self.seed {
+            self.flight = flown(self.turns, &self.spin, &self.over, &self.drops, seed);
+            self.seed = seed;
+        }
     }
 
     /// Frame `i` of a video.
@@ -89,6 +99,11 @@ impl Record {
             moon: [m[0], m[1], m[2]].map(f64::from),
         }
     }
+}
+
+fn flown(turns: f64, spin: &[f64], over: &[f64], drops: &[(f64, f64, bool)], seed: f64) -> Flight {
+    let ground = |t: f64| Ground::new(sample(spin, t * RATE as f64), turns, sample(over, t * RATE as f64));
+    Flight::new(spin.len() as f64 / RATE as f64, drops, &ground, seed)
 }
 
 fn sample(curve: &[f64], x: f64) -> f64 {
@@ -216,7 +231,7 @@ mod tests {
         let flow: Vec<f32> = (0..170 * S).map(|i| (sum += if loud(i) { 1.4 } else { 0.5 } / S as f32, sum).1).collect();
         let energy: Vec<f32> = (0..170 * S).map(|i| if loud(i) { 1.0 } else { 0.2 }).collect();
         let pcm: Vec<f32> = (0..170 * SR).flat_map(|i| if loud(i * S / SR) { [0.5, 0.25] } else { [0.05, 0.0] }).collect();
-        Record::new(&spec, &flow, &energy, &pcm, &[(60.0, 80.0, true), (90.0, 100.0, true)])
+        Record::new(&spec, &flow, &energy, &pcm, &[(60.0, 80.0, true), (90.0, 100.0, true)], 0.37)
     }
 
     #[test]
@@ -263,7 +278,7 @@ mod tests {
         for fps in [24, 25, 30, 50] {
             assert_eq!(r.at(63 * fps, fps).eye, r.at(63 * 60, 60).eye, "{fps}");
         }
-        let none = Record::new(&[], &[], &[], &[], &[]);
+        let none = Record::new(&[], &[], &[], &[], &[], 0.37);
         let at = none.at(3, 60);
         assert!(at.spin.iter().all(|v| v.is_finite()) && at.eye.iter().flatten().all(|v| v.is_finite()) && none.land.iter().all(|&v| v == 0));
     }

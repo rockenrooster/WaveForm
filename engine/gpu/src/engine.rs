@@ -152,7 +152,7 @@ impl Scene {
     /// Where its textures are bound.
     fn wire(p: &Program) {
         p.select();
-        for (name, unit) in ["u_spec", "u_wave", "u_prev", "u_art", "u_noise", "u_ring", "u_memory", "u_land"].into_iter().zip(0..).chain(UNITS) {
+        for (name, unit) in ["u_spec", "u_wave", "u_prev", "u_art", "u_noise", "u_ring", "u_memory", "u_land", "u_sprite"].into_iter().zip(0..).chain(UNITS) {
             p.set(name, &[f64::from(unit)]);
         }
     }
@@ -172,9 +172,9 @@ impl Scene {
         self.solid.as_ref().map(|s| s.drawn.read_light())
     }
 
-    /// Its camera is flown by a plan of the whole song (core::flight), and the cover moves in the picture with it.
-    pub fn flies(&self) -> bool {
-        self.prog.has("u_eye")
+    /// The cover moves in its picture (Engine::place).
+    pub fn moves(&self) -> bool {
+        self.prog.has("u_eye") || self.solid.as_ref().is_some_and(|s| s.maker.place.is_some())
     }
 
     /// It draws on its own frame before (a scene that keeps a history).
@@ -321,6 +321,8 @@ pub struct Engine {
     pub layout: (f64, f64),
     cover_k: f64,
     badge_light: u8,
+    /// the badge's two inks, its left side's and its right side's
+    inks: [[f64; 3]; 2],
     /// the song's size (motion::song_gain): scales every kick reaction
     pub song: f64,
     /// how smooth its hits are drawn (motion::song_soft)
@@ -409,6 +411,7 @@ impl Engine {
             layout: (0.0, 1.0),
             cover_k: 1.0,
             badge_light: 0,
+            inks: [[0.0; 3]; 2],
             song: 1.0,
             soft: 0.0,
             hit_soft: 0.0,
@@ -503,6 +506,7 @@ impl Engine {
     pub fn set_cover(&mut self, sprite: Option<&Sprite>) -> Result<(), String> {
         self.cover = None;
         self.badge_light = sprite.map_or(0, |s| s.badge_light);
+        self.inks = sprite.and_then(|s| s.meter).map_or([[0.0; 3]; 2], |(left, right)| [left, right]);
         if let Some((left, right)) = sprite.and_then(|s| s.meter) {
             self.p_comp.select();
             self.p_comp.set("u_meter_left", &left);
@@ -606,28 +610,38 @@ impl Engine {
 
     /// Where a look has its disc at frame i, and how big at rest: the place in its meta, or where its own camera sees the cover.
     fn place(&self, sc: &Scene, i: usize, fps: usize) -> [f64; 3] {
-        let record = self.heard.as_ref().and_then(|s| s.record.as_ref()).filter(|_| sc.flies());
-        record.map_or(sc.disc, |(r, _)| r.at(i, fps).moon)
+        let song = self.heard.as_ref().unwrap();
+        if let Some((record, _)) = song.record.as_ref().filter(|_| sc.prog.has("u_eye")) {
+            return record.at(i, fps).moon;
+        }
+        let made = sc.solid.as_ref().and_then(|s| Some((s.maker.place?, song.states.get(s.maker.name)?)));
+        made.map_or(sc.disc, |(place, states)| place(&states[i]))
     }
 
-    /// The whole song, for the looks among these that read it: worked out and sent to the card once a song, when one is first drawn.
-    fn remember<'a>(&mut self, f: &Features, looks: impl Iterator<Item = &'a Scene>) {
+    /// The whole song, for the looks among these that read it: worked out and sent to the card once a song, when one is first drawn; the
+    /// camera's way through it once for each variation of the look.
+    fn remember<'a>(&mut self, f: &Features, looks: impl Iterator<Item = &'a Scene>, seed: f64) {
         let song = self.heard.as_mut().unwrap();
-        for p in looks.map(|sc| &sc.prog) {
+        for p in looks.flat_map(Scene::programs) {
             if p.has("u_memory") && song.growth.is_none() {
                 let tree = Growth::new(&f.heard.spec);
-                let rings = Texture::new(&self.ctx, growth::COLS, growth::ROWS, 1, Kind::Byte, Some(&tree.rings)).expect("the song's memory on the graphics card");
+                let rings =
+                    Texture::new(&self.ctx, growth::COLS, growth::ROWS, 1, Kind::Byte, Some(&tree.rings)).expect("the song's memory on the graphics card");
                 rings.clamp();
                 song.growth = Some((tree, rings));
             }
             if p.has("u_land") && song.record.is_none() {
                 let second = |i: usize| i as f64 / f.fps as f64;
                 let drops: Vec<(f64, f64, bool)> = f.events.iter().map(|&(a, b, main)| (second(a), second(b), main)).collect();
-                let record = Record::of(&f.heard, &drops);
-                let land = Texture::new(&self.ctx, record::COLS, record::ROWS, 4, Kind::Byte, Some(&record.land)).expect("the song's record on the graphics card");
+                let record = Record::of(&f.heard, &drops, seed);
+                let land =
+                    Texture::new(&self.ctx, record::COLS, record::ROWS, 4, Kind::Byte, Some(&record.land)).expect("the song's record on the graphics card");
                 land.clamp();
                 land.mipmaps();
                 song.record = Some((record, land));
+            }
+            if let Some((record, _)) = song.record.as_mut().filter(|_| p.has("u_eye")) {
+                record.fly(seed);
             }
         }
     }
@@ -671,13 +685,13 @@ impl Engine {
         self.spec.write(&f.slab_of(&song.rows.as_ref().unwrap().1, i));
         self.spec.mipmaps();
         self.wave.write(&bytes_of(&f.wave(i)));
-        if a.prog.has("u_discharge") || b.as_ref().is_some_and(|b| b.prog.has("u_discharge")) {
+        if [Some(&*a), b.as_deref()].into_iter().flatten().any(|s| s.prog.has("u_discharge") || s.prog.has("u_struck")) {
             let song = self.heard.as_mut().unwrap();
             if song.discharge.is_none() {
                 song.discharge = Some(voltage::timeline(f, &song.badge.1));
             }
         }
-        self.remember(f, [Some(&*a), b.as_deref()].into_iter().flatten());
+        self.remember(f, [Some(&*a), b.as_deref()].into_iter().flatten(), shot.seed);
         for made in [Some(&*a), b.as_deref()].into_iter().flatten().filter_map(|sc| sc.solid.as_ref()) {
             let Song { states, badge, .. } = self.heard.as_mut().unwrap();
             states.entry(made.maker.name).or_insert_with(|| (made.maker.timeline)(f, &badge.1));
@@ -830,11 +844,20 @@ impl Engine {
             p.write("u_notes", &u.notes);
             remember(p, &moment, 0.0);
         }
-        let p = &sc.prog;
-        p.select();
-        if let Some(song) = &self.heard {
+        for p in &programs {
+            let Some(song) = &self.heard else { break };
+            p.select();
+            if p.has("u_sprite") {
+                // (the ring layer has none: it is drawn before there is a picture to lay anywhere)
+                let sprite = self.cover.as_ref().filter(|_| ring.is_some());
+                sprite.unwrap_or(&self.black).bind(8);
+                p.set("u_sprite_k", &[if sprite.is_some() { self.cover_k } else { 0.0 }]);
+                p.set("u_ink_left", &self.inks[0]);
+                p.set("u_ink_right", &self.inks[1]);
+            }
             if let Some(d) = &song.discharge {
                 p.write("u_discharge", &d[i]);
+                p.write("u_struck", &d[i][2..4]);
             }
             if let Some((tree, rings)) = song.growth.as_ref().filter(|_| p.has("u_memory")) {
                 rings.bind(6);
@@ -847,6 +870,7 @@ impl Engine {
                 p.write("u_eye", &at.eye);
             }
         }
+        let p = &sc.prog;
         let flow = f.get("flow");
         let dflow = f64::from(flow[(i + 1).min(f.n - 1)] - flow[i]);
         let (now, step, behind) = clock.unwrap_or((0.0, 0.0, [0.0; motion::CLOCK_AGO]));

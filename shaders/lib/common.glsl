@@ -56,6 +56,8 @@ uniform float u_clock_ago[CLOCK_AGO];  // how far that clock stood behind, now a
                                        // use clock_age()
 uniform float u_soft;                  // the song: 0 punchy .. 1 calm (gl.song_soft). A calm song's light swells, it does not snap.
 uniform vec4 u_discharge[43];          // Voltage only: what the music does to its arcs, its sky and its notes, worked out a song ahead (stviz/voltage.py timeline)
+uniform vec4 u_struck[2];              // the last kick, and the last snare, clap or stab: its number, its age in seconds, how hard it was, the volume it landed
+                                       // in, 0..1 (rows 2 and 3 of core/voltage.rs)
 uniform float u_drop_age;              // seconds since the last drop began, a soft one too; 99 before the first
 // The whole song, for a look that remembers it or knows what comes: worked out once a song when a look reads the texture.
 uniform sampler2D u_memory;            // x: pitch, as spec()'s; y: how far the song had grown. r: the loudest that pitch was there (core/growth.rs; Heartwood)
@@ -81,6 +83,9 @@ uniform float u_cover_light = 1.0;     // the song's own: the cover's brightness
 
 uniform vec3  u_disc;                  // xy: disc centre in p units. z: its radius this frame (swells with bass and kick)
 uniform float u_disc0;                 // its resting radius (meta "disc")
+uniform sampler2D u_sprite;            // the picture in the disc itself, for a look that lays it on something of its own (Saturn: on the globe) and
+uniform float u_sprite_k;              // returns alpha 0: read it with badge_print(). How much of its width its disc has; 0: nothing in the disc
+uniform vec3  u_ink_left, u_ink_right; // the badge's two inks, for meter()
 uniform int   u_badge_light;           // disc_light scenes: 0 off, 1 radial badge, 2 stacked meters
 uniform vec4  u_fx;                    // ring layer only: shade, rays, dust, shock (meta "ring_fx")
 uniform vec3  u_fx2;                   // ring layer only: rim, reach, (spare)
@@ -557,4 +562,13 @@ vec3 meter(vec2 q, float gain){
     float shadow = 0.65 * meterBell(cell.x * 2.0) * (1.0 - smoothstep(-1.0, 0.75, pos - height));
     return vec3(base * (1.0 - led) * (1.0 - shadow * plate),
                 backing + mix(glow, color * brightness, led) + color * off);
+}
+
+// The picture in the disc at q, in its own space (its radius is 1), its equalizer playing when the song's colours have it play: linear light,
+// and how much of the pixel it covers. px: a pixel's size there. For a look that lays it on something of its own; it returns alpha 0 there.
+vec4 badge_print(vec2 q, float px){
+    if(u_sprite_k <= 0.0 || dot(q, q) > 1.0) return vec4(0.0);
+    vec4 c = textureLod(u_sprite, 0.5 + 0.5 * u_sprite_k * vec2(q.x, -q.y), max(0.0, log2(0.5 * u_sprite_k * px * float(textureSize(u_sprite, 0).x))));
+    if(u_badge_light == 2){ vec3 m = meter(q, 1.0); c.rgb = c.rgb * m.r + u_ink_left * m.g + u_ink_right * m.b; }
+    return vec4(pow(max(c.rgb, vec3(0.0)), vec3(2.2)), c.a);
 }
