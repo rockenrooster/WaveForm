@@ -878,7 +878,7 @@ physics, smoke (seems too fast), embers, etc. theme of v2 was alright").
 - It begins with the mountain at one side and the moon low at the other. In a whole song it goes over a twelfth of the picture's width. The colours are the cover's.
 - **Large things are slow.** Ash leaves the crater at 300 m/s and climbs at 100 a kilometre up; at 7 km that is a pixel a frame, then a third of one. What falls 400 m takes ten seconds. The song's
   quick answer is light: the fire on the slopes, the ash and the sea, a kick's burst in the crater, lightning.
-- **Ash is billows**, not a cloud: hundreds of heads that are born, grow, roll outward and swallow each other, dark, with sharp creases, lit from below by the fire and on one side by the moon.
+- **Ash is billows**, not a cloud: hundreds of heads that are born, grow, roll outward and swallow each other, dark, with soft creases and torn edges, lit from below by the fire and on one side by the moon.
 - **Lightning is in the ash**: it begins only where ash is thick, runs along its near side, now under its skin, now over it, and lights all of it. A third of the flashes are only that light.
 - **Smoke has a life**, and every part of it must be natural (the owner, of the fourth: "initial smoke seems to billow and then retract", "later smoke doesn't dissipate naturally, just abruptly
   disappears"): it rises without ever stepping back, the narrow column feeds a wide cloud, small billows are taken in by large ones and never shrink in sight, the wind carries it off, it swells, grows
@@ -889,8 +889,15 @@ physics, smoke (seems too fast), embers, etc. theme of v2 was alright").
 - **A kick is a crown of lava against the sky**, in fingers, with a few large pieces that trail and light the ground where they fall ("i liked those", of the second version's). It leaves fast, the air
   stops it, it comes down in arcs. A snare sprays sideways. The first drop throws highest, the second widest, the third both.
 - **The mountain keeps its scars** (the owner: "permanently losing rock material", "the music permanently changed the landscape"). Each main drop takes a part of the summit, the last one the most, and what is left must
-  still be a mountain: one high shoulder always stands. It is told in this order: cracks that glow, the burst on the beat, rock against the fire, the slide, and when it has cleared the lake and its new rivers. Pieces are
-  small and many (a large boulder makes the mountain small), dark outside, hot where they broke. After the last one the lake skins over, and rock still falls now and then.
+  still be a mountain: one high shoulder always stands. It is told in this order: cracks that glow, the burst on the beat, rock against the fire, what comes down, and the lake and its new rivers. Pieces are
+  small and many (a large boulder makes the mountain small), dark outside, hot where they broke, with a few great stones that the eye can follow. After the last one the lake skins over, and rock still falls now and then.
+- **A burst is pressure from inside** (the owner, of the sixth: "Initial rock explosion frames are too jarring and don't look natural. needs to look like a pressure from inside explosion"). The mountain holds it first: it swells, gas
+  hisses out, then for a quarter of a second nothing gets out and the light gathers in one crack. That one goes on the beat; whole slabs with the mountain's own skin lift and tip outward, part, and only then fly and break up.
+  Never all of it in one frame, never white all over: dark slabs against the fire behind them.
+- **Nothing that was thrown disappears** ("Object permanence: rocks from explosions should impact ground and splash in water, it adds to the realism and attention to detail"). A stone strikes and raises dust, rolls, and lies there to the
+  end, or the sea takes it: spray, steam, rings that bend the lights on the water, seconds after the beat. A handful into the bay, not a hail of them.
+- **Smoke is soft** ("smoke still too hard, needs to be softer, it causes the rock explosions to not look realistic"). Dust on the slopes is thin, low and torn, runs in the gullies and hides nothing; only the great column is dense and dark inside,
+  and it too ends in rags.
 - **A kick lights what is near the crater, never the whole picture** ("make sure the vingetting doesn't change a whole lot throughout the beats and kicks it can be distracting"): sky, haze, high ash and most of the sea follow
   the fire over a second or two.
 - Clots are as pieces of anything torn are: countless small ones, a few large; all as bright as they are hot; a photograph's streaks. The town's lights are pinpricks, each over its own

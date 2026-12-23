@@ -1,8 +1,8 @@
 /* meta
 {"title": "Volcano", "family": "nature", "roles": ["pick"], "energy": 3, "mood": [0.72, 0.30],
  "demo_palette": "ember", "affinity": ["volcano", "lava", "eruption", "magma", "crater"],
- "cover": "world", "disc": [0.72, 0.36, 0.22], "rings": ["none"], "particles": 433308,
- "lens": ["depth", "focus", "streaks"], "sim": {"size": [512, 186], "rate": 240, "fields": 2}, "solid": "volcano",
+ "cover": "world", "disc": [0.72, 0.36, 0.22], "rings": ["none"], "particles": 466488,
+ "lens": ["depth", "focus", "streaks"], "sim": {"size": [512, 302], "rate": 240, "fields": 2}, "solid": "volcano",
  "clock": [0.45, 0.0, 1.35], "kick_light": 0.30, "hit_soft": 0.3, "ring_soft": 0.6,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0, "pulse": 0.0},
  "post": {"bloom": 0.72, "threshold": 0.78, "vignette": 0.52, "ca": 0.08, "grain": 0.28, "punch": 0.14, "punch_impact": 0.35, "flash": 0.06}}
@@ -26,10 +26,13 @@
 //   a build-up     lets the lava sink: nothing more comes over the lip, and the rivers go dark from the top.
 //   a drop         is the eruption: the blast, a fountain up to a kilometre high, bombs, and a column of ash that climbs, leans with the wind and spreads under the sky. When it
 //                  is over the ash lets go of the crater, drifts off, swells and thins, and is gone within a minute.
-//   a main drop    (u_drops: the drops themselves, not the soft ones) breaks the summit, for good, and the last one the most. Six seconds ahead the rock that will go begins to glow in its cracks,
-//                  more and more of it, with the notes. On the drop the first piece bursts, those beside it within a sixth of a second, the rest comes down over seconds, and rock still falls half a
-//                  minute later. It flies, breaks up, bounces and rolls down the slope, the dust runs after it, and when that has cleared a lake of lava lies open, higher with the bass,
-//                  torn by the kicks, its cracks lit by the melody, and runs out over the broken rim in new rivers. In a quiet song it skins over.
+//   a main drop    (u_drops: the drops themselves, not the soft ones) breaks the summit, for good, and the last one the most. The pressure is under it before: six seconds ahead the rock that will go
+//                  begins to glow in its cracks, more and more of it, with the notes, and swells; in the last two gas hisses out here and there; in the last quarter of a second nothing gets out
+//                  any more, the fountain sinks, and all the light gathers in one crack. On the drop's own frame that one bursts. Whole leaves of the mountain, its skin and its rivers on them, are
+//                  thrown open round it, part a few tenths of a second later and fly; the wall that has lost its hold leans over and comes down after them, and rock still falls half a minute later.
+//                  Every stone goes on to where it lands: it raises dust, bounces, rolls and lies there to the end of the song, or goes into the lava, and a few great ones fly right over us into the
+//                  bay, where the water leaps up, steams, and rings run out that bend every light on it. Meanwhile a lake of lava lies open up there, higher with the bass, torn by the kicks, its
+//                  cracks lit by the melody, and runs out over the broken rim in new rivers. In a quiet song it skins over; when the last drop's part is over the fire goes down and leaves it to see.
 //   its heavy beats are lightning in the ash: a channel along its near side or out of it to the slope, white for a moment, and a breath of light on the ash round it.
 //   the song's way is the moon: it rises out of the haze at the beginning and stands high at the end, and we go slowly along the shore: the mountain is
 //                  at one side when it begins.
@@ -40,13 +43,15 @@
 // clots of lava are a pixel or two, there are the lights of houses along the shore, the sea has only the finest ripples, and air lies between.
 //
 // The mountain is a height over the ground (height), met by walking the ray (land). The ash is billows, hundreds of them
-// (ash): the simulation says where each is, how large and how far it has rolled, and a place belongs to the one that stands out farthest there.
+// (ash): the simulation says where each is, how large and how far it has rolled, and a place belongs to the one that stands out farthest there. Dust and steam are thinner stuff (puffs), without an
+// edge. The rock that breaks is solid (engine\core\src\volcano.rs cuts it, u_table says how), and looks as the mountain does where it lay: rock() is asked for both.
 // Everything that flies has its whole way worked out from its launch (flown: weight, the air's drag, the wind), and what the song did at that launch is read
 // from a row of the simulation that keeps the last seventeen seconds: nothing in the air ever changes its way because the song goes on.
 // The simulation: row 0 the memory (cell 0: how strong the eruption is, y how many drops there were, z the fountain, w the fire's light; cell 1: x the level with the
-// kick, smooth, y and w the fire's light and the level over a second or two, z the ash's own clock; 2 to 9 how long each flood has been out, 10 the gully of the first, 11 the weakest rock); row 1 the launches, a cell each thirtieth of a second; row 2 the billows of ash; rows 3 to 36 the rivers;
-// row 37 the sound wave, both channels, and 38 the pitches, for the light on the sea; row 39 the last snares; rows 40 to 69 the rock that breaks out, piece by piece, and its dust; rows 70 to 185
-// a map of what is broken.
+// kick, smooth, y and w the fire's light and the level over a second or two, z the ash's own clock; 2 to 9 how long each flood has been out, 10 the gully of the first, 11 when the first rock goes, 12 and 13
+// where in the picture there is dust or steam, 14 how far the fire has gone down at the end, 15 when something last fell into the sea); row 1 the launches, a cell each thirtieth of a second; row 2
+// the billows of ash; rows 3 to 36 the rivers; row 37 the sound wave, both channels, and 38 the pitches, for the light on the sea; row 39 the last snares; row 40 what fell into the sea; rows 41 to 67 the
+// stones; 68 and 69 dust and steam; rows 70 to 185 a map of what is broken, 186 to 301 one of the cracks.
 
 const float FOC = 1.75, HZ = -0.47, EYE = 0.17;                      // the lens, where the horizon stands in the picture, how high over the water we are
 const vec3 AT = vec3(-2.10, 0.0, 12.0);                              // the mountain's middle
@@ -77,15 +82,17 @@ float kindOf(float drops){ return mod(max(floor(drops) - 1.0, 0.0), 3.0); }
 float FIRST;                                                         // the gully of the first flood: the one that begins at the lowest place of the first break (cell 10 of row 0)
 void wound(float since);
 void wells(float bass);
+vec3 standsAt(float w){                                              // the mountain stands at one side when the song begins; we go along the shore ever so slowly, and a little nearer
+    float s = sat(w / max(u_dur, 1.0));
+    return vec3(1.05 * cos(PI * s) + 0.05 * sin(0.041 * w + 2.0), EYE + 0.04 * sin(0.037 * w + 1.0), 0.85 * smoothstep(0.0, 1.0, s) - 0.30);
+}
 void setup(){
     FLIP = u_seed < 0.5 ? 1.0 : -1.0;
     vec4 m = texelFetch(u_sim, ivec2(0, 0), 0), k = texelFetch(u_sim, ivec2(1, 0), 0);
     STANDS = m.x; FOUNT = m.z; HEAT = m.w; NOW = k.x / (1.0 + 0.32 * k.x); CALM = k.y; SLOW_NOW = k.w; CLOCK = k.z + within() * (0.80 + 0.25 * m.x);
     wound(u_drops.y + within()); FIRST = texelFetch(u_sim, ivec2(10, 0), 0).x;
     LOWS = texelFetch(u_sim, ivec2(8, 38), 0).x; HIGHS = texelFetch(u_sim, ivec2(136, 38), 0).x; wells(LOWS); KIND = kindOf(m.y);
-    float s = progress(), w = u_time;
-    // the mountain stands at one side when the song begins; we go along the shore ever so slowly, and a little nearer
-    EYEAT = vec3(1.05 * cos(PI * s) + 0.05 * sin(0.041 * w + 2.0), EYE + 0.04 * sin(0.037 * w + 1.0), 0.85 * smoothstep(0.0, 1.0, s) - 0.30);
+    EYEAT = standsAt(u_time);
 }
 
 // ------------------------------------------------------------------------------------------------ colour
@@ -122,25 +129,34 @@ float coast(float X){ return 4.60 + 0.85 * tnoise(vec3(X * 0.42, 3.0, 13.0 * u_s
 // along weak lines that were there from the beginning: up there the rock is in cells, and a cell goes when the damage has come up to its strength. First a piece of the lip toward us,
 // then the shoulder beside it, at last what was left between them: a wide breach, open toward us, with lava in it. The high shoulder on the other side stays, so it stays a mountain.
 // Places up there: x to the right as in P, y toward us, in the crater's round measure (u). The damage: 0 whole .. 3 the last drop's.
-const float CELL = 0.36;                                             // how large a cell is
-float WAS, IS, NEXT, SINCE, LEAST;                                   // the damage before the last main drop, after it, after the next one; seconds since the last; how strong the weakest cell is that goes at it
+// How that rock is cut up is worked out once a render (engine\core\src\volcano.rs) and stands in u_table: the cells, a column each in its first three rows (where; how strong in each of the
+// three breaks, 9: it never goes; how long after the break begins), then the plates that they go in, the blocks, the places along the cracks where fire comes out, the pieces, and a picture of the cracks.
+const int CELLS = 130, ACROSS = 10, PIECES = 4608, FAULTS = 340, HALF = 116;
+const int AT_PLATE = 3, AT_BLOCK = 5, AT_FAULT = 7, AT_PIECE = 9, AT_SIZE = 18, AT_CRACK = 27;
+const vec2 PRESSED[3] = vec2[3](vec2(-0.02, 0.46), vec2(-0.62, 0.46), vec2(-0.42, 0.86));             // where the pressure is under each of them
+vec4 told(int row, int k){ return texelFetch(u_table, ivec2(k & 511, row + (k >> 9)), 0); }
+float WAS, IS, NEXT, SINCE, LEAST, AHEAD;                            // the damage before the last main drop, after it, after the next one; seconds since the last; what its first cell's time is; seconds to the next
+float SWELL, SANK, HOLDS;                                            // how far the pressure has lifted the rock that goes next (0..1); what is left of that where the last one went; 1 in the last moment, when nothing gets out
 float stageOf(float drops){ float n = u_drops.z; return drops < 0.5 ? 0.0 : n < 1.5 ? 3.0 : mix(n < 2.5 ? 1.4 : 1.0, 3.0, sat((drops - 1.0) / (n - 1.0))); }
-void wound(float since){ SINCE = since; WAS = stageOf(u_drops.x - 1.0); IS = stageOf(u_drops.x); NEXT = stageOf(min(u_drops.x + 1.0, u_drops.z)); vec4 l = texelFetch(u_sim, ivec2(11, 0), 0); LEAST = abs(l.z - IS) < 1e-3 ? l.x : l.y; }
-vec2 site(vec2 c){ return (c + 0.5 + 0.66 * (hash22(c + 61.0 + floor(97.0 * u_seed)) - 0.5)) * CELL; }
-// How strong a cell is in each of the three breaks: it goes when the damage is as much. 9: it never does.
-vec3 strength(vec2 u){
-    vec3 e = vec3(length((u - vec2(-0.02, 0.62)) / vec2(0.44, 0.70)), length((u - vec2(-0.78, 0.50)) / vec2(0.96, 1.15)), length((u - vec2(-0.45, 1.05)) / vec2(1.80, 2.35)));
-    bool stays = u.x - 0.27 - 0.40 * (u.y - 0.10) > 0.0 || u.y + 0.34 - 0.30 * u.x < 0.0;             // the high shoulder, and the wall behind
-    e += 0.10 * (hash22(u * 91.0).xyx - 0.5);
-    return vec3(e.x < 1.0 ? 0.02 + 0.96 * max(e.x, 0.0) : 9.0, e.y < 1.0 && u.y > -0.42 ? 1.02 + 0.96 * max(e.y, 0.0) : 9.0, e.z < 1.0 && !stays ? 2.02 + 0.96 * max(e.z, 0.0) : 9.0);
+void wound(float since){
+    SINCE = since; AHEAD = u_drops.w - (since - u_drops.y);
+    WAS = stageOf(u_drops.x - 1.0); IS = stageOf(u_drops.x); NEXT = stageOf(min(u_drops.x + 1.0, u_drops.z));
+    vec4 l = texelFetch(u_sim, ivec2(11, 0), 0);
+    LEAST = abs(l.z - IS) < 1e-3 ? l.x : l.y;
+    SWELL = NEXT > IS ? 0.42 * smoothstep(6.5, 0.5, AHEAD) + 0.58 * smoothstep(0.50, 0.0, AHEAD) : 0.0;
+    SANK = u_drops.x > 0.5 ? exp(-max(SINCE, 0.0) / 9.0) : 0.0;
+    HOLDS = NEXT > IS ? smoothstep(0.30, 0.05, AHEAD) : 0.0;
 }
-// When after the impact a cell goes: the first on its very frame, its neighbours one after the other within a sixth of a second, the rest comes down over seconds, and from the rim
-// rock still falls half a minute later.
-float breaks(float s){
-    float x = sat((s - LEAST) / max(IS - LEAST, 1e-3));
-    return x < 0.62 ? 0.17 * pow(x / 0.62, 1.4) : x < 0.88 ? 0.17 + 2.7 * pow((x - 0.62) / 0.26, 1.3) : 2.87 + 26.0 * pow((x - 0.88) / 0.12, 1.6);
+// When cell g goes in break b, seconds after the last main drop: 1e3 not at that one, -1e3 it went before it. Where a drop makes more than one break they follow each other closely.
+float whenOf(int g, int b){ float s = told(1, g)[b]; return s <= WAS ? -1e3 : s > IS ? 1e3 : told(2, g)[b] + 0.10 * float(b) - LEAST; }
+// How far the pressure lifts the rock of a break before that goes.
+float dome(vec2 u, int b){
+    vec2 e = b == 0 ? (u - vec2(-0.02, 0.62)) / vec2(0.44, 0.70) : b == 1 ? (u - vec2(-0.78, 0.50)) / vec2(0.96, 1.15) : (u - vec2(-0.45, 1.05)) / vec2(1.80, 2.35);
+    float k = 1.0 - dot(e, e);
+    if(k <= 0.0) return 0.0;
+    return (b == 0 ? 0.060 : b == 1 ? 0.080 : 0.105) * k * k * (b == 0 ? 1.0 : smoothstep(0.02, -0.30, u.x - 0.27 - 0.40 * (u.y - 0.10)) * smoothstep(0.0, 0.25, u.y + 0.34 - 0.30 * u.x));
 }
-bool gone(float s){ return s <= WAS || (s <= IS && SINCE >= breaks(s)); }
+int lastOf(float damage){ return int(ceil(damage - 1e-3)) - 1; }      // the last of the breaks that so much damage has made
 // The ground that each break leaves: a floor that falls toward us and out of the mountain, so that what flows on it flows down the slope.
 vec3 floors(vec2 u){
     return vec3(5.66 - 0.55 * (u.y - 0.15) + 1.2 * sq(max(abs(u.x + 0.02) - 0.15, 0.0)),
@@ -161,8 +177,8 @@ float BEATEN(){ return KICK * (0.35 + 0.65 * u_big); }
 // Where the lava stands: it follows the damage in a few seconds, and the basses lift it.
 void wells(float bass){
     float d = HURT = mix(WAS, IS, smoothstep(0.0, 3.2, SINCE));
-    POOL = vec3(pool_(d), 0.22 + 0.16 * d + 0.24 * smoothstep(2.0, 3.0, d));
-    LEVEL = 0.02 + 0.050 * bass;
+    POOL = vec3(pool_(d), 0.24 + 0.175 * d + 0.25 * smoothstep(2.0, 3.0, d));
+    LEVEL = 0.03 + 0.050 * bass;
     ORIGIN = ORG = mouth(d); LOW = TOP - 0.16 - ORG.y;
 }
 // The rivers that the breaks let out: each floods a gully. x: the damage it comes with, y: how far down it goes, z: how wide it is. Where many are side by side below the pool they are one
@@ -178,7 +194,7 @@ vec3 spill(float k, float r){
     float T = texelFetch(u_sim, ivec2(2 + int(k), 0), 0).x;
     if(T <= 0.0) return vec3(0.0);
     vec3 f = flood(k);
-    float w = f.z * (0.034 + 0.050 * exp(-max(r - 0.45, 0.0) / 0.50) + 0.020 * (tnoise(vec3(r * 2.1, k * 3.7, 2.0)) - 0.35) + 0.010 * (tnoise(vec3(r * 7.0, k * 5.1, 4.0)) - 0.5)) * (0.45 + 0.55 * smoothstep(0.0, 6.0, T)), front = 0.42 + f.y * (1.0 - exp(-T / 15.0));
+    float w = f.z * (0.034 + 0.050 * exp(-max(r - 0.45, 0.0) / 0.50) + 0.020 * (tnoise(vec3(r * 2.1, k * 3.7, 2.0)) - 0.35) + 0.010 * (tnoise(vec3(r * 7.0, k * 5.1, 4.0)) - 0.5)) * (0.50 + 0.62 * smoothstep(0.0, 6.0, T)), front = 0.42 + f.y * (1.0 - exp(-T / 15.0));
     w *= smoothstep(0.0, 0.25, r - (k < 0.5 || k == 6.0 ? 0.75 : k == 7.0 ? 1.10 : 0.05));            // (those at the sides come out lower down)
     return vec3(w * (smoothstep(front + 0.02, front - 0.35, r) * 0.7 + 0.3), 0.55 * (tnoise(vec3(r * 1.5, k * 2.3, 7.0)) - 0.5) * smoothstep(0.7, 1.6, r), front - r);
 }
@@ -208,7 +224,7 @@ vec4 mapped(vec2 g, out vec4 b){
     b = textureLod(u_sim1, g, 0.0);
     return textureLod(u_sim, g, 0.0);
 }
-float ASK = -1e3, RILL, FINE, CUT, EDGE, WEAK, RUNS, GROUND;                                        // how high the one who asks stands; how deep in a gully the place lies; how rough it is there; how much rock is gone there;
+float ASK = -1e3, RILL, FINE, CUT, EDGE, WEAK, RUNS;                                        // how high the one who asks stands; how deep in a gully the place lies; how rough it is there; how much rock is gone there;
                                                                      // how far the nearest weak line is; how strong the cell is
 float height(vec2 P, float fine){
     vec2 q = P * OVAL;
@@ -239,16 +255,16 @@ float height(vec2 P, float fine){
         RILL = max(RILL, 0.7 * g3 * g3);
         FINE = 0.40 * c.g + 0.32 * e.g + 0.28 * f.g;
     }
+    vec2 u = vec2(P.x, -OVAL.y * P.y), g = (u - LOW_U) / SIZE_U;
+    if(SWELL > 1e-3) h += SWELL * dome(u, lastOf(NEXT));              // the flank swells before it bursts
+    if(SANK > 1e-3) h += SANK * dome(u, lastOf(IS));
     CUT = 0.0; EDGE = 9.0; WEAK = 9.0; MELT = 0.0; RUNS = -1.0;
     if(IS > 0.0 && r < 6.5) RUNS = flooded(i, x, r);
-    GROUND = h;
-    vec2 u = vec2(P.x, -OVAL.y * P.y), g = (u - LOW_U) / SIZE_U;
     if(NEXT > 0.0 && all(greaterThan(g, vec2(0.0))) && all(lessThan(g, vec2(1.0)))){
         vec4 m1, m = mapped(g, m1);
         EDGE = m.z; WEAK = m.w;
         if(BEFORE) m = m1; else if(m.y < 0.5) h -= m1.z / (1.0 - m.y);     // (shared out over what stands: else a blade as thin as a hair is left along every edge)
         if(m.y > 0.5){ float low = m.x / m.y; CUT = max(h - low, 0.0); h = min(h, low); }
-        GROUND = h;
         if(RUNS > -1.0) RUNS = min(RUNS, (vent(HURT) + 0.02 - h) / 0.05);        // (no lava runs from higher than it stands)
         if(IS > 0.0){
             vec2 v = u + 0.05 * vec2(v_.a - 0.5, v_.r - 0.42);
@@ -307,53 +323,234 @@ float merges(float y, float t){ return min(log2(0.30 * wide(y) * (SLOW + t) / (L
 float soft_(float t){ return 1.0 / (1.0 + sq(t / 30.0)); }                                                                  // how sharp its edge is still
 float load(float y){ return texelFetch(u_sim1, ivec2(int(mod(floor((CLOCK - ageAt(y)) / BORN), SLOTS)), 2), 0).x - 2.0 * floor(0.5 * texelFetch(u_sim1, ivec2(int(mod(floor((CLOCK - ageAt(y)) / BORN), SLOTS)), 2), 0).x); }                  // how strong the eruption was that sent up the ash at that height
 
-// ---- the rocks. What a break takes is in cells (site), every cell in EACH pieces, and each piece is a solid thing (engine\core\src\volcano.rs): its faces are where it was joined to
-// those beside it, so all of them together are exactly what is missing. They leave in slabs, four to a cell; a slab breaks up on its way or where it strikes, and its pieces bounce, roll
-// and come to rest on the slope, or sink into the lava. Rows of the simulation: 40 the cells (where, how high its top and its foot; how its top leans, how strong it is), 41 to 54 the
-// pieces (where, and what each does: 0 still in the mountain, 1 one with its slab, 2 by itself, 3 it lies, 4 gone; how fast, and when it left), 55 to 68 how each lies (a quaternion) and
-// turns, and how hot it was; 69 the dust.
-const int CELLS = 186, EACH = 36, ROCKS = 41, LIES = 55, MAP = 70;   // (the first rows of where they are, and of how they lie)
-const int DUST = 96, DUSTY = 69;                                     // billows of dust, and their row
-// Dust comes up where the rock breaks and goes down the slope as an avalanche, close to the ground, quick at first, rolling and growing; some of it only rises. Then it lifts off, thins and
-// is gone. Where billow n is after so long, in the crater's round measure; z: how high over the ground, in its own radius.
-float slides(){ return IS < 1.2 ? 0.0 : IS < 2.2 ? 1.0 : 2.0; }                                                              // which break it is of: each slide is larger than the last
-float dustBorn(int n){ vec3 h = hash33(vec3(n, 121, u_drops.x)); return 0.06 + 0.5 * h.x + (n % 5 == 0 ? 6.0 * h.y : 1.6 * h.y * h.y); }
-vec3 dustAt(int n, float t){
-    vec3 h = hash33(vec3(n, 122, u_drops.x)), g = hash33(vec3(n, 123, u_drops.x));
-    float s = slides(), a = PI * (0.02 + 0.96 * h.x), out_ = 0.80 + 0.30 * h.y;
-    vec2 u = s < 0.5 ? vec2(-0.02, 0.62) + out_ * vec2(0.44, 0.70) * vec2(cos(a), sin(a)) : s < 1.5 ? vec2(-0.78, 0.50) + out_ * vec2(0.96, 1.15) * vec2(cos(a), sin(a)) : vec2(-0.45, 1.05) + out_ * vec2(1.80, 2.35) * vec2(cos(a), sin(a));
-    bool runs = n % 5 != 0;
-    vec2 way = normalize(u + 0.35 * (g.xy - 0.5) + vec2(0.0, 0.05));
-    float far_ = runs ? (0.60 + 0.55 * s + (1.9 + 0.4 * s) * h.z) * (1.0 - exp(-t / (3.4 + 0.5 * s))) : 0.30 * (1.0 - exp(-t / 3.0));
-    return vec3(u + way * far_, runs ? -0.25 + 0.65 * smoothstep(0.5, 4.0, t) + 1.4 * smoothstep(6.0, 24.0, t) : 0.30 + 0.45 * t / (1.0 + 0.10 * t));
+// ---- the rocks. Every piece is a solid whose faces are its neighbours' own (engine\core\src\volcano.rs), so all of them together are exactly what is missing, and closed until they part. A
+// place in the rock that break b takes out of cell g is u and s, how far it is from the new ground up to the old one: home() says where that is.
+//   1  The pressure throws the first plates open, on the drop's own frame: whole leaves of the mountain, its skin on them, turn over their outer edge.
+//   2  A few tenths of a second later they part into blocks, which fly. The wall round them has lost its hold, leans over and comes down after them.
+//   3  A block breaks up on its way, or where it strikes; some are great stones, and lose only chips. All bounce, roll and lie, or go into the lava or the sea.
+// Rows of the simulation, nine each: ROCKS (where; what it does: 1 with its plate, 2 with its block, 3 by itself, a half more: it lies; 4 its block sinks in the sea, 4.5 it does, 5 gone. How fast; when its plate
+// went), LIES (how it lies, a quaternion; how it turns; how hot it was), BLOWS (where and when it last struck hard; how hard, 0 rock 1 water 2 lava, when it last touched the ground, its size
+// against what the table says). PUFFS the soft smoke, two rows; SPLASH in row 40; then the map of the ground and that of the cracks.
+const int ROCKS = 41, LIES = 50, BLOWS = 59, PUFFS = 68, MAP = 70, CRACKS = 186, SPLASH = 40;
+const int BURST = 150, RAISED = 168, STEAM = 12, MIST = 24;                      // puffs out of the breaking rock, those raised by what strikes and rolls, those over the sea where something fell in
+const float HEAVY = 0.085, QUICK = 1.10, BLOWN = 7.0;                             // what a rock falls by; and all that was thrown goes a tenth faster than that along the same way
+const int FAR_ONES = 13;                                             // so many stones fly as far as the sea; the table's first row says from its place 256 which piece is the heart of each
+float whole(vec2 P){ float a = IS, b = NEXT, c = SWELL, d = SANK; IS = NEXT = SWELL = SANK = 0.0; float h = height(P, 0.0); IS = a; NEXT = b; SWELL = c; SANK = d; return h; }          // the mountain as it was in the beginning
+int domeAt(float strong){ for(int d = 1; d < 9 + NIL; d++){ float k = stageOf(float(d)); if(strong <= k + 1e-3 || float(d) >= u_drops.z) return lastOf(k); } return 2; }                // (which swelling a cell has gone in)
+vec3 home(vec2 u, float s, int g, int b){
+    vec2 P = vec2(u.x, -u.y / OVAL.y);
+    vec3 strong = told(1, g).xyz, f = floors(u);
+    float top = whole(P) + dome(u, domeAt(strong[b]));
+    for(int k = 0; k < b + NIL; k++) if(strong[k] < 8.0) top = min(top, f[k]);
+    return vec3(P.x, mix(min(f[b], top), top, s), P.y);           // (where the old ground was lower than the new one there is nothing to take)
 }
-const float HEAVY = 0.085;                                           // what a rock falls by
-ivec3 cellOf(int n){                                                 // which cell the number n is, and in which of the three breaks
-    return n < 20 ? ivec3(n % 4 - 2, n / 4 - 1, 0) : n < 56 ? ivec3((n - 20) % 6 - 5, (n - 20) / 6 - 1, 1) : ivec3((n - 56) % 10 - 7, (n - 56) / 10 - 3, 2);
-}
-vec3 pieceAt(int n, float j, float high){                            // where in its cell a piece is, from the cell's foot
-    vec3 q = fract(hash33(vec3(n, 117, 3)) + j * vec3(0.8191725, 0.6710436, 0.5497005));
-    if(j < 36.0 && mod(j, 3.0) > 0.5) q = mix(q, fract(hash33(vec3(n, 118, 3)) + mod(j, 4.0) * vec3(0.8191725, 0.6710436, 0.5497005)), 0.62);        // (in places it is crushed small: large pieces and many small ones)
-    return vec3(0.30 * (q.x - 0.5), high * (0.05 + 0.90 * q.y), 0.21 * (q.z - 0.5));
-}
-vec3 slabOf(int n, vec3 own, float high, out int which){             // the middle of the slab a piece belongs to
-    vec3 best = vec3(0.0);
-    float d = 99.0;
-    which = 0;
-    for(int i = 0; i < 4 + NIL; i++){
-        vec3 m = pieceAt(n, 40.0 + float(i), high), e = own - m;
-        if(dot(e, e) < d){ d = dot(e, e); best = m; which = i; }
-    }
-    return best;
-}
+// What was crushed goes on crumbling as it flies, some of it nearly to dust; the heart of a great stone does not. size: the piece's in the table, t: how long ago the plate parted.
+float worn(vec4 size, int kind, float t){ return kind > 0 && size.z < 0.5 ? 1.0 : mix(1.0, (0.15 + 0.80 * size.w * size.w * sqrt(size.w)) * (kind > 1 ? 0.55 : 1.0), smoothstep(0.0, 1.1, t)); }
 vec3 turned(vec4 q, vec3 v){ return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec4 turns(vec4 q, vec3 w, float dt){ vec3 d = 0.5 * dt * w; return normalize(q + vec4(d * q.w + cross(d, q.xyz), -dot(d, q.xyz))); }
+// How plate p has moved t seconds after it went: all of it has turned (q) over its hinge and gone by `to`; w and v, how fast. A leaf is thrown open by what is under it, ever faster while that
+// has a hold on it; a part of the wall leans over by its own weight and slides.
+void lifted(int p, int b, float t, out vec4 q, out vec3 hinge, out vec3 to, out vec3 w, out vec3 v){
+    vec4 a = told(AT_PLATE, p), k = told(AT_PLATE + 1, p);
+    vec3 way = vec3(a.z, 0.0, -a.w), axis = vec3(-a.w, 0.0, -a.z);
+    hinge = vec3(a.x, floors(vec2(a.x, a.y * OVAL.y))[b], -a.y);
+    t = max(t, 0.0);
+    float ease = k.x > 0.0 ? 0.045 : 0.012, e = exp(-t / ease), run = t - ease * (1.0 - e);
+    bool leaf = k.y < 0.5;
+    float turn = leaf ? k.z * (run + 1.6 * run * run) : 0.5 * k.z * t * t, far_ = leaf ? k.w * (run + 2.2 * run * run) : 0.5 * k.w * t * t;
+    vec3 dir = leaf ? normalize(vec3(0.60 * way.x, 1.0, 0.60 * way.z)) : 0.85 * way - vec3(0.0, 0.52, 0.0);
+    q = vec4(axis * sin(0.5 * turn), cos(0.5 * turn));
+    to = dir * far_;
+    w = axis * (leaf ? k.z * (1.0 - e) * (1.0 + 3.2 * run) : k.z * t);
+    v = dir * (leaf ? k.w * (1.0 - e) * (1.0 + 4.4 * run) : k.w * t);
+}
+// Where number n of the stones goes that fly as far as the sea, and how long that takes it (by its own clock): into the open water before us, wherever we shall be by then.
+vec3 goal(int n, float leaves, out float lasts){
+    vec3 h = hash33(vec3(n, 131, floor(97.0 * u_seed)));
+    lasts = 11.5 + 3.5 * h.x;
+    float far_ = mix(2.3, 3.8, h.y), side = mix(-0.60, 0.72, fract(h.z + 0.618 * float(n)));
+    vec3 eye = standsAt(leaves + lasts / QUICK);
+    return vec3(eye.x + side / FOC * far_ - AT.x, 0.0, eye.z + far_ - AT.z);
+}
 vec3 VENT(){ return AT + vec3(0.0, TOP, 0.0); }
 vec3 air(vec3 c, vec3 P, vec3 d, float t){                           // the air between: blue, thickest low down, burning near the crater
     float thin = 1.0 - exp(-0.040 * t * (0.30 + 1.0 * exp(-P.y / 0.9)));
     vec3 v = VENT() - P;
     return mix(c, night() * 0.0155 + moonlight() * 0.004 + molten(0.32) * CALM * 0.030 * exp(-length(v) / 2.4), thin);
 }
+
+vec3 spark_(){ return mix(vec3(0.72, 0.80, 1.0), night() / max(luma(night()), 0.05) * 0.75, 0.22); }
+vec3 FLASH;                                                          // how the sky and the ground are lit by lightning now: xy where from, from the crater's lip, z how much
+
+// ------------------------------------------------------------------------------------------------ what the ground looks like
+// The skin of lava: plates that have cooled, with tears between them. x: how far it is to the next tear, y: the plate's own number.
+vec2 plates(vec2 q, float salt){
+    vec2 c0 = floor(q), at = vec2(0.0), who = c0;
+    float d1 = 9.0, d2 = 9.0;
+    for(int k = 0; k < 9 + NIL; k++){
+        vec2 c = c0 + vec2(k % 3 - 1, k / 3 - 1), e = c + 0.5 + 0.80 * (hash22(c + salt) - 0.5) - q;
+        float d = dot(e, e);
+        if(d < d1){ d2 = d1; d1 = d; who = c; } else d2 = min(d2, d);
+    }
+    return vec2(0.5 * (sqrt(d2) - sqrt(d1)), hash21(who + salt));
+}
+// The lava in the open crater, at v (the place in the crater's round measure). Dark plates drift outward from where it wells up, larger and colder the farther they are, and the glow is in the
+// tears between them. The basses lift it and tear the skin; a kick sends a ring through it; gas comes up in bubbles that burst; the melody lights the tears. In a quiet song it skins over.
+vec3 magma(vec2 v, float facing){
+    vec2 e = v - POOL.xy;
+    float r = length(e), t = u_time, bass = LOWS, hit = BEATEN(), up = bell(length(e - vec2(0.05, -0.10)) / (0.42 * POOL.z)), stir = sat(0.25 + 0.55 * u_level + 0.35 * STANDS);
+    vec4 warp = textureLod(u_billow, vec3(v * 0.9, 0.016 * t), 0.0), fine = textureLod(u_billow, vec3(v * 4.1, 0.3 + 0.03 * t), 0.0);
+    float tear = 0.0, cold = 0.0, all = 0.0;
+    for(int k = 0; k < 2 + NIL; k++){                                // two pictures of the skin, each carried along, let go and taken up anew
+        float c = t / 7.0 + 0.5 * float(k), n = floor(c), f = c - n, w = 1.0 - abs(2.0 * f - 1.0);
+        vec2 q = v - (e / max(r, 0.06) * 0.045 + vec2(0.0, 0.030)) * (f - 0.5) * 7.0 + 0.24 * (warp.ra - 0.45) + 0.055 * (fine.gb - 0.45);
+        vec2 a = plates(q * vec2(6.2, 4.4), 3.0 + n + 17.0 * float(k)), b = plates(q * vec2(17.0, 12.0), 9.0 + n + 17.0 * float(k));
+        float open_ = 0.6 + 1.5 * smoothstep(0.30, 0.65, warp.b) , wide_ = (0.036 + 0.045 * bass + 0.050 * hit) * open_ + 0.16 * up * stir;      // (some tears stand wide open, others have all but healed)
+        tear += w * max(smoothstep(wide_ + 0.045, 0.20 * wide_, a.x) * min(open_, 1.3), (0.22 + 0.45 * open_ * stir) * smoothstep(0.45 * wide_ + 0.05, 0.0, b.x));
+        cold += w * (a.y - 0.5); all += w;
+    }
+    tear /= all; cold /= all;
+    float ring = 0.0, tune = held(vec2((20.5 + 90.0 * fract(0.7 * v.x + 0.31 * warp.r)) * u_sim_size.z, 38.5 * u_sim_size.w)).x;
+    for(int k = 0; k < 3; k++){ vec4 b = u_beats[k]; float a = b.x + within(); if(a < 1.6) ring += b.y * bell((r - 0.42 * a) / 0.050) * exp(-a / 0.5); }
+    vec2 g = v * vec2(11.0, 8.0), c = floor(g);                      // bubbles: here and there one comes up, stands for a moment, and bursts
+    float own = 0.6 * t + 7.0 * hash21(c), a = fract(own);
+    vec3 h = hash33(vec3(c, floor(own)));
+    float blow = h.z < 0.10 + 0.34 * bass * stir ? bell(length(fract(g) - 0.3 - 0.4 * h.xy) / (0.09 + 0.20 * a)) * exp(-3.2 * a) : 0.0;
+    float heat = 0.10 + 0.06 * cold + 0.09 * (fine.g - 0.45) + (0.47 + 0.07 * stir + 0.29 * tune) * tear + (0.08 + 0.26 * stir + 0.20 * bass) * up * (0.55 + 0.9 * (fine.g - 0.1)) + 0.24 * ring + 0.55 * blow + 0.06 * NOW * stir;
+    heat = clamp(heat, 0.03, 1.0);
+    return molten(heat) * (0.016 + 2.3 * heat * heat) * (0.80 + 0.35 * NOW);
+}
+vec4 cracked(vec2 u){ vec2 g = clamp((u - LOW_U) / SIZE_U * CELLS_U, vec2(0.5), CELLS_U - 0.5); if(g.y > 115.5) g += vec2(256.0, -115.0); return textureLod(u_sim, (g + vec2(0.0, float(CRACKS))) * u_sim_size.zw, 0.0); }          // the map of the cracks
+bool MOVED = false;                                                  // true: this skin is on a plate or a stone. NOWAT: where that is now; TURNED: how it is turned; GONE_: how long ago it went
+vec3 NOWAT;
+vec4 TURNED;
+float GONE_;
+vec3 rock(vec3 P, vec3 rd, float t, float px){
+    vec2 q = P.xz - AT.xz, e_ = q * OVAL;
+    float r = length(e_), s = max(0.0042, 0.75 * px * t), i, x = gully(e_, r, i), H[7], h, rill, fine, cut_, edge, weak, melt, spill, broad, front, whose, wall = 0.0;
+    ASK = -1e3;
+    for(int k = 0; k < (wall > 0.0 ? 7 : 3) + NIL; k++){             // the height here, beside here, and for a wall farther to all sides
+        H[k] = height(q + (k == 0 ? vec2(0.0) : k == 1 ? vec2(s, 0.0) : k == 2 ? vec2(0.0, s) : k == 3 ? vec2(0.07, 0.0) : k == 4 ? vec2(-0.07, 0.0) : k == 5 ? vec2(0.0, 0.07) : vec2(0.0, -0.07)), k < 3 ? 1.0 : 0.0);
+        if(k == 0){
+            h = H[0]; rill = RILL; fine = FINE; cut_ = CUT; edge = EDGE; weak = WEAK; melt = MELT; spill = RUNS; broad = WIDE; front = FRONT; whose = WHICH;
+            wall = IS > 0.0 && r < 3.4 ? smoothstep(0.015, 0.07, h - P.y) : 0.0;        // broken rock stands upright in places: there the ray has met a wall, below the ground above it
+        }
+    }
+    vec3 n = normalize(vec3(h - H[1], s, h - H[2])), moon = normalize(MOONWAY);
+    vec2 v = vec2(q.x, -OVAL.y * q.y);
+    if(MOVED){ vec4 m1; edge = mapped((v - LOW_U) / SIZE_U, m1).z; weak = 1.0; }
+    float drop_ = h - P.y;
+    if(melt > 0.0015){
+        vec3 m = magma(v, -dot(n, rd));
+        if(drop_ > 0.03){                                            // it goes over a step in the rock: a fall, torn into strands
+            float way = q.x + 0.55 * q.y, w = tnoise(vec3(P.y * 2.6, way * 5.0, 1.0)) - 0.5;
+            vec4 a = textureLod(u_billow, vec3((way + 0.05 * w) * 3.1, 0.55 * P.y + 0.21 * u_time, 0.3), 0.0), b = textureLod(u_billow, vec3((way + 0.03 * w) * 9.0, 1.5 * P.y + 0.50 * u_time, 0.7), 0.0);
+            float torn = 0.6 * a.g + 0.4 * b.g + 0.10 * smoothstep(0.03, 0.5, drop_), hot = sat(0.62 * smoothstep(0.62, 0.30, torn) + 0.10);
+            m = mix(m, molten(hot) * (0.016 + 2.3 * hot * hot) * (0.80 + 0.35 * NOW), smoothstep(0.03, 0.07, drop_));
+        }
+        return air(m, P, rd, t);
+    }
+    float fresh = max(wall, smoothstep(0.01, 0.10, cut_));
+    vec4 grain = vec4(0.5);
+    if(fresh > 0.0){
+        grain = textureLod(u_billow, vec3(P.x - AT.x, P.y, P.z) * 1.9, 0.0);
+        vec4 finer = textureLod(u_billow, vec3(P.x - AT.x, 1.7 * P.y, P.z) * 6.3 + 0.3, 0.0);
+        if(wall > 0.0){
+            vec2 g = vec2(H[3] - H[4], H[5] - H[6]);
+            n = normalize(mix(n, normalize(vec3(-g.x, 0.14, -g.y) + 1e-4), wall));
+        }
+        n = normalize(n + fresh * (1.15 * (grain.gba - vec3(0.46, 0.42, 0.5)) + 0.70 * (finer.gba - vec3(0.46, 0.42, 0.5))));
+        fine = mix(fine, 0.6 * grain.g + 0.4 * finer.g, fresh);
+        rill *= 1.0 - fresh;
+        h = mix(h, P.y, wall);
+    }
+    float lit = 1.0;                                                 // the shadow of one ridge on the next
+    for(int k = 1; k <= 7 + NIL; k++){
+        float e = 0.075 * float(k) * (1.0 + 0.45 * float(k));
+        vec3 a = vec3(q.x, h + 0.035, q.y) + moon * e;
+        lit = min(lit, 0.55 + (a.y - height(a.xz, 0.0)) / (0.03 + 0.15 * e));
+    }
+    lit = smoothstep(0.0, 1.0, lit);
+    float hollow = (1.0 - 0.60 * rill) * (0.38 + 0.62 * smoothstep(0.80, 0.30, fine)), inland = P.z - coast(P.x);
+    vec3 here = P;                                                   // (from here on light falls on it: where it is now)
+    if(MOVED){ here = NOWAT; n = turned(TURNED, n); }
+
+    // the river in its gully
+    float down = max(r - RIM, 0.0), wide = (0.0105 + 0.0058 * min(r, 5.0)) * widthOf(i), foot = 0.8 * px * t, phase = 0.115 * (since(down) - u_time);
+    vec4 m = river(i, down);
+    float ran = min(note(i, down), 1.0) * m.y;                       // the light of the last notes, on its way down
+    wide *= 1.0 + 0.55 * ran + 0.25 * m.z * exp(-down / 3.6);          // (it swells where it is alight)
+    vec4 still = textureLod(u_billow, vec3(x * r * 0.9, down * 0.31, 0.19 * i), 0.0);
+    float d = abs(x + 0.13 * (still.a - 0.5)) * TAU * r / RIVERS + 0.6 * wide * (still.g - 0.5), from = max(opens(i), IS > 0.0 ? round_at(vent(HURT) - 0.05 - 0.45 * hash11(i + 21.0)) - RIM : 0.0), lies = smoothstep(0.08, 0.55, m.y) * smoothstep(from - 0.01, from + 0.05, down);
+    float isle = smoothstep(0.50, 0.64, still.r) * smoothstep(0.018, 0.032, wide) * smoothstep(0.5, 1.5, down);
+    float runs = smoothstep(wide + foot, max(0.70 * wide - foot, 0.0), d) * min(1.0, (wide + 0.4 * foot) / foot) * lies * (1.0 - 0.96 * isle), near = lies * exp(-max(d - wide, 0.0) / (0.022 + 0.013 * r));
+    runs *= 1.0 - smoothstep(0.0, 0.03, cut_ + wall); near *= 1.0 - smoothstep(0.0, 0.03, cut_ + wall);          // (where the ground is gone so is its river)
+    if(spill > -1.0){                                                // a flood in its gully: as the others, only broader and hotter, and hottest at its front and where it comes out
+        float over = smoothstep(-0.5 * foot / broad, 0.5 * foot / broad + 0.10, spill);
+        if(over > 0.0){ runs = mix(runs, 1.0, over); wide = broad; d = (1.0 - spill) * broad; }
+        near = max(near, exp(-max(-spill, 0.0) * broad / 0.035));
+    }
+    float heat = max(m.x, 0.20 * m.y) * (0.20 + 0.16 * NOW + 0.20 * STANDS) * (0.70 + 0.55 * hash11(i + 7.0)) + 0.70 * m.z * m.y * exp(-down / 3.6) + 1.70 * ran;              // the river glows with its pitch, and the light of each note runs down it
+    if(spill > 0.0) heat = (0.26 + 0.26 * NOW) * exp(-0.10 * down) + 0.52 * exp(-max(r - 0.5, 0.0) / 0.9) + 0.30 * exp(-front / 0.16) + 0.55 * m.z + 1.3 * ran * exp(-0.2 * down);
+    if(spill > 0.0) heat = max(heat, 0.12 + 0.34 * exp(-0.16 * down));         // (when the song is quiet it still creeps, dull and slow)
+
+    // black rock and ash; snow high up where it is level enough and nothing burns; woods low down
+    vec4 g = textureLod(u_billow, vec3(q.x, h, q.y) * 0.37, 0.0);
+    float level_ = n.y + 0.16 * (0.5 - fine), snow = smoothstep(0.62, 0.86, level_ + 0.34 * rill - 0.30 * (g.a - 0.35)) * smoothstep(1.7, 3.4, h + 1.6 * (g.r - 0.5)) * smoothstep(0.9, 2.0, r + 0.6 * (g.g - 0.5)) * smoothstep(0.30, 0.02, near * (0.4 + m.x)) * (1.0 - fresh);
+    float woods = smoothstep(1.05, 0.55, h + 0.7 * (g.r - 0.5)) * smoothstep(0.02, 0.10, inland);
+    vec3 alb = vec3(0.020 + 0.040 * g.a) * mix(vec3(1.0), night(), 0.18);
+    alb = mix(alb, vec3(0.011) * (0.6 + 0.8 * textureLod(u_billow, vec3(q * 7.0, h * 6.0), 0.0).a), 0.85 * woods);
+    alb = mix(alb, vec3(0.25) * (0.60 + 0.32 * smoothstep(0.75, 0.30, fine)), 0.92 * snow);
+    alb = mix(alb, vec3(0.016 + 0.030 * grain.a) * (0.72 + 0.56 * smoothstep(0.35, 0.65, tnoise(vec3(P.y * 17.0 + 3.0 * grain.r, 2.0, 5.0)))) * mix(vec3(1.0), night(), 0.25), fresh);          // fresh rock: dark, in layers
+    vec3 col = alb * moonlight() * (3.0 * lit * pow(sat(dot(n, moon)), 1.35) * (0.30 + 0.70 * hollow) * mix(1.0, 0.55, snow) + mix(0.030, 0.060, snow) * hollow);
+    col += alb * night() * 0.10 * (0.45 + 0.55 * n.y) * hollow;
+    // the fire over the crater lights the upper slopes, the burning ash all of them, and lightning everything for a moment
+    vec3 fire = vec3(AT.x, 0.26 + 1.1 * FOUNT, AT.z) + ORG - here;
+    float df = dot(fire, fire);
+    col += alb * molten(0.74) * HEAT * NOW * (0.4 + 0.6 * FOUNT) * 13.0 * sat(0.10 + dot(n, fire / sqrt(df))) / (0.30 + 1.0 * df) * (0.30 + 0.70 * hollow);
+    col += alb * molten(0.68) * HEAT * STANDS * 0.60 * (0.4 + 0.6 * n.y) * exp(-(TOP - h) / 2.3) * hollow;
+    vec3 flash = FLASH;
+    if(flash.z > 0.01){ vec3 to = VENT() + vec3(flash.xy, -0.6) - here; float a = dot(to, to); col += (alb + 0.004) * spark_() * flash.z * 16.0 * sat(0.15 + dot(n, to / sqrt(a))) / (1.2 + a) * hollow; }
+    col += molten(0.36) * near * heat * (0.10 + 9.0 * alb.r) * (0.35 + 0.65 * hollow) * 0.34 * (1.0 - runs);
+
+    if(MOVED) heat *= 0.25 + 0.75 * exp(-GONE_ / 0.45);
+    if(runs > 0.001){                                                // the lava: white and yellow near the lip, red below, a crust on it that is torn as it creeps
+        if(spill > 0.0) phase = 1.9 * down - 0.16 * u_time;
+        vec4 c1 = textureLod(u_billow, vec3(x * r * 1.6 + 0.05 * sin(5.0 * down), phase, 0.17 * i), 0.0), c2 = textureLod(u_billow, vec3(x * r * 4.3, 2.7 * phase, 0.17 * i + 0.4), 0.0);
+        float torn = 0.62 * c1.g + 0.38 * c2.g, seam = smoothstep(0.62, 0.34, torn), core = smoothstep(0.95 * wide, 0.10 * wide, d), open_ = smoothstep(0.24, 0.85, heat);
+        float glow_ = mix(seam * (0.40 + 0.60 * core), 0.55 + 0.45 * seam, open_ * (0.40 + 0.60 * core)), hot = sat(0.13 + 0.36 * heat + 0.24 * core * open_ + 0.10 * seam) * (0.60 + 0.40 * glow_);          // white only where it is hottest: its edges are deep in colour
+        col = mix(col, molten(hot) * (0.12 + 2.6 * hot * hot) * glow_ * (0.70 + 0.60 * heat), runs);
+    }
+    bool waits = MOVED || (IS > WAS && SINCE < 30.0 && weak > WAS && weak <= IS);             // (it has lost its hold, and has not come down yet)
+    if(waits || (NEXT > IS && weak > IS && weak <= NEXT && AHEAD < 15.0 && AHEAD > 0.0)){       // the rock that goes at the next main drop: light in its cracks, a glint here and there at first, then more and more of them, and wider. In the last moment all of it gathers in the first one
+        vec4 lines = cracked(v);
+        float held2 = waits ? exp(-(MOVED ? GONE_ : SINCE) / 0.11) : HOLDS;          // (and out of that one it bursts: the others flare up after it)
+        float x = waits ? 0.0 : (weak - IS) / (NEXT - IS), close2 = waits ? 1.0 : pow(1.0 - AHEAD / 15.0, 1.15), hard = waits ? 1.0 : smoothstep(2.4, 0.30, AHEAD), on = 0.62 + 0.60 * close2 - 0.62 * x;
+        vec4 k1 = textureLod(u_billow, vec3(P.x - AT.x, 1.3 * P.y, P.z) * 1.05 + 0.2, 0.0), k2 = textureLod(u_billow, vec3(P.x - AT.x, 1.3 * P.y, P.z) * 5.3 + 0.6, 0.0), k3 = textureLod(u_billow, vec3(P.x - AT.x, 1.3 * P.y, P.z) * 2.1 + 0.4, 0.0);
+        float rag = 0.016 * (k2.a - 0.42) + 0.010 * (k2.g - 0.45), here = smoothstep(0.0, 0.34, on - 1.15 * k1.a + 0.12 + 0.25 * hard);          // (it does not run whole: each stretch opens at its own time)
+        if(here > 0.0){
+            float tune = held(vec2((8.5 + 110.0 * fract(9.0 * weak)) * u_sim_size.z, 38.5 * u_sim_size.w)).x, vein = smoothstep(0.30, 0.72, k3.a), some = 0.35 + 1.5 * k2.r;
+            vec3 far3 = max(vec3(edge, lines.xy) - 0.0060 + rag, 0.0), wide3 = vec3(0.0006 + 0.0034 * here * close2 * vein, 0.0008 + (0.0050 * vein + 0.0030 * hard) * here * close2, 0.0012 + 0.0070 * here * close2 + 0.0105 * hard + 0.0120 * held2) * some;          // any crack, one between two plates, the first
+            vec3 lit3 = vec3((0.40 + 0.75 * vein) * (1.0 - 0.80 * held2), (0.55 + 0.65 * vein + 0.30 * hard) * (1.0 - 0.55 * held2), 0.75 + 0.45 * hard + 0.55 * held2) * here * (0.30 + 0.30 * close2 + 0.75 * tune + 0.40 * BEATEN() + 0.30 * NOW * close2) * (waits ? 1.1 * (MOVED ? (0.06 * exp(-GONE_ / 5.0) + 0.94 * exp(-GONE_ / 0.17)) * exp(-max(SINCE - GONE_, 0.0) / 4.0) : exp(-SINCE / 4.0)) : 1.0);
+            for(int k_ = 0; k_ < 3 + NIL; k_++){
+                float line2 = smoothstep(wide3[k_] + 0.6 * foot, 0.25 * wide3[k_], far3[k_]) * min(1.0, 0.45 + 1.3 * wide3[k_] / (foot + 1e-4)), b = lit3[k_];
+                col += molten(min(0.24 + 0.46 * b, 0.84)) * b * (0.95 * line2 + 0.060 * exp(-far3[k_] / 0.022) + 0.016 * close2 * exp(-far3[k_] / 0.10));
+            }
+        }
+    }
+    if(IS < 0.01 && !MOVED) col += molten(0.80) * HEAT * NOW * 1.7 * smoothstep(RIM, 0.30 * RIM, r);                                                // inside the crater
+    if(IS > 0.0 && r < 5.0){                                         // the open lava lights the broken rock round it, from below; and where the rock tore not long ago it glows itself
+        vec3 to = vec3(AT.x + POOL.x, vent(HURT) - 0.05, AT.z - POOL.y / OVAL.y) - P;
+        float a = dot(to, to);
+        col += (alb + 0.010) * molten(0.62) * (0.7 + 0.8 * NOW + 0.5 * LOWS) * 1.9 * min(HURT, 1.6) * sat(0.10 + dot(n, to / sqrt(a))) / (0.12 + 3.0 * a) * (0.30 + 0.70 * hollow) * (0.55 + 0.9 * smoothstep(0.60, 0.30, fine));
+        float seam = smoothstep(0.62, 0.30, grain.g) * smoothstep(0.55, 0.25, grain.b);
+        col += molten(0.50) * fresh * seam * (0.30 * exp(-SINCE / 16.0) + 0.12 * exp(-max(P.y - vent(HURT), 0.0) / 0.16));
+    }
+    col = air(col, here, rd, t);
+    if(MOVED) return col;
+    return col + moonlight() * 0.020 * bell((inland - 0.012 - 0.010 * sin(0.7 * u_time + 7.0 * P.x)) / 0.012);           // and the surf
+}
+
 
 #ifdef WF_SIM
 // The sound wave at u (0..1, 43 ms from end to end), one channel, without its hiss.
@@ -365,139 +562,247 @@ float swing(float u, vec2 ear_){
     }
     return s / 10.5;
 }
-// Rows 70 to 185: what is broken.
+// The map of the ground: what is broken.
 void breaking(ivec2 c, inout vec4 a, inout vec4 b){
     if(u_tick > 0.5 && (IS <= WAS || SINCE > 31.0) && a.z > 0.0) return;        // (nothing changes)
-    vec2 u0 = LOW_U + (vec2(c.x & 255, c.y - MAP + (c.x > 255 ? 115 : 0)) + 0.5) / CELLS_U * SIZE_U, P = vec2(u0.x, -u0.y / OVAL.y), q = P * OVAL;
+    vec4 crack = texelFetch(u_table, ivec2(c.x, AT_CRACK + c.y - MAP), 0);          // whose place this is, how far the nearest crack is, where in the straight plan it lies
+    int own = int(floor(crack.x + 0.5));
+    vec2 u0 = LOW_U + (vec2(c.x & 255, c.y - MAP + (c.x > 255 ? HALF - 1 : 0)) + 0.5) / CELLS_U * SIZE_U, P = vec2(u0.x, -u0.y / OVAL.y), q = P * OVAL, u = crack.zw;
     float r = length(q), i, x = gully(q, r, i), bed_ = smoothstep(-0.9, 0.30, IS > 0.0 ? flooded(i, x, r) : -1.0);
     vec4 w = textureLod(u_billow, vec3(P * 0.21, 0.06 * r + 1.3 * u_seed), 0.0), v_ = textureLod(u_billow, vec3(P.yx * 0.74, 0.09 * r + 0.4), 0.0);
-    vec4 k1 = textureLod(u_billow, vec3(u0 * 0.95, 0.35), 0.0), k2 = textureLod(u_billow, vec3(u0 * 2.9, 0.65), 0.0);
-    vec2 u = u0 + 0.13 * vec2(v_.a - 0.5, v_.r - 0.42) + 0.10 * vec2(w.a - 0.5, w.b - 0.40) + 0.17 * vec2(k1.a - 0.5, k1.r - 0.42) + 0.075 * vec2(k2.a - 0.5, k2.r - 0.42), c0 = floor(u / CELL), own = c0;
-    float d1 = 9.0, d2 = 9.0;
-    for(int k = 0; k < 9 + NIL; k++){
-        vec2 o = c0 + vec2(k % 3 - 1, k / 3 - 1);
-        float e = length(u - site(o));
-        if(e < d1){ d2 = d1; d1 = e; own = o; } else d2 = min(d2, e);
-    }
-    vec2 at = site(own);
-    vec3 s = strength(at), f = floors(u), z = hash33(vec3(own, 5.0));
-    float weak = 9.0, side = 9.0, low = 9.0, was = 9.0, open_ = 0.0;
-    for(int k = 0; k < 3; k++){ if(gone(s[k])) low = min(low, f[k]); else weak = min(weak, s[k]); if(s[k] <= WAS) was = min(was, f[k]); }
-    if(IS > 0.0) for(int k = 0; k < 9 + NIL; k++){                   // how far it is to where the rock still stands, or no longer does
-        vec2 o = c0 + vec2(k % 3 - 1, k / 3 - 1), to = site(o);
-        if(o == own) continue;
-        vec3 y = strength(to);
-        if((gone(y.x) || gone(y.y) || gone(y.z)) == (low < 8.0)) continue;
+    vec2 at = own < 0 ? u : told(0, own).xy;
+    vec3 s = own < 0 ? vec3(9.0) : told(1, own).xyz, f = floors(u0), z = hash33(vec3(own, 5.0, 1.0));
+    float weak = 9.0, side = 9.0, low = 9.0, was = 9.0, open_ = 0.0, went = -2e3, then = 0.0;
+    for(int k = 0; k < 3; k++){ float t = own < 0 ? 1e3 : whenOf(own, k); if(SINCE >= t){ low = min(low, f[k]); went = max(went, t); } else weak = min(weak, s[k]); if(s[k] <= WAS) was = min(was, f[k]); }
+    if(IS > 0.0 && own >= 0) for(int k = 0; k < 9 + NIL; k++){       // how far it is to where the rock still stands, or no longer does
+        int n = own + (k % 3 - 1) + ACROSS * (k / 3 - 1), across = own % ACROSS + k % 3 - 1;
+        if(k == 4 || n < 0 || n >= CELLS || across < 0 || across >= ACROSS) continue;
+        float t = -2e3;
+        for(int j = 0; j < 3; j++){ float e = whenOf(n, j); if(SINCE >= e) t = max(t, e); }
+        if((t > -1.9e3) == (low < 8.0)) continue;
+        vec2 to = told(0, n).xy;
         float d = dot(0.5 * (to + at) - u, normalize(to - at));
-        if(d < side){ side = d; open_ = dot(normalize(to - at), normalize(u + vec2(0.0, 0.25))); }          // (and whether that is down the slope from here)
+        if(d < side){ side = d; then = max(t, went); open_ = dot(normalize(to - at), normalize(u + vec2(0.0, 0.25))); }          // (and whether that is down the slope from here)
     }
     // broken rock: each cell leaves a face of its own, tilted, and rough at every size; rubble at the foot of what stands, and that has crumbled at its edge
     vec4 g = textureLod(u_billow, vec3(P.x, 0.9 * P.y, 0.3) * 0.9, 0.0), e = textureLod(u_billow, vec3(P.y, P.x, 0.7) * 3.1, 0.0);
-    float torn = side < 0.4 ? max(0.5 + 0.9 * (v_.g - 0.45) + 0.6 * (w.b - 0.40), 0.0) : 0.0, rough = (0.20 * (z.x - 0.5) + dot(u - at, z.yz - 0.5) * 0.70 + 0.17 * (g.g - 0.45) + 0.055 * (e.g - 0.45) + 0.022 * (e.b - 0.45)) * (1.0 - 0.92 * bed_)
-        + (0.74 * (0.28 + torn) * exp(-pow(max(side, 0.0) / 0.17, 1.4)) + 0.13 * floor(3.0 * torn * exp(-max(side, 0.0) / 0.13))) * (1.0 - bed_) * smoothstep(0.55, -0.15, open_);
-    a = vec4(low < 8.0 ? low + rough : 0.0, low < 8.0 ? 1.0 : 0.0, 0.5 * (d2 - d1), weak);
-    b = vec4(was < 8.0 ? was + rough : 0.0, was < 8.0 ? 1.0 : 0.0, low < 8.0 ? 0.0 : (0.80 + 0.5 * smoothstep(0.2, -0.6, open_)) * (0.12 + torn) * exp(-max(side, 0.0) / 0.11), 0.0);
+    float worn = smoothstep(0.25, 4.5, SINCE - then), torn = side < 0.4 ? max(0.5 + 0.9 * (v_.g - 0.45) + 0.6 * (w.b - 0.40), 0.0) : 0.0, rough = (0.20 * (z.x - 0.5) + dot(u - at, z.yz - 0.5) * 0.70 + 0.17 * (g.g - 0.45) + 0.055 * (e.g - 0.45) + 0.022 * (e.b - 0.45)) * (1.0 - 0.92 * bed_)
+        + (0.74 * (0.28 + torn) * exp(-pow(max(side, 0.0) / 0.17, 1.4)) + 0.13 * floor(3.0 * torn * exp(-max(side, 0.0) / 0.13))) * (1.0 - bed_) * smoothstep(0.55, -0.15, open_) * worn;
+    a = vec4(low < 8.0 ? low + rough : 0.0, low < 8.0 ? 1.0 : 0.0, crack.y, weak);
+    b = vec4(was < 8.0 ? was + rough : 0.0, was < 8.0 ? 1.0 : 0.0, low < 8.0 ? 0.0 : (0.05 + 0.15 * torn) * exp(-max(side, 0.0) / 0.08) * worn, 0.0);
 }
-// Rows 40 to 69: the cells of rock, their pieces, and the dust.
+// The map of the cracks: x how far the nearest is between two plates of the break to come (or of the last one, while its rock flies), y how far the first crack is, z when after the break begins
+// this place goes.
+void cracking(ivec2 c, inout vec4 a, inout vec4 b){
+    ivec2 at = ivec2(c.x, AT_CRACK + c.y - CRACKS);
+    int own = int(floor(texelFetch(u_table, at, 0).x + 0.5));
+    bool next = NEXT > IS && (IS <= WAS || SINCE > 9.0 || AHEAD < 7.0);
+    vec3 s = own < 0 ? vec3(9.0) : told(1, own).xyz, plate = texelFetch(u_table, at + ivec2(0, HALF), 0).xyz, first = texelFetch(u_table, at + ivec2(0, 2 * HALF), 0).xyz;
+    float from = next ? IS : WAS, to = next ? NEXT : IS;
+    a = vec4(0.5, 0.5, 9.0, 0.0); b = vec4(0.0);
+    for(int k = 0; k < 3; k++) if(s[k] > from && s[k] <= to){ a.x = min(a.x, plate[k]); a.y = min(a.y, first[k]); a.z = min(a.z, told(2, own)[k] + 0.10 * float(k)); }
+}
+// The rocks.
 void rocks(ivec2 c, float dt, inout vec4 a, inout vec4 b){
-    bool cells = c.y == 40, dust = c.y == DUSTY;
-    int g = c.x + 512 * (c.y >= LIES ? c.y - LIES : c.y - ROCKS), n = cells ? c.x : g / EACH, slab = 0;
-    if(dust ? c.x >= 48 + 24 * int(slides()) || SINCE > 30.0 || IS < 0.01 : n >= CELLS){ a = b = vec4(0.0); return; }
-    if(dust) n = 0;
-    ivec2 me = ivec2(c.x, ROCKS + (g >> 9));
-    ivec3 whose = cellOf(n);
-    vec4 K = cell(ivec2(n, 40)), L = cell1(ivec2(n, 40)), A = cell(me), A1 = cell1(me), T = cell(me + ivec2(0, LIES - ROCKS)), B1 = cell1(me + ivec2(0, LIES - ROCKS));
-    vec3 P = A.xyz, V = A1.xyz, W = B1.xyz, off = vec3(0.0), h = hash33(vec3(g, 111, 1)), m = h;
-    vec2 at, u = site(vec2(whose.xy));
-    float state = A.w, high = K.z - K.w, e = 0.07, H[3], melt = 0.0, rho = 0.0, t = SINCE - dustBorn(c.x);
-    if(dust){
-        a = b = vec4(0.0);
-        if(t < 0.0 || t > 22.0) return;
-        P = dustAt(c.x, t); at = vec2(P.x, -P.y / OVAL.y);
-    } else if(cells){
-        L.z = strength(u)[whose.z];
-        a = vec4(0.0); b = vec4(0.0, 0.0, 9.0, 0.0);
-        if(L.z > 8.0) return;
-        a = K; b = L;
-        if(gone(L.z) && u_tick > 0.5) return;                        // it is as it was when it went
-        at = vec2(u.x, -u.y / OVAL.y);
-    } else {
-        a = b = vec4(0.0);
-        vec3 own = pieceAt(n, float(g - n * EACH), high), q = slabOf(n, own, high, slab);
-        off = own - q; m = hash33(vec3(4 * n + slab, 112, 1));
-        if(state < 0.5){
-            if(L.z > 8.0 || L.z <= WAS || !gone(L.z) || high < 0.03) return;
-            // it breaks out: the nearer to the lava, the harder it is thrown; what is far from it only slides
-            vec3 k = hash33(vec3(4 * n + slab, 113, 1)), from = mouth(HURT);
-            P = vec3(K.x, K.w, -K.y / OVAL.y) + q;
-            T = vec4(0.0, 0.0, 0.0, 1.0);
-            vec2 way = P.xz - from.xz;
-            way /= length(way) + 1e-3;
-            float blast = min(exp(-2.2 * fract(L.z)) * (0.45 + 1.1 * k.x) * (0.50 + 1.0 * q.y / high), 0.80 + 0.12 * k.z);
-            V = vec3(way.x, 0.0, way.y) * (0.06 + 0.32 * blast * (0.4 + 1.2 * k.y)) + vec3(0.0, 0.05 + 0.52 * blast, 0.0) + 0.08 * (m - 0.5);
-            W = 2.6 * (hash33(vec3(4 * n + slab, 114, 1)) - 0.5) * (0.4 + blast);
-            state = 1.0; A1.w = u_time; B1.w = 0.30 + 0.70 * exp(-max(length(u - POOL.xy) - POOL.z, 0.0) / 0.45);
-        }
-        if(state > 3.5){ a = A; b = A1; if(c.y >= LIES){ a = T; b = B1; } return; }
-        rho = state < 1.5 ? 0.085 : 0.42 * pow(0.091 * high / float(EACH), 0.3333) * (0.75 + 0.5 * h.y);
-        if(state < 2.5){ V.y -= HEAVY * dt; P += V * dt; T = turns(T, W, dt); }
-        at = P.xz; e = 0.03;
+    int part = (c.y - ROCKS) / 9, row = (c.y - ROCKS) % 9, g = c.x + 512 * row;
+    a = b = vec4(0.0);
+    vec4 me = told(AT_PIECE, g);
+    if(me.w < -0.5) return;
+    ivec2 at0 = ivec2(c.x, ROCKS + row), nine = ivec2(0, 9);
+    int k = int(me.w + 0.5);
+    vec4 B = told(AT_BLOCK, k), how = told(AT_BLOCK + 1, k), size = told(AT_SIZE, g), A = cell(at0), A1 = cell1(at0), T = cell(at0 + nine), B1 = cell1(at0 + nine), S = cell(at0 + 2 * nine), S1 = cell1(at0 + 2 * nine);
+    int whose = int(how.w + 0.5), br = whose / CELLS, own = whose - br * CELLS, kind = int(how.y + 0.5), p = int(B.w + 0.5);
+    vec3 P = A.xyz, V = A1.xyz, W = B1.xyz, m = hash33(vec3(k, 112, 1)), h = hash33(vec3(g, 111, 1));          // (m: the block's own chances, h: the piece's)
+    float state = A.w, leaf = 1.0 - told(AT_PLATE + 1, p).y;
+    bool far_ = kind > 1 && size.z < 0.5;                            // the heart of a stone that goes as far as the sea
+    if(state < 0.5){
+        float when = whenOf(own, br);
+        if(SINCE < when || when < -9e2) return;
+        vec3 lo = home(B.xy, 0.0, own, br), hi = home(B.xy, 1.0, own, br);
+        state = hi.y - lo.y < 0.035 ? 5.0 : 1.0;                     // (there is next to no rock)
+        P = mix(lo, hi, B.z); V = W = vec3(0.0); T = vec4(0.0, 0.0, 0.0, 1.0);
+        A1.w = u_time - (SINCE - when);
+        B1.w = 0.34 + 0.66 * exp(-length((B.xy - PRESSED[br]) / vec2(1.0, OVAL.y)) / 0.55);
+        S = vec4(0.0, 0.0, 0.0, -99.0); S1 = vec4(0.0, 0.0, -99.0, pow(clamp((hi.y - lo.y) / size.y, 0.1, 3.0), 0.3333));
     }
-    for(int k = 0; k < 3 + NIL; k++){ H[k] = height(at + (k == 1 ? vec2(e, 0.0) : k == 2 ? vec2(0.0, e) : vec2(0.0)), 0.0); if(cells) H[k] = GROUND; else if(k == 0) melt = MELT; }
-    if(dust){                                                        // a: where it is, from the crater's lip, and its radius; b: how old, how far rolled and to which side, how thick
-        vec3 k = hash33(vec3(c.x, 124, u_drops.x));
-        float s = 0.7 + 0.35 * IS, r = s * (0.55 + 1.05 * k.z * k.z) * ((c.x % 5 == 0 ? 0.04 : 0.095 + 0.05 * k.x) + (0.05 + 0.13 * k.y) * (1.0 - exp(-t / 4.0)) + 0.0070 * t);
-        vec2 way = normalize(P.xy + 1e-3);
-        a = vec4(vec3(at.x, H[0] - TOP + P.z * r, at.y) + WIND * 0.5 * t * smoothstep(3.0, 14.0, t), r);
-        b = vec4(t, -2.2 * (1.0 - exp(-t / 5.0)) - 0.05 * t, atan(way.x, way.y), smoothstep(0.0, 1.1, t) * (0.60 + 0.40 * k.x) * (c.x % 5 == 0 ? 0.22 : 1.0) * exp(-pow(t / ((c.x % 4 == 1 ? 3.3 : c.x % 4 == 3 ? 4.3 : 5.5) * (0.82 + 0.09 * slides())), 2.0)));
-        return;
-    }
-    if(cells){ a = vec4(u, H[0], floors(u)[whose.z]); b = vec4((H[1] - H[0]) / e, (H[0] - H[2]) / (e * OVAL.y), L.z, 0.0); return; }
-    float gap = P.y - rho - H[0], age = u_time - A1.w;
-    bool hard = false;
-    if(state > 2.5){ if(gap > 0.02) state = 2.0; }                   // (the ground it lay on is gone)
-    else if(gap < 0.0){
-        if(melt > 0.012){                                            // into the lava: it goes under
-            V = mix(vec3(0.0, -0.045, 0.0), V, exp(-6.0 * dt)); W *= exp(-3.0 * dt);
-            if(P.y + 1.8 * rho < H[0]) state = 4.0;
-        } else {
-            vec3 N = normalize(vec3(H[0] - H[1], e, H[0] - H[2]));
-            P += N * min(-gap * N.y, 0.45 * dt);
-            float into = dot(V, N);
-            if(into < 0.0){
-                vec3 along = V - into * N;
-                float fast = length(along), back = into < -0.05 ? 0.14 + 0.24 * h.z : 0.0, rubs = state < 1.5 ? 0.30 : 0.46 + 0.90 * h.x * h.x + 0.12 * max(length(at * OVAL) - 2.6, 0.0) + 2.0 * smoothstep(1.7, 1.1, H[0]);          // (none comes as far as the woods)
-                hard = into < -0.16;
-                V = along * max(1.0 - rubs * (1.0 + back) * -into / max(fast, 1e-4), 0.0) - back * into * N;
-                W = mix(cross(N, V) / rho, W, exp(-14.0 * dt));
-                if(state > 1.5 && fast > 0.06 && mod(u_tick, 26.0) < 1.0 && hash21(vec2(g, floor(u_tick / 26.0))) < 0.22) V += N * 0.34 * fast;        // (none of them is round)
-                if(state > 1.5 && age > 1.0 && dot(V, V) < 1.2e-4){ state = 3.0; V = W = vec3(0.0); }
-            }
-        }
-    }
-    if(state == 1.0 && (hard || age > 0.22 + 1.5 * m.x * m.x)){      // the slab breaks up: from now on each piece goes by itself
-        vec3 o = turned(T, off);
-        P += o; V += cross(W, o) + 0.055 * o / (length(o) + 0.02) + 0.06 * (h - 0.5); W += 3.4 * (h.zxy - 0.5);
+    float age = u_time - A1.w, t2 = max(age - how.x, 0.0), leaves = A1.w + how.x;
+    if(state > 0.5 && state < 1.5 && age >= how.x){                  // the plate parts: from now on the block goes by itself, away from where the pressure is
+        vec4 q; vec3 hinge, to, w, v, from = vec3(PRESSED[br].x, floors(PRESSED[br])[br] - 0.40, -PRESSED[br].y / OVAL.y);
+        lifted(p, br, age, q, hinge, to, w, v);
+        vec3 r = turned(q, home(B.xy, B.z, own, br) - hinge);
+        P = hinge + to + r; T = q; W = w * 0.30 + (leaf > 0.5 ? 1.9 : 1.1) * (m.zxy - 0.5); V = v + cross(w, r);
+        vec3 away = P - from;
+        float gap = length(away);
+        if(leaf > 0.5) V = 0.10 * V * min(1.0, 0.6 / max(length(V), 1e-3)) + normalize(away * vec3(1.0, 1.25, 1.0) + 0.40 * gap * (m - 0.5)) * (0.02 + 0.105 * gap) * (0.26 + 0.45 * m.y + 1.35 * m.x * m.x * m.x * m.x);
+        else V = V * min(1.0, 0.16 / max(length(V), 1e-3)) + 0.05 * away / gap + 0.04 * (m - 0.5);
         state = 2.0;
     }
-    if(P.y < 1.15) state = 4.0;
-    a = c.y >= LIES ? T : vec4(P, state); b = c.y >= LIES ? vec4(W, B1.w) : vec4(V, A1.w);
+    if(state > 1.5 && state < 4.9){
+        bool wet = state > 3.9, piece = state > 2.9 && (!wet || state > 4.2), lies = fract(state) > 0.2 && !wet;
+        float rho = max(S1.w * (piece ? size.x * worn(size, kind, t2) : 0.82 * how.z), 0.004), dq = QUICK * dt, H[3], melt = 0.0, lasts;
+        vec3 there = goal(kind - 2, leaves, lasts);
+        if(!lies){
+            if(kind > 1 && t2 < 0.5 && (!piece || far_)){            // what is under it still pushes: it gets the way that ends in the sea
+                float left_ = lasts - QUICK * t2;
+                V = mix(V, (there - P) / left_ + vec3(0.0, 0.5 * HEAVY * left_, 0.0), t2 + dt >= 0.5 ? 1.0 : 1.0 - exp(-9.0 * dt));
+            }
+            V.y -= HEAVY * dq;
+            P += V * dq * (1.0 + BLOWN * leaf * exp(-t2 / 0.16));    // (the gas is faster than the rock, and carries it for a moment)
+            T = turns(T, W, dq);
+        }
+        for(int j = 0; j < 3 + NIL; j++){ H[j] = height(P.xz + (j == 1 ? vec2(0.03, 0.0) : j == 2 ? vec2(0.0, 0.03) : vec2(0.0)), 0.0); if(j == 0) melt = MELT; }
+        float gap = P.y - rho - H[0], into = 0.0;
+        if(wet){                                                     // under water
+            V = mix(vec3(0.0, -0.11, 0.0), V, exp(-5.0 * dt)); W *= exp(-2.0 * dt);
+            if(P.y < -1.7 * rho) state = 5.0;
+        } else if(lies){ if(gap > 0.03) state -= 0.5; else if(gap > -mix(1.1, 0.38, smoothstep(0.6, 1.8, H[0])) * rho) P.y -= 0.10 * rho * dt; }          // (the ground it lay on is gone; else it settles in the rubble)
+        else if(H[0] < -0.02 && P.y < 0.35 * rho){                   // into the sea
+            S = vec4(P.x, rho, P.z, u_time); S1.x = length(V) * rho / 0.07; S1.y = 1.0;
+            state = piece ? 4.5 : 4.0;
+        } else if(gap < 0.0){
+            if(melt > 0.012){                                        // into the lava: it goes under
+                if(S1.y != 2.0){ S = vec4(P, u_time); S1.x = length(V) * rho / 0.07; S1.y = 2.0; }
+                V = mix(vec3(0.0, -0.045, 0.0), V, exp(-6.0 * dt)); W *= exp(-3.0 * dt);
+                if(P.y + 1.8 * rho < H[0]) state = 5.0;
+            } else {
+                vec3 N = normalize(vec3(H[0] - H[1], 0.03, H[0] - H[2]));
+                P += N * min(-gap * N.y, 0.45 * dt);
+                into = dot(V, N);
+                S1.z = u_time;
+                if(into < 0.0){
+                    vec3 along = V - into * N;
+                    float fast = length(along), back = into < -0.05 ? 0.14 + 0.24 * h.z : 0.0, heavy = smoothstep(0.03, 0.11, rho),
+                          rubs = (piece ? mix(0.55 + 0.95 * h.x * h.x, 0.50 + 0.80 * h.x * h.x, heavy) : 0.42 + 0.50 * m.z * m.z) + 1.8 * smoothstep(2.5, 1.3, H[0]);       // (none comes as far as the houses)
+                    if(into < -0.09){ S = vec4(P - N * rho, u_time); S1.x = -into * rho / 0.012; S1.y = 0.0; }
+                    V = along * max(1.0 - rubs * (1.0 + back) * -into / max(fast, 1e-4), 0.0) - back * into * N;
+                    W = mix(cross(N, V) / rho, W, exp(-14.0 * dt));
+                    if(piece && fast > 0.06 && mod(u_tick, 26.0) < 1.0 && hash21(vec2(g, floor(u_tick / 26.0))) < 0.24) V += N * 0.36 * fast;        // (none of them is round)
+                    if(t2 > 1.0 && dot(V, V) < 9e-4){ state += 0.5; V = W = vec3(0.0); }
+                }
+            }
+        }
+        // the block breaks up: crushed rock soon, a great stone where it first strikes hard. From now on each piece goes by itself
+        if(state > 1.9 && state < 2.1 && (into < -0.17 || (t2 > 0.7 && into < 0.0) || (kind == 0 && t2 > (leaf > 0.5 ? 0.03 + 0.75 * m.y * m.y : 0.15 + 0.9 * m.y)) || (kind == 1 && t2 > 0.25 + 0.8 * m.y) || (kind > 1 && t2 > 0.65 + 0.8 * m.y))){
+            vec3 o = turned(T, home(me.xy, me.z, own, br) - home(B.xy, B.z, own, br));
+            P += o; V += cross(W, o);
+            float left_ = lasts - QUICK * t2;
+            if(far_) V = (there - P) / left_ + vec3(0.0, 0.5 * HEAVY * left_, 0.0);
+            else if(kind == 0 || size.z > 0.5){ if(kind > 1) V *= 0.18 + 0.30 * h.x; V += 0.05 * o / (length(o) + 0.03) + 0.06 * (h - 0.5); W += 3.4 * (h.zxy - 0.5); }
+            state = 3.0;
+        }
+    }
+    a = part == 0 ? vec4(P, state) : part == 1 ? T : S;
+    b = part == 0 ? vec4(V, A1.w) : part == 1 ? vec4(W, B1.w) : S1;
+}
+// What fell into the sea: a cell each for the last ones. Where (x, z), when and how hard; how hot it was, how large, and which way it went.
+void splashes(ivec2 c, inout vec4 a, inout vec4 b){
+    if(c.x >= STEAM){ a = b = vec4(0.0); return; }
+    if(u_tick < 0.5){ a = vec4(0.0, 0.0, -99.0, 0.0); b = vec4(0.0); }
+    for(int n = c.x; n < PIECES + NIL; n += STEAM){
+        ivec2 at = ivec2(n & 511, BLOWS + (n >> 9));
+        vec4 S = cell(at), S1 = cell1(at);
+        if(S1.y != 1.0 || S.w <= a.z || u_time - S.w > 0.1) continue;
+        float hard = clamp(S1.x, 0.25, 1.8);
+        if(u_time - a.z < 5.0 && hard < a.w) continue;
+        vec4 V = cell1(at - ivec2(0, 18)), W = cell1(at - ivec2(0, 9));
+        a = vec4(S.xz, S.w, hard); b = vec4(W.w * exp(-(S.w - V.w) / 9.0), S.y, V.xz);
+    }
+}
+// The soft smoke, a cell each in two rows. The first: where, how large; how fast, since when. The second: how thick, which it is, how much it glows from within, 0 ash 1 dust 2 steam; which way
+// it rolls and how far it has, what it will grow to.
+void puffed(ivec2 c, float dt, inout vec4 a, inout vec4 b){
+    if(c.x >= BURST + RAISED + MIST){ a = b = vec4(0.0); return; }
+    vec4 A = cell(ivec2(c.x, PUFFS)), B = cell1(ivec2(c.x, PUFFS)), K = cell(ivec2(c.x, PUFFS + 1)), L = cell1(ivec2(c.x, PUFFS + 1));
+    int i = c.x;
+    if(i < BURST){                                                   // out of the breaking rock, in fingers: quick at first, and the air stops it
+        A = B = K = L = vec4(0.0);
+        if(IS > WAS && SINCE < 9.0){
+            int finger = i / 5, n = int(u_drops.x);
+            vec3 h = hash33(vec3(finger, 121, n)), g = hash33(vec3(i, 122, n)), o = hash33(vec3(i, 123, n));
+            int b0 = int(floor(WAS + 1e-3)), br = b0 + finger % max(lastOf(IS) - b0 + 1, 1);
+            vec4 f = vec4(0.0, 0.0, 99.0, 0.0);                      // (the crack it comes out of: of a few that chance offers the one that opens first)
+            for(int j = 0; j < 4 + NIL; j++){ vec4 e = told(AT_FAULT, br * FAULTS + int(float(FAULTS) * fract(h.x + 0.2718 * float(j) + 0.008 * g.x))); float s = mod(e.w, 10.0); if(s > WAS && s <= IS && e.z < f.z) f = e; }
+            float t = SINCE - (f.z + 0.10 * float(br) - LEAST) - 0.02 - 0.55 * h.y * h.y - 0.015 * float(i % 5);
+            if(t > 0.0 && t < 8.0){
+                vec2 u = f.xy;
+                vec3 at = vec3(u.x, 0.0, -u.y / OVAL.y), from = vec3(PRESSED[br].x, floors(PRESSED[br])[br] - 0.45, -PRESSED[br].y / OVAL.y);
+                at.y = max(whole(at.xz) + dome(u, lastOf(IS)), floors(u)[br]) - 0.10;
+                vec3 dir = normalize(normalize(at - from) + 0.55 * (h.zxy - 0.5) + 0.12 * (g - 0.5));
+                float k = 4.6, reach = (0.60 + 1.25 * h.z) * (0.20 + 0.80 * float(i % 5) / 4.0) * (0.66 + 0.27 * float(br)), e = exp(-k * t), up = 0.055;
+                A = vec4(at + dir * reach * (1.0 - e) + vec3(0.0, up * t, 0.0) + WIND * 0.8 * t * smoothstep(0.5, 4.0, t), 0.060 + (0.26 + 0.26 * g.z) * (1.0 - exp(-t / 0.60)) + 0.030 * t);
+                B = vec4(dir * reach * k * e + vec3(0.0, up, 0.0), u_time - t);
+                K = vec4(smoothstep(0.0, 0.05, t) * (0.80 + 0.60 * o.x) * exp(-sq(t / (3.0 + 1.6 * o.y))), float(i) + 0.13 * float(n), exp(-t / 0.50), 0.0);
+                L = vec4(atan(dir.x, dir.z), 1.7 * (1.0 - exp(-t / 1.2)) + 0.12 * t, 0.0, 0.0);
+            }
+        }
+    } else if(i < BURST + RAISED){                                   // dust, where a stone strikes or ploughs down the slope: it goes on the way the stone went, runs down the gullies, swells, thins and is gone
+        float t = u_time - B.w, lasts = L.w;
+        if(u_tick < 0.5){ A = K = L = vec4(0.0); B = vec4(0.0, 0.0, 0.0, -99.0); t = 99.0; lasts = 1.0; }
+        if(t > 0.72 * lasts || K.x < 0.01){                          // it is free: does one of its stones raise some now?
+            float best = 0.0;
+            for(int n = i - BURST; n < PIECES + NIL; n += RAISED){
+                ivec2 at = ivec2(n & 511, BLOWS + (n >> 9));
+                vec4 S = cell(at), S1 = cell1(at);
+                if(S1.z < u_time - 0.02 || S1.y > 0.5) continue;
+                vec4 R = cell(at - ivec2(0, 18)), V = cell1(at - ivec2(0, 18));
+                float hits = u_time - S.w < 0.02 ? 0.35 + S1.x : 0.0, rolls = smoothstep(0.10, 0.45, length(V.xyz)) * 0.6 * step(0.985, hash21(vec2(n, u_tick))), rho = S1.w * (R.w < 2.9 ? 0.82 * told(AT_BLOCK + 1, int(told(AT_PIECE, n).w + 0.5)).z : told(AT_SIZE, n).x), much = max(hits, rolls) * rho / 0.05;
+                if(R.w < 1.9 || R.w > 3.4 || much < max(best, 0.10)) continue;
+                best = much;
+                vec3 h = hash33(vec3(n, 124, u_tick));
+                float big = min(much, 2.2);
+                A = vec4(R.xyz - vec3(0.0, 0.5 * rho, 0.0), 0.7 * rho + 0.012);
+                B = vec4(0.45 * V.xyz * vec3(1.0, 0.3, 1.0) + vec3(0.0, 0.035 + 0.03 * h.x, 0.0), u_time);
+                K = vec4(0.0, float(n) + 97.0 * h.y, 0.0, 1.0);
+                L = vec4(atan(V.x, V.z), 0.0, 0.055 + 0.075 * h.z + 0.095 * sqrt(big), 2.6 + 2.6 * h.y + 1.2 * big);
+                t = 0.0; lasts = L.w;
+            }
+        }
+        if(t < lasts && A.w > 0.0){
+            float H0 = height(A.xz, 0.0);
+            vec2 down = vec2(H0 - height(A.xz + vec2(0.05, 0.0), 0.0), H0 - height(A.xz + vec2(0.0, 0.05), 0.0)) / 0.05;
+            vec3 want = vec3(0.26 * down / (1.0 + 0.6 * length(down)), 0.0).xzy * smoothstep(1.0, 0.45, t / lasts) + WIND * 0.7 * smoothstep(0.3, 1.0, t / lasts) + vec3(0.0, 0.030 * smoothstep(0.2, 0.8, t / lasts), 0.0);
+            B.xyz += (want - B.xyz) * (1.0 - exp(-1.9 * dt));
+            A.xyz += B.xyz * dt;
+            A.y = max(A.y, H0 + 0.28 * A.w);
+            A.w += dt * ((L.z - A.w) * 0.9 + 0.010);
+            K.x = smoothstep(0.0, 0.10, t) * (0.55 + 0.50 * fract(7.3 * K.y)) * exp(-sq(1.75 * t / lasts)) * smoothstep(1.0, 0.8, t / lasts);
+            L.y += dt * (0.9 * length(B.xyz) / max(A.w, 0.03) + 0.05);
+        } else K.x = A.w = 0.0;
+    } else {                                                         // over the sea: the spray that hangs in the air, and steam, the more the hotter it was
+        int n = i - BURST - RAISED;
+        bool low = n >= STEAM;                                       // (a tall one out of the middle, and one that lies wide on the water)
+        vec4 s = cell(ivec2(n % STEAM, SPLASH)), s1 = cell1(ivec2(n % STEAM, SPLASH));
+        float t = u_time - s.z, big = sqrt(s.w) * (0.7 + 6.0 * s1.y);
+        A = B = K = L = vec4(0.0);
+        if(t > 0.0 && t < 11.0){
+            vec3 h = hash33(vec3(i, floor(7.0 * s.z), 125));
+            A = low ? vec4(s.x, big * 0.030 + 0.004 * t, s.y, big * (0.050 + 0.150 * (1.0 - exp(-t / 1.0)) + 0.014 * t))
+                    : vec4(s.x, big * (0.020 + 0.120 * (1.0 - exp(-t / 0.55))) + 0.006 * t, s.y, big * (0.030 + 0.085 * (1.0 - exp(-t / 0.9)) + 0.012 * t));
+            A.xyz += (WIND * 0.6 + vec3(0.010 * (h.x - 0.5), 0.0, 0.0)) * t * smoothstep(0.0, 5.0, t);
+            B = vec4(0.0, 0.0, 0.0, s.z);
+            K = vec4(smoothstep(0.0, 0.22, t) * (low ? 1.3 : 1.7) * (0.70 + 0.5 * s1.x) * (0.22 + 0.78 * exp(-t / 1.5)) * exp(-sq(t / (4.0 + 4.0 * s1.x))), float(i) + 31.0 * h.y, 0.0, 2.0);
+            L = vec4(TAU * h.z, 0.25 * t, 0.0, 0.0);
+        }
+    }
+    bool first = c.y == PUFFS;
+    a = first ? A : K; b = first ? B : L;
 }
 void tick(ivec2 c, out vec4 a, out vec4 b){
     a = cell(c); b = cell1(c);
     wound(u_drops.y + u_late); wells(cell(ivec2(8, 38)).x); FIRST = cell(ivec2(10, 0)).x;
-    float dt = u_tick_dt, age = u_drop_age + u_late, calm = 1.0 - smoothstep(0.0, 0.5, u_build);
+    float dt = u_tick_dt, age = u_drop_age + u_late, calm = 1.0 - smoothstep(0.0, 0.5, u_build), bursts = IS > WAS ? smoothstep(0.0, 0.28, SINCE) : 1.0, over = 1.0 - 0.74 * cell(ivec2(14, 0)).x;          // (bursts: at a main drop the fire is in the cracks first, then in the crater)
     if(c.y == 0){
         b = vec4(0.0);
         if(c.x == 0){
             vec4 m = u_tick < 0.5 ? vec4(0.0, 0.0, 0.2, 0.3) : a;
             float low = specSoft(0.075, 0.0, 2.2), press = sq(u_build) * (0.70 + 0.30 * sin(u_time * (9.0 + 22.0 * u_build)));    // while a drop builds the crater is a boiler
-            float jet = (0.06 + 0.42 * sq(u_level) + 0.10 * u_energy + 0.26 * low * low) * calm + 0.86 * u_drop * (0.70 + 0.30 * exp(-max(age, 0.0) / 6.0) + 0.30 * sq(u_level));
+            float jet = (0.06 + 0.42 * sq(u_level) + 0.10 * u_energy + 0.26 * low * low) * calm + 0.86 * u_drop * (0.25 + 0.75 * bursts) * (0.70 + 0.30 * exp(-max(age, 0.0) / 6.0) + 0.30 * sq(u_level));
             float heat = 0.20 + 0.24 * calm + 0.50 * sq(u_level) * calm + 0.26 * KICK * (0.3 + 0.7 * u_big) + 0.62 * u_drop + 0.55 * press;
             if(u_drop > 0.5 && fract(m.y) < 0.25) m.y = floor(m.y) + 1.5; else if(u_drop < 0.1) m.y = floor(m.y);          // y counts the drops (a half: we are in one)
             m.x += dt * (u_drop - m.x) * (u_drop > m.x ? 1.5 : 0.45);
-            m.z += dt * (jet - m.z) * (jet > m.z ? 9.0 : 1.4);
-            m.w += dt * (heat - m.w) * (heat > m.w ? 16.0 : 1.6);
+            jet *= (1.0 - HOLDS) * over; heat *= (1.0 - 0.60 * HOLDS) * (0.35 + 0.65 * over);
+            m.z += dt * (jet - m.z) * (jet > m.z ? 9.0 : mix(1.4, 11.0, HOLDS));
+            m.w += dt * (heat - m.w) * (heat > m.w ? mix(6.0, 16.0, bursts) : mix(1.6, 7.0, HOLDS));
             a = m;
         } else if(c.x == 1){
             float now = 0.14 + 1.70 * u_level * u_level + 0.20 * u_level + 0.45 * sq(u_build), beat = KICK * (0.42 + 0.58 * u_big);
@@ -511,21 +816,40 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
             a = vec4(u_tick > 0.5 && (WAS >= at || (IS >= at && SINCE > 0.7 + 0.5 * hash11(float(c.x)))) ? a.x + dt : 0.0, 0.0, 0.0, 0.0);
         } else if(c.x == 10){
             vec2 low = vec2(0.0, 0.5);
-            for(int n = 0; n < 20 + NIL; n++){ vec2 u = site(vec2(cellOf(n).xy)); if(strength(u).x < 2.0 && u.y > low.y) low = u; }
+            for(int n = 0; n < CELLS + NIL; n++){ vec2 u = told(0, n).xy; if(told(1, n).x < 2.0 && u.y > low.y) low = u; }
             float i, x = gully(vec2(low.x, -low.y), length(low), i);
             a = vec4(i, x, low);
-        } else if(c.x == 11){                                        // the weakest cell of the last break and of the next one, so that a break begins on the very frame of its drop
-            vec2 least = vec2(9.0);
-            for(int n = 0; n < CELLS + NIL; n++){ ivec3 w = cellOf(n); float s = strength(site(vec2(w.xy)))[w.z]; if(s > WAS && s <= IS) least.x = min(least.x, s); else if(s > IS && s <= NEXT) least.y = min(least.y, s); }
+        } else if(c.x == 11){                                        // when the first cell goes of all that the last main drop took, and of those the next one will: so that a break begins on the very frame of its drop
+            vec2 least = vec2(99.0);
+            for(int n = 0; n < CELLS + NIL; n++){
+                vec3 s = told(1, n).xyz, t = told(2, n).xyz + vec3(0.0, 0.10, 0.20);
+                for(int j = 0; j < 3; j++){ if(s[j] > WAS && s[j] <= IS) least.x = min(least.x, t[j]); if(s[j] > IS && s[j] <= NEXT) least.y = min(least.y, t[j]); }
+            }
             a = vec4(least, IS, 0.0);
+        } else if(c.x == 12 || c.x == 13){                           // where in the picture there is soft smoke (12: about the mountain, 13: over the sea), as x / z and y / z from where we stand
+            a = vec4(9.0, 9.0, -9.0, -9.0); EYEAT = standsAt(u_time);
+            for(int n = c.x == 12 ? 0 : BURST + RAISED; n < (c.x == 12 ? BURST + RAISED : BURST + RAISED + MIST) + NIL; n++){
+                vec4 at = cell(ivec2(n, PUFFS));
+                if(at.w <= 0.0 || cell(ivec2(n, PUFFS + 1)).x < 0.004) continue;
+                vec3 e = at.xyz + vec3(AT.x, 0.0, AT.z) - EYEAT;
+                if(e.z < 0.6) continue;
+                float wide = at.w * (c.x == 12 ? 2.5 : 1.15) + 0.02;     // (they are drawn out the way they go)
+                a = vec4(min(a.xy, (e.xy - wide) / (e.z - min(wide, 0.5))), max(a.zw, (e.xy + wide) / (e.z - min(wide, 0.5))));
+            }
+        } else if(c.x == 14){                                        // the last main drop's own part is over and the song has grown quiet, or it ends: the fire goes down, and there is time to look at what is left
+            float quiet = 1.0 - smoothstep(0.22, 0.55, u_energy), last = u_drops.z > 0.5 && u_drops.x > u_drops.z - 0.5 && u_drop < 0.55 && SINCE > 5.0 ? 1.0 : 0.0, want = max(last * quiet, smoothstep(13.0, 9.0, u_dur - u_time));
+            a = vec4(a.x + dt * (want - a.x) * (want > a.x ? 0.9 : 0.5), 0.0, 0.0, 0.0);
+        } else if(c.x == 15){                                        // when something last fell into the sea
+            a = vec4(-99.0, 0.0, 0.0, 0.0);
+            for(int n = 0; n < STEAM + NIL; n++) a.x = max(a.x, cell(ivec2(n, SPLASH)).z);
         } else a = vec4(0.0);
         return;
     }
     if(c.y == 1){                                                    // the launches: written once, and then only read
         if(c != slot(u_time)) return;
         vec3 l = vec3(specSoft(0.10, 0.0, 2.4), specSoft(0.33, 0.0, 2.4), specSoft(0.60, 0.0, 2.4));
-        a = vec4((0.16 + 0.95 * l * l) * (0.40 + 0.60 * u_energy) * calm, u_drop * (1.0 + 0.35 * exp(-max(age, 0.0) / 5.0)) + 2.0 * kindOf(cell(ivec2(0, 0)).y));
-        b = vec4(u_energy, u_level, u_big, calm);
+        a = vec4((0.16 + 0.95 * l * l) * (0.40 + 0.60 * u_energy) * calm * (1.0 - HOLDS) * over, min(u_drop * bursts * (1.0 + 0.35 * exp(-max(age, 0.0) / 5.0)), 1.9) + 2.0 * kindOf(cell(ivec2(0, 0)).y));
+        b = vec4(u_energy, u_level, u_big, over);
         return;
     }
     if(c.y == 2){                                                    // the billows
@@ -548,6 +872,11 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
         b = vec4(e + 16.0 * hurt, (0.55 + 1.15 * fract(17.0 * h.z)) * log(wide(y - over) / wide(0.0)) + 0.35 * over, turn, strong / (1.0 + pow(t / 15.0, 4.2)) * smoothstep(OLD, 0.7 * OLD, t));        // the air it takes in thins it, slowly at first
         return;
     }
+    if(c.y >= CRACKS){ cracking(c, a, b); return; }
+    if(c.y >= MAP){ breaking(c, a, b); return; }
+    if(c.y >= PUFFS){ puffed(c, dt, a, b); return; }
+    if(c.y >= ROCKS){ rocks(c, dt, a, b); return; }
+    if(c.y == SPLASH){ splashes(c, a, b); return; }
     b = vec4(0.0);
     if(c.y == 37){                                                   // x and z where the left and the right wave are, y and w how fast they go: they follow the sound within three frames, and flow
         if(c.x >= int(WAVE)){ a = vec4(0.0); return; }
@@ -569,8 +898,6 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
         a.x += dt * (l - a.x) * (l > a.x ? 30.0 : 6.0);
         return;
     }
-    if(c.y > DUSTY){ breaking(c, a, b); return; }
-    if(c.y > 39){ rocks(c, dt, a, b); return; }
     if(c.y < 3 || c.y >= 3 + int(RIVERS)){ a = vec4(0.0); return; }
     float i = float(c.y - 3), down = (float(c.x) + 0.5) * u_sim_size.z * LONG, f = pitchOf(i);
     vec4 m = a, up = cell(c - ivec2(1, 0));
@@ -591,69 +918,102 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
     b.yzw = spill(mod(i - FIRST + 4.0, RIVERS), RIM + down);                             // the way of the flood in this gully, if there is one
 }
 #elif defined(WF_SOLID_VERTEX)
-in vec4 a_0;                                                         // which piece, and which way the corner lies from its middle
-out vec3 at_, own_;
-out vec2 rock_;                                                      // x: 1 where it was the mountain's skin, 0 where it broke; y: how hot the break is
+in vec4 a_0, a_1;                                                    // a corner: its place in the rock (u, and how far up), which piece; and what its face is: 0 broken, 1 the mountain's skin, 2 where it lay on what stays
+out vec3 at_;                                                        // where it is, and where it was; w: how far up in its rock
+out vec4 home_;
+out vec4 rock_;                                                      // what its face is; how hot the break is now; how high it lies on its stone, -1 to 1; seconds since it went
+flat out vec4 turn_;
+flat out ivec3 cell_;                                                // whose rock it was: cell, break; 1: it lies
 void main(){
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    at_ = own_ = vec3(0.0); rock_ = vec2(0.0);
+    at_ = vec3(0.0); home_ = vec4(0.0); rock_ = vec4(0.0); turn_ = vec4(0.0, 0.0, 0.0, 1.0); cell_ = ivec3(0);
 #ifndef WF_SHADE
-    int g = int(a_0.x + 0.5), n = g / EACH, j = g - n * EACH, slab;
-    ivec2 c = ivec2(g & 511, ROCKS + (g >> 9));
+    int g = int(a_0.w + 0.5);
+    ivec2 c = ivec2(g & 511, ROCKS + (g >> 9)), nine = ivec2(0, 9);
     vec4 A = texelFetch(u_sim, c, 0);
-    if(A.w < 0.5 || A.w > 3.5) return;
+    if(A.w < 0.5 || A.w > 4.9) return;
     setup();
-    vec4 A1 = texelFetch(u_sim1, c, 0), T = texelFetch(u_sim, c + ivec2(0, LIES - ROCKS), 0), B1 = texelFetch(u_sim1, c + ivec2(0, LIES - ROCKS), 0), K = texelFetch(u_sim, ivec2(n, 40), 0), L = texelFetch(u_sim1, ivec2(n, 40), 0);
-    float high = K.z - K.w, r = 0.5, skin = 0.0;
-    vec3 own = pieceAt(n, float(j), high), mid = slabOf(n, own, high, slab), d = a_0.yzw;
-    // out from its middle to the first of its faces: those to the other pieces of the cell,
-    for(int k = 0; k < EACH + NIL; k++) if(k != j){ vec3 o = pieceAt(n, float(k), high) - own; float x = dot(d, o); if(x > 1e-5) r = min(r, 0.5 * dot(o, o) / x); }
-    // to the cells beside it,
-    ivec3 whose = cellOf(n);
-    vec2 us = vec2(own.x, -OVAL.y * own.z), ud = vec2(d.x, -OVAL.y * d.z), lean = whose.z == 0 ? vec2(0.0, -0.55) : whose.z == 1 ? vec2(0.34, -0.66) : vec2(0.0, -0.60);
-    for(int k = 0; k < 9 + NIL; k++) if(k != 4){ vec2 o = site(vec2(whose.xy + ivec2(k % 3 - 1, k / 3 - 1))) - K.xy; float x = dot(ud, o); if(x > 1e-5) r = min(r, (0.5 * dot(o, o) - dot(us, o)) / x); }
-    // the new ground below it and the old one above
-    float down = d.y - dot(lean, ud), up = d.y - dot(L.xy, ud);
-    if(down < -1e-4) r = min(r, (dot(lean, us) - own.y) / down);
-    if(up > 1e-4){ float x = (high + dot(L.xy, us) - own.y) / up; if(x < r){ r = x; skin = 1.0; } }
-    r = max(r, 0.0) * (0.98 - 0.20 * tnoise(vec3(d * 2.3 + float(g) * 1.7)) * (1.0 - skin));
-    r *= 1.0 - 0.30 * smoothstep(0.25, 2.2, u_time - A1.w) * step(1.5, A.w);          // (it crumbles as it goes: what is left of it is the hard middle)
-    float round2 = 0.82 * pow(0.091 * high / float(EACH), 0.3333);
-    if(A.w > 1.5) r = mix(r, round2 * (1.0 - exp(-r / round2)) * 1.25, smoothstep(0.0, 0.8, u_time - A1.w));
-    if(A.w > 1.5) r *= smoothstep(1.15, 2.7, A.y);                   // (and wears down as it rolls: none comes to the woods)
-    own_ = r * d;
-    vec3 V = A.w > 2.5 ? vec3(0.0) : A1.xyz;
-    T = turns(T, A.w > 2.5 ? vec3(0.0) : B1.xyz, u_ahead);
-    at_ = A.xyz + V * u_ahead + turned(T, own_ + (A.w < 1.5 ? own - mid : vec3(0.0))) + vec3(AT.x, 0.0, AT.z);
-    rock_ = vec2(skin, B1.w * exp(-max(u_time - A1.w, 0.0) / 9.0));
+    vec4 A1 = texelFetch(u_sim1, c, 0), B1 = texelFetch(u_sim1, c + nine, 0), S1 = texelFetch(u_sim1, c + 2 * nine, 0), me = told(AT_PIECE, g), size = told(AT_SIZE, g);
+    int k = int(me.w + 0.5);
+    vec4 B = told(AT_BLOCK, k), how = told(AT_BLOCK + 1, k);
+    int whose = int(how.w + 0.5);
+    cell_ = ivec3(whose % CELLS, whose / CELLS, fract(A.w) > 0.2 && A.w < 3.9 ? 1 : 0);
+    vec3 was = home(a_0.xy, a_0.z, cell_.x, cell_.y);
+    home_ = vec4(was, a_0.z);
+    float age = u_time - A1.w, rho;
+    if(A.w < 1.5){                                                   // with its plate
+        vec3 hinge, to, w, v;
+        lifted(int(B.w + 0.5), cell_.y, age, turn_, hinge, to, w, v);
+        at_ = hinge + to + turned(turn_, was - hinge);
+        rho = 0.3;
+    } else {
+        bool piece = A.w > 2.9 && (A.w < 3.9 || A.w > 4.2), lies = fract(A.w) > 0.2 && A.w < 3.9;
+        vec3 r = was - (piece ? home(me.xy, me.z, cell_.x, cell_.y) : home(B.xy, B.z, cell_.x, cell_.y));
+        rho = max(S1.w * (piece ? size.x : how.z), 0.004);
+        if(piece){ float l = length(r), most = 1.45 * rho; r *= 0.96 * worn(size, int(how.y + 0.5), age - how.x) * (l > most ? (most + 0.35 * (l - most)) / l : 1.0); }          // (its thinnest corners are the first to go)
+        turn_ = turns(texelFetch(u_sim, c + nine, 0), lies ? vec3(0.0) : B1.xyz, QUICK * u_ahead);
+        r = turned(turn_, r);
+        at_ = A.xyz + (lies ? vec3(0.0) : A1.xyz * QUICK * u_ahead * (1.0 + BLOWN * (1.0 - told(AT_PLATE + 1, int(B.w + 0.5)).y) * exp(-max(age - how.x, 0.0) / 0.16))) + r;
+        rock_.z = clamp(r.y / rho, -1.0, 1.0);
+    }
+    at_ += vec3(AT.x, 0.0, AT.z);
+    rock_.x = a_1.x; rock_.y = B1.w * exp(-max(age, 0.0) / (5.0 + 60.0 * rho)); rock_.w = age;
     vec3 e = at_ - EYEAT;
     vec2 p = vec2(e.x * FLIP, e.y) * FOC / e.z + vec2(0.0, HZ);
-    gl_Position = vec4(p.x * u_res.y / u_res.x * e.z, p.y * e.z, 1.2222 * e.z - 8.8889, e.z);
+    gl_Position = vec4(p.x * u_res.y / u_res.x * e.z, p.y * e.z, 1.02532 * e.z - 1.01266, e.z);
     gl_Position.xy -= 2.0 * u_jitter / u_res * e.z;
 #endif
 }
 #elif defined(WF_SOLID_FRAGMENT)
-in vec3 at_, own_;
-in vec2 rock_;
+in vec3 at_;
+in vec4 home_, rock_;
+flat in vec4 turn_;
+flat in ivec3 cell_;
 layout(location = 0) out vec4 light_;
 layout(location = 1) out vec4 far_;
 void main(){
     setup();
-    vec3 n = normalize(cross(dFdx(at_), dFdy(at_)) + 1e-9), d = at_ - EYEAT, moon = normalize(MOONWAY), lit = moonlight();
-    float t = length(d);
+    vec3 n = normalize(cross(dFdx(at_), dFdy(at_)) + 1e-9), d = at_ - EYEAT, moon = normalize(MOONWAY), lit = moonlight(), glow = vec3(0.0);
+    float t = length(d), age = max(rock_.w, 0.0), hollow = 1.0;
     d /= t;
     if(dot(n, d) > 0.0) n = -n;
-    vec4 g = textureLod(u_billow, own_ * 2.9 + 0.3, 0.0), f = textureLod(u_billow, own_ * 9.0 + 0.7, 0.0);
-    n = normalize(n + 0.55 * (g.gba - vec3(0.46, 0.42, 0.5)) + 0.40 * (f.gba - vec3(0.46, 0.42, 0.5)));
-    vec3 alb = mix(vec3(0.014 + 0.026 * g.a) * mix(vec3(1.0), night(), 0.25), vec3(0.024 + 0.040 * g.a) * mix(vec3(1.0), night(), 0.18), rock_.x);
-    vec3 col = alb * lit * (3.0 * pow(sat(dot(n, moon)), 1.35) + 0.030) + alb * night() * 0.10 * (0.45 + 0.55 * n.y);
+    vec3 v = home_.xyz, alb;
+    vec4 g = textureLod(u_billow, v * 4.6 + 0.3, 0.0), f = textureLod(u_billow, v * 14.0 + 0.7, 0.0);
+    bool old = rock_.x > 0.5 && rock_.x < 1.5;                       // the mountain's own skin, or what an earlier break had left there
+    vec3 strong = told(1, cell_.x).xyz;
+    bool skin = old && (cell_.y == 0 || strong.x > 8.0) && (cell_.y < 2 || strong.y > 8.0);
+    float px = 1.0 / (FOC * 0.5 * u_res.y);
+    if(skin){                                                        // as it lay there, turned with the plate or the stone that it is on
+        MOVED = true; NOWAT = at_; TURNED = turn_; GONE_ = age;
+        IS = NEXT = SWELL = SANK = 0.0;
+        light_ = vec4(rock(v + vec3(AT.x, 0.0, AT.z), d, t, px), 1.0);
+        far_ = vec4(t, 0.0, 0.0, 1.0);
+        return;
+    } else {
+        vec4 finest = textureLod(u_billow, v * 41.0 + 0.2, 0.5);
+        n = normalize(n + 0.28 * (g.gba - vec3(0.46, 0.42, 0.5)) + 0.36 * (f.gba - vec3(0.46, 0.42, 0.5)) + 0.30 * (finest.gba - vec3(0.46, 0.42, 0.5)));
+        float lies = tnoise(vec3(34.0 * v.y + 3.0 * g.a, 2.0, 5.0)) + 0.5 * tnoise(vec3(90.0 * v.y + 3.0 * g.a, 7.0, 1.0));
+        alb = vec3(0.017 + 0.018 * g.a + 0.018 * lies + 0.012 * finest.g) * mix(vec3(1.0), night(), 0.22);
+        hollow = 0.72 + 0.28 * smoothstep(0.66, 0.34, 0.5 * g.g + 0.5 * f.g);
+    }
+    float under = 0.55 + 0.45 * smoothstep(-0.9, 0.5, rock_.z);      // (its lower side is dark)
+    vec3 col = alb * lit * (3.0 * pow(sat(dot(n, moon)), 1.35) * (0.30 + 0.70 * hollow) + (cell_.z > 0 ? 0.100 : 0.045) * hollow) * under + alb * night() * 0.10 * (0.45 + 0.55 * n.y) * hollow;
     vec3 fire = vec3(AT.x, 0.26 + 1.1 * FOUNT, AT.z) + ORG - at_;
     float a = dot(fire, fire);
-    col += alb * molten(0.74) * HEAT * NOW * (0.4 + 0.6 * FOUNT) * 13.0 * sat(0.10 + dot(n, fire / sqrt(a))) / (0.30 + a);
-    // where it broke it glows: the cracks in it longest
-    float seam = smoothstep(0.60, 0.30, 0.6 * g.g + 0.4 * f.g), hot = rock_.y * (1.0 - rock_.x), h = hot * (0.52 + 0.62 * seam);
-    col += molten(h) * (3.4 * h * h * h + 0.30 * h * h) * step(0.02, h);
-    light_ = vec4(air(col, at_, d, t), 1.0);
+    col += alb * molten(0.74) * HEAT * NOW * (0.4 + 0.6 * FOUNT) * 13.0 * sat(0.10 + dot(n, fire / sqrt(a))) / (0.30 + a) * (0.30 + 0.70 * hollow);
+    // what burst it open lights it from below for a moment, and the lake after that
+    vec3 low = vec3(AT.x + PRESSED[cell_.y].x, floors(PRESSED[cell_.y])[cell_.y] - 0.10, AT.z - PRESSED[cell_.y].y / OVAL.y) - at_;
+    float e = dot(low, low);
+    col += (alb + 0.008) * molten(0.66) * (2.6 * exp(-age / 0.55) + 0.5 * NOW * exp(-age / 9.0)) * sat(0.05 + dot(n, low / sqrt(e))) / (0.10 + 2.2 * e);
+    // where it broke it glows, in its cracks longest. Its skin does not: the dark side of a stone stays dark
+    if(!old){
+        vec4 c1 = textureLod(u_billow, v * 1.7 + 0.13, 0.0);
+        float thin = 0.010 + 0.050 * rock_.y * rock_.y, vein = max(smoothstep(thin, 0.2 * thin, abs(c1.a - 0.5)), 0.8 * smoothstep(1.6 * thin, 0.2 * thin, abs(g.a - 0.5))), deep_ = sat(1.10 - 1.25 * home_.w),
+              hot = rock_.y * max(0.62 * deep_ * (0.75 + 0.5 * f.a), (0.55 + 0.40 * deep_) * vein * smoothstep(0.10, 0.45, rock_.y + 0.3 * deep_));
+        glow += molten(min(hot, 0.84)) * (2.0 * hot * hot * hot + 0.25 * hot * hot) * step(0.02, hot);
+    }
+    if(cell_.z > 0) col *= mix(0.22, 1.0, smoothstep(0.5, 1.7, at_.y));          // (low down it lies among the trees)
+    light_ = vec4(air(col + glow, at_, d, t), 1.0);
     far_ = vec4(t, 0.0, 0.0, 1.0);
 }
 #else
@@ -661,6 +1021,7 @@ void main(){
 // ------------------------------------------------------------------------------------------------ what flies
 // A clot that left the crater t seconds ago with speed v: its weight, the air that holds it back (drag: how much of its speed is gone in a second; a bomb hardly
 // feels it, a spatter hangs in it) and the wind, all worked out. It falls on the slope, and rolls on down as it cools. rests: how long since it fell.
+// (t runs a tenth faster than the clock for all that is thrown: QUICK)
 float FALLS = PULL;                                                  // (a kick's burst is lighter work: see particle())
 vec3 flown(vec3 v, float drag, float t){
     vec3 end = WIND * min(1.0, 2.0 * drag) - vec3(0.0, FALLS / drag, 0.0);
@@ -669,7 +1030,7 @@ vec3 flown(vec3 v, float drag, float t){
 bool thrown(vec3 v, float drag, float t, float roll, bool lies, inout vec3 P, out float rests){       // lies: it is on the ground at P.xz (all by one loop: the slope's height is long to compile)
     float a = 0.0, b = t, m = t, now_ = IS, since_ = SINCE, hurt_ = HURT;
     // what left the crater before the last break flies as it would have, over the ground of then. Did it lie on rock that is gone, it went with it
-    bool old = !lies && t > SINCE && IS > WAS;
+    bool old = !lies && t > QUICK * SINCE && IS > WAS;
     if(old){ IS = WAS; SINCE = 60.0; HURT = WAS; BEFORE = true; }
     rests = 0.0;
     for(int k = 0; k < 15 + NIL; k++){
@@ -727,10 +1088,9 @@ Bolt bolt(int n){                                                    // two to a
     l.on *= (0.50 + 0.90 * (1.0 - h.z)) * loud;
     return l;
 }
-vec3 spark_(){ return mix(vec3(0.72, 0.80, 1.0), night() / max(luma(night()), 0.05) * 0.75, 0.22); }
 
 #ifdef WF_VERTEX
-const int FOUNTAIN = 200000, BEATS = 12 * 6500, BLAST = 56000, BOMBS = 44 * 420, EMBERS = 40000, HOUSES = 126 + 294 + 640, SNARES = 8 * 900, LANDED = 12 * 26;
+const int FOUNTAIN = 200000, BEATS = 12 * 6500, BLAST = 56000, BOMBS = 44 * 420, EMBERS = 40000, HOUSES = 126 + 294 + 640, SNARES = 8 * 900, LANDED = 12 * 26, JETS = 14 * 270, SPRAY = STEAM * 2450;
 
 // How far a jagged way from (0,0,0) to (1,0,0) has come at x: broken near its middle again and again, each half as the whole, and a little straighter each time.
 // seg: how long the way is there for its share of x.
@@ -816,10 +1176,10 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         t = u_time - hit.y - 0.03 * g.z;
         if(t < 0.0 || t > 1.6 || h.z > 0.15 + 1.1 * hit.z) return;
         size = clot(h.y); drag = 2.9;
-        v = normalize(vec3(k % 2 == 0 ? 1.0 : -1.0, 0.16 + 0.62 * way.y + 0.10 * g.y, 0.9 * (way.x - 0.5) + 0.10 * (g.x - 0.5))) * (1.5 + 2.2 * hit.z) * (0.45 + 0.55 * way.z) * (0.25 + 0.75 * sqrt(h.x));
+        v = normalize(vec3((k % 2 == 0 ? 1.0 : -1.0) * (0.8 + 0.5 * h.x), 0.60 + 0.75 * way.y + 0.55 * g.y, 0.9 * (way.x - 0.5) + 0.45 * (g.x - 0.5))) * (1.2 + 1.7 * hit.z) * (0.45 + 0.55 * way.z) * (0.20 + 0.80 * sqrt(h.x));
         FALLS = 0.55;
         ORIGIN = mouth(hurtAt(t));
-        P = flown(v, drag, t) + vec3(0.0, 0.20, 0.0);
+        P = flown(v, drag, QUICK * t) + vec3(0.0, 0.20, 0.0);
         way_ = 2; hot = 1.12 * exp(-t / 0.95); power = 2.3;
         core_ = vec3(0.0, 0.14, 1.0);
     } else if(extra >= SNARES && extra < SNARES + LANDED){           // where a large piece of a kick falls the ground round it is lit for a moment
@@ -831,11 +1191,54 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         vec4 was = texelFetch(u_sim1, slot(u_time - t), 0), now_ = texelFetch(u_sim, slot(u_time - t), 0);
         now_.w -= 2.0 * floor(0.5 * now_.w);
         vec3 h = hash33(vec3(n, 35.0, who)), g = hash33(vec3(n, 36.0, who)), all = hash33(vec3(who, 34.0, 7.0));
-        float heavy = sat(beat.y * (0.50 + 0.60 * was.x) + 0.10 * now_.w), lean = 0.12 + (0.55 + 0.75 * heavy) * h.y, a = TAU * g.x;
+        float heavy = sat(beat.y * (0.50 + 0.60 * was.x) + 0.10 * now_.w) * was.w, lean = 0.12 + (0.55 + 0.75 * heavy) * h.y, a = TAU * g.x;
         if(h.z > 0.25 + 0.95 * heavy) return;
         drag = 0.55 + 0.35 * h.x;
         v = normalize(vec3(cos(a) * lean + 0.35 * (all.x - 0.5), 1.0, sin(a) * lean + 0.25 * (all.y - 0.5))) * (0.62 + 0.95 * heavy) * (0.55 + 0.45 * g.y);
         FALLS = 0.52; roll = 0.5 * g.z; way_ = 4; size = 0.062 + 0.03 * g.y;
+    } else if(extra >= SNARES + LANDED && extra < SNARES + LANDED + JETS){          // the last two seconds before a main drop: gas hisses out of the cracks, here and there, oftener and oftener, and stops
+        int n = (extra - SNARES - LANDED) / 270, k = (extra - SNARES - LANDED) % 270;
+        if(NEXT <= IS || AHEAD > 2.5 || AHEAD < 0.0) return;
+        int b0 = int(floor(IS + 1e-3)), br = b0 + n % max(lastOf(NEXT) - b0 + 1, 1);
+        vec4 f = told(AT_FAULT, br * FAULTS + int(float(FAULTS) * hash21(vec2(n, 141.0 + IS))));
+        float strong = mod(f.w, 10.0);
+        vec3 h = hash33(vec3(k, 142.0, n)), g = hash33(vec3(k, 143.0, n));
+        t = 0.62 * fract(h.x + u_time / 0.62) + 0.3 * drawn;
+        float then = AHEAD + t, puff_ = hash21(vec2(n, floor(then / 0.17) + 151.0));          // (when it left; each jet comes in puffs of its own)
+        if(strong <= IS || strong > NEXT || t < 0.0 || then < 0.24 || puff_ > 0.25 + 0.60 * smoothstep(2.4, 0.5, then)) return;
+        vec3 at = vec3(f.x, 0.0, -f.y / OVAL.y), from = vec3(PRESSED[br].x, floors(PRESSED[br])[br] - 0.60, -PRESSED[br].y / OVAL.y);
+        at.y = max(whole(at.xz) + SWELL * dome(f.xy, lastOf(NEXT)), floors(f.xy)[br]);
+        vec3 dir = normalize(normalize(at - from) + vec3(0.0, 0.75, 0.0) + 0.6 * (hash33(vec3(n, 144.0, 1.0)) - 0.5));
+        P = at + (dir + (0.16 + 1.1 * t) * (g - 0.5)) * (0.30 + 0.34 * hash21(vec2(n, floor(then / 0.17) + 171.0))) * (0.25 + 0.75 * h.y) * (1.0 - exp(-6.0 * t)) + vec3(0.0, 0.03 * t, 0.0);
+        way_ = 6; size = 0.0022 + 0.0190 * t;
+        light = mix(moonlight() * 0.45 + molten(0.45) * 0.25, molten(0.72) * 1.5, exp(-t / 0.10)) * 0.42 * smoothstep(0.62, 0.20, t) * smoothstep(2.4, 1.2, then);
+    } else if(extra >= SNARES + LANDED + JETS){                      // a stone falls into the sea: a crown of water, then a column out of its middle, and both fall back. Every third drop is seen in the water below as well
+        int e = extra - SNARES - LANDED - JETS, n = e / 2450, k = e % 2450;
+        vec4 s = texelFetch(u_sim, ivec2(n, SPLASH), 0), s1 = texelFetch(u_sim1, ivec2(n, SPLASH), 0);
+        t = u_time - s.z + 0.35 * drawn;
+        if(t < 0.0 || t > 6.0 || s.w <= 0.0) return;
+        vec3 h = hash33(vec3(k, 161.0, floor(8.0 * s.z))), g = hash33(vec3(k, 162.0, floor(8.0 * s.z))), way = hash33(vec3(floor(h.x * 13.0), 163.0, floor(8.0 * s.z)));
+        float big = s.w * (0.62 + 5.0 * s1.y), T = QUICK * t, a = TAU * (floor(h.x * 13.0) + 0.75 * (g.x + g.y) * 0.5 + way.x) / 13.0, up, out_;
+        if(h.y < 0.70){ up = (0.06 + 0.13 * way.y) * (0.20 + 0.80 * sqrt(h.z)); out_ = (0.035 + 0.075 * way.z) * (0.35 + 0.65 * g.z); }
+        else { T -= 0.22 + 0.45 * g.z; up = (0.05 + 0.13 * sqrt(h.z)) * (0.8 + 0.4 * g.x * g.x); out_ = 0.050 * g.y * (1.3 - h.z); }
+        if(T < 0.0) return;
+        up *= sqrt(big); out_ *= sqrt(big);
+        float slow = 0.10 + 0.55 * g.y * g.y, go = (1.0 - exp(-slow * T)) / slow, y = (up + HEAVY / slow) * go - HEAVY / slow * T;          // (the fine drops hang in the air)
+        if(y < 0.0) return;
+        P = vec3(s.x, y, s.y) + vec3(cos(a), 0.0, sin(a)) * (out_ * go + (h.y < 0.64 ? 0.55 : 0.10) * s1.y) + 0.22 * vec3(s1.z, 0.0, s1.w) * go * (0.3 + 0.7 * g.z) + WIND * 0.7 * T * T * slow * 0.2;
+        bool below_ = k % 3 == 2;
+        if(below_) P.y = -P.y;
+        P += vec3(AT.x, 0.0, AT.z);
+        vec3 d = P - EYEAT;
+        if(d.z < 0.5) return;
+        size = 0.0006 + 0.0011 * h.z * h.z * g.x + 0.0007 * T * slow;
+        vec3 to = vec3(AT.x, 0.0, AT.z) + ORG - P;
+        light = (moonlight() * 0.24 + night() * 0.05 + molten(0.60) * (0.30 + 0.9 * CALM) * 0.12) * 1.45 * (below_ ? 0.30 : 1.0) * (0.35 + 0.65 * smoothstep(0.0, 0.10, y)) * exp(-T / 2.6) * (0.45 + 0.9 * g.z);
+        wf_depth = below_ ? length(d) * EYEAT.y / (EYEAT.y - P.y) - 0.01 : length(d) - 0.01;
+        wf_soft = 0.02;
+        p = vec2(d.x * FLIP, d.y) * FOC / d.z + vec2(0.0, HZ);
+        radius = size * FOC / d.z;
+        return;
     } else if(extra >= 0) return;
     int house = id - (FOUNTAIN + BEATS + BLAST + BOMBS + EMBERS + 8 * BOLT);
     if(house >= 0 && extra < 0){                                                  // the lights of houses, along the shore, close together in two places, and a few up on the slope. Those by the water stand in it too (scene)
@@ -847,7 +1250,7 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         P = vec3(X - AT.x, 0.0, coast(X) + up - AT.z);
         way_ = 3; size = (k < 2 ? 0.0027 : 0.0019) + 0.0016 * g.y * g.y;
         light = lamplight(h.y) * (0.9 + 2.2 * h.x) * (0.90 + 0.10 * sin(u_time * (0.7 + 2.0 * h.y) + 40.0 * h.x));
-    } else if(id >= FOUNTAIN + BEATS + BLAST + BOMBS + EMBERS){
+    } else if(extra < 0 && id >= FOUNTAIN + BEATS + BLAST + BOMBS + EMBERS){
         float ds;
         if(wf_shift > 0.0) return;                                   // (a bolt does not move)
         if(!strikes(id - FOUNTAIN - BEATS - BLAST - BOMBS - EMBERS, P, power, ds)) return;
@@ -888,10 +1291,12 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         float who = beat.z;
         t = beat.x + within();
         if(t < 0.0 || t > 7.0) return;
+        if((NEXT > IS && AHEAD + t < 0.46) || (IS > WAS && t > SINCE + 0.02 && t < SINCE + 0.46)) return;          // (in the last moment before a main drop nothing gets out any more)
         vec4 was = texelFetch(u_sim1, slot(u_time - t), 0), now_ = texelFetch(u_sim, slot(u_time - t), 0);
         vec3 h = hash33(vec3(k, 31.0, who)), g = hash33(vec3(k, 32.0, who)), way = hash33(vec3(k % 29, 33.0, who)), all = hash33(vec3(who, 34.0, 7.0));
         now_.w -= 2.0 * floor(0.5 * now_.w);
-        float heavy = sat(beat.y * (0.50 + 0.60 * was.x) + 0.10 * now_.w);
+        float heavy = sat(beat.y * (0.50 + 0.60 * was.x) + 0.10 * now_.w) * was.w, own = IS > WAS && abs(t - SINCE) < 0.03 ? 0.35 : 1.0;          // (own: the kick of a main drop leaves the first look to the crack)
+        if(h.y > own * (0.35 + 0.65 * was.w)) return;
         if(k < 26 * 14){                                             // a few large pieces among the sparks, each with a short trail that cools behind it
             int n = k / 14;
             h = hash33(vec3(n, 35.0, who)); g = hash33(vec3(n, 36.0, who));
@@ -924,20 +1329,26 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         if(u_drop_age > 19.0) return;
         vec3 h = hash33(vec3(k, 51.0, number)), g = hash33(vec3(k, 52.0, number)), way = hash33(vec3(k % 71, 54.0, number));
         t = age + drawn - 0.22 * g.z * g.z;
-        if(IS > WAS && u_drops.y < 19.0 && k % 5 < 3){               // at a main drop most of it comes out of the rock that breaks, each cell's as it goes
-            int s = int(ceil(mix(WAS, IS, fract(h.z * 7.0)) - 1e-3)) - 1, n = s < 1 ? int(20.0 * g.x) : s < 2 ? 20 + int(36.0 * g.x) : 56 + int(130.0 * g.x);
-            vec4 K = texelFetch(u_sim, ivec2(n, 40), 0), L = texelFetch(u_sim1, ivec2(n, 40), 0);
-            if(L.z > IS || L.z <= WAS || !gone(L.z)) return;
-            t = SINCE + drawn - breaks(L.z) - 0.35 * g.z * g.z * g.z;
+        if(IS > WAS && u_drops.y < 19.0 && k % 5 < 3){               // at a main drop most of it comes out of the cracks, each from when it opens: a thin sheet of fire out of the first one, then out of the others as they gape
+            int b0 = int(floor(WAS + 1e-3)), br = b0 + int(float(max(lastOf(IS) - b0 + 1, 1)) * g.x), j_ = int(float(FAULTS) * h.z);
+            vec4 f = told(AT_FAULT, br * FAULTS + j_);
+            float strong = mod(f.w, 10.0);
+            if(strong <= WAS || strong > IS) return;
+            bool first = f.w > 10.0;
+            vec3 o = hash33(vec3(k, 55.0, number)), way = hash33(vec3(j_ / 5, 56.0 + float(br), number));
+            vec4 f2 = told(AT_FAULT, br * FAULTS + min(j_ + 1, FAULTS - 1));
+            if(abs(f2.w - f.w) < 1e-3 && length(f2.xy - f.xy) < 0.15) f.xy = mix(f.xy, f2.xy, o.x);          // (anywhere along it, not at so many places)
+            t = SINCE + 0.5 * drawn - (f.z + 0.10 * float(br) - LEAST) - (first ? 1.10 : 1.30) * o.z * o.z;
             if(t < 0.0) return;
-            vec3 j_ = hash33(vec3(k, 55.0, number)), way = hash33(vec3(k % 13, 56.0 + float(n), number));
-            size = clot(h.y); drag = mix(1.9, 0.7, smoothstep(0.0019, 0.0090, size));
-            vec2 out2 = normalize(vec2(K.x, -K.y / OVAL.y) - ORG.xz + 0.05);
-            v = normalize(vec3(0.75 * out2.x, 0.9, 0.75 * out2.y) + 1.5 * (way - 0.5) + 0.35 * (j_ - 0.5)) * (0.35 + 1.45 * way.x * way.x) * (0.25 + 0.75 * sqrt(h.x));
-            ORIGIN = vec3(K.x + 0.30 * (j_.x - 0.5), mix(K.w, K.z, 0.35 + 0.6 * j_.y), -K.y / OVAL.y + 0.21 * (j_.z - 0.5));
-            FALLS = 0.30; roll = h.z * h.z; way_ = 5;
-            hot = 1.06 * exp(-t / (1.6 + 420.0 * size)); lasts = 1.0 + 300.0 * size; power = 1.5;
-        }
+            vec3 at = vec3(f.x, 0.0, -f.y / OVAL.y), from = vec3(PRESSED[br].x, floors(PRESSED[br])[br] - 0.45, -PRESSED[br].y / OVAL.y);
+            float low = floors(f.xy)[br];
+            at.y = mix(low, max(whole(at.xz) + dome(f.xy, lastOf(IS)), low), 0.35 + 0.60 * o.y);
+            size = 0.92 * clot(h.y); drag = mix(5.2, 1.9, smoothstep(0.0019, 0.0090, size)) * (0.8 + 0.4 * g.y);
+            v = normalize(normalize(at - from) + (first ? 0.30 : 0.75) * (way.zyx - 0.5) + 0.22 * (o - 0.5)) * (1.0 + 3.4 * way.x * way.x + (first ? 2.0 : 0.0)) * (0.15 + 0.85 * sqrt(h.x));
+            ORIGIN = at;
+            FALLS = 0.30; roll = g.z * g.z; way_ = 5;
+            hot = 1.00 * exp(-t / (0.80 + 360.0 * size)); lasts = 0.8 + 260.0 * size; power = first ? 2.0 : 1.35;
+        } else if(IS > WAS && u_drops.y < 19.0) t -= 0.10;            // (and out of the crater after them)
         if(t < 0.0) return;
         if(way_ != 5){
         size = clot(h.y);
@@ -945,7 +1356,7 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         float fast = (0.24 + mix(0.90, 0.24, smoothstep(0.002, 0.008, size)) * way.z * way.z) * (0.25 + 0.75 * sqrt(h.x)), lean = (0.04 + 0.66 * mix(way.y * way.y, g.y * g.y, 0.25)) * (KIND < 0.5 ? 0.75 : KIND < 1.5 ? 1.9 : 1.5), a = TAU * mix(way.x, g.x, 0.06);
         fast *= KIND < 0.5 ? 1.20 : KIND < 1.5 ? 0.95 : 1.25;
         v = vec3(cos(a) * lean, 1.0, sin(a) * lean) * fast; roll = 1.1 * h.z * h.z;
-        hot = 1.04 * exp(-t / cools(size)); lasts = 2.0 + 480.0 * size;
+        hot = 1.04 * exp(-t / cools(size)); lasts = 2.0 + 480.0 * size; power = IS > WAS && u_drops.y < 19.0 ? 0.90 : 1.0;
         core_ = vec3(0.0, 0.50, 1.0);
         }
     } else if(id < FOUNTAIN + BEATS + BLAST + BOMBS){                // bombs: the air hardly holds them. Each sheds sparks and a thread of smoke on its way, and bursts where it falls
@@ -977,8 +1388,8 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         P += (mouth(hurtAt(t)) - vec3(0.0, TOP - 0.16, 0.0)) * exp(-t / 2.5);
         core = smoothstep(0.05, 0.35, length(P - ORIGIN));
     }
-    if(way_ != 3 && way_ != 5) ORIGIN = mouth(hurtAt(t));
-    if(way_ != 2 && !thrown(v, drag, t, roll, way_ == 3, P, rests)) return;
+    if(way_ != 3 && way_ != 5 && way_ != 6) ORIGIN = mouth(hurtAt(t));
+    if(way_ != 2 && way_ != 6 && !thrown(v, drag, QUICK * t, roll, way_ == 3, P, rests)) return;
     if(way_ == 4){
         if(rests <= 0.0) return;
         hot = 0.62 * exp(-rests / 2.4); power = 0.55 * smoothstep(0.0, 0.05, rests) * exp(-rests / 1.1); rests = 0.0;
@@ -993,8 +1404,8 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
             P.y += cone(length(P.xz * OVAL)) - cone(r) + max(0.0, hop * s - 0.5 * PULL * 2.2 * s * s) + 0.3 * max(0.0, hop * (s - 1.3) - 0.5 * PULL * 2.2 * (s - 1.3) * (s - 1.3)) * step(1.3, s);
             size = clot(0.85 * j.y); hot = 0.94 * exp(-s / cools(size)); lasts = 3.0 + 4.0 * j.x; rests = 0.6 * s;
         } else {
-            if(shed > t) return;
-            P = flown(v, drag, t - shed) + shed * (0.55 * WIND + vec3(0.0, -0.010, 0.0)) + (0.001 + 0.013 * shed) * (j - 0.5);
+            if(shed > QUICK * t) return;
+            P = flown(v, drag, QUICK * t - shed) + shed * (0.55 * WIND + vec3(0.0, -0.010, 0.0)) + (0.001 + 0.013 * shed) * (j - 0.5);
             hot = 1.10 * exp(-t / 26.0) * exp(-shed / 1.3); size = x < 0.03 ? 0.0075 + 0.0040 * big : 0.0022; power = x < 0.03 ? 1.0 : 0.80 * (1.0 - x);
         }
     }
@@ -1004,7 +1415,7 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
     P += vec3(AT.x, 0.0, AT.z);
     vec3 d = P - EYEAT;
     if(d.z < 0.5) return;
-    if(way_ != 3) light = molten(hot) * (2.6 * hot * hot * hot * hot + 0.015) * core * power * (0.72 + 0.28 * NOW);
+    if(way_ != 3 && way_ != 6) light = molten(hot) * (2.6 * hot * hot * hot * hot + 0.015) * core * power * (0.72 + 0.28 * NOW);
     wf_depth = length(d) - (way_ == 3 ? 0.10 : way_ == 4 ? 0.22 : 0.03);
     wf_soft = 0.08;
     p = vec2(d.x * FLIP, d.y) * FOC / d.z + vec2(0.0, HZ);
@@ -1015,7 +1426,6 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
 vec2 moonAt(){ float s = progress(); return vec2(1.17 - 0.22 * s, 0.36 + 0.66 * sqrt(s) * (1.0 - 0.12 * s)); }    // from the horizon's middle, in the picture
 const float MOONR = 0.092;
 vec2 seen(vec3 P){ vec3 c = P - EYEAT; return c.xy / c.z * FOC; }
-vec3 FLASH;                                                          // how the sky and the ground are lit by lightning now: xy where from, from the crater's lip, z how much
 vec3 strike(){
     vec3 s = vec3(0.0, 1.0, 0.0);
     for(int k = 0; k < 8; k++){ Bolt l = bolt(k); float on = 0.40 * l.on; if(on > s.z) s = vec3(mix(l.a, l.b, 0.35).xy, on); }
@@ -1079,8 +1489,7 @@ const mat3 TILT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64)
 const int WALK = 80;
 const bool ALL = false;                                              // (true, and WALK 300: the slow way, to prove the quick one by)
 float GAP, ASHAT;                                                    // how far it is to the ash at the least; how far off the ash is that hides what is behind it
-uvec3 DUSTS = uvec3(0u);                                             // the billows of dust this ray comes near, a bit each (an array here would slow down every look at the ash, dust or none)
-ivec2 billow(int who){ return ivec2(who & 511, who < 512 ? 2 : DUSTY); }                                                     // (512 and more: dust)
+ivec2 billow(int who){ return ivec2(who & 511, 2); }
 // A billow's own heads at q, about 0. u: q in its own space, where it turns; m: the large ones there.
 vec3 within_(vec3 q, int who, vec4 a, out float grown){
     vec4 b = texelFetch(u_sim1, billow(who), 0);
@@ -1089,12 +1498,14 @@ vec3 within_(vec3 q, int who, vec4 a, out float grown){
     grown = b.w;
     return TILT * (u * c + cross(t, u) * s + t * dot(t, u) * (1.0 - c)) + fract(float(who) * vec3(0.3719, 0.6180, 0.2371)) * 19.0;
 }
-float large(vec4 m){ return 0.84 * (m.g - 0.44) + 0.95 * (m.a - 0.5) + 0.34 * (m.r - 0.42); }                                // (none is a ball)
+float large(vec4 m){ return 0.90 * (m.g - 0.44) + 1.35 * (m.a - 0.5) + 0.42 * (m.r - 0.42); }                                // (none is a ball)
 float small(vec3 u, vec4 m, float radius, bool all){                 // heads on its heads, and smaller ones on those. The finest are taken up anew as it grows, so that they stay fine
     vec3 v = u + 0.20 * (m.a - 0.5);
-    float d = 0.30 * (textureLod(u_billow, v * 0.83, 0.0).g - 0.46), g = log2(max(radius, 0.05) / 0.22), n = floor(g), f = g - n, z = exp2(n);
-    d += 0.150 * (mix(textureLod(u_billow, v * 1.25 * z, 0.0).g, textureLod(u_billow, v * 2.5 * z, 0.0).g, f) - 0.46);
-    if(all) d += 0.080 * (mix(textureLod(u_billow, v * 3.4 * z, 0.0).g, textureLod(u_billow, v * 6.8 * z, 0.0).g, f) - 0.46);
+    vec4 a = textureLod(u_billow, v * 0.83, 0.0);
+    float d = 0.21 * (a.g - 0.46) + 0.20 * (a.a - 0.5), g = log2(max(radius, 0.05) / 0.22), n = floor(g), f = g - n, z = exp2(n);
+    vec4 b = mix(textureLod(u_billow, v * 1.25 * z, 0.0), textureLod(u_billow, v * 2.5 * z, 0.0), f);
+    d += 0.075 * (b.g - 0.46) + 0.120 * (b.a - 0.5);
+    if(all){ vec4 c = mix(textureLod(u_billow, v * 3.4 * z, 0.0), textureLod(u_billow, v * 6.8 * z, 0.0), f); d += 0.022 * (c.g - 0.46) + 0.085 * (c.a - 0.5); }
     return d;
 }
 // How thick the ash is at q, from the crater's lip. in_: how deep q lies in it, in a billow's radius; crease: 0 where two billows meet, 1 far from it; h: how far that
@@ -1108,22 +1519,15 @@ float ash(vec3 q, out float in_, out float crease, out float h, out int who, out
     // from the youngest that may reach up to q to the oldest that may reach down to it, over those that are not needed any more
     // (all of them, at any height: the walk steps as far as the nearest is away, and would step over one it had not been told of)
     float n = floor((CLOCK - ageAt(0.50 * q.y - 0.24)) / BORN);
-    float under = -0.72 - LOW - q.y;                                 // (none of the ash is below the crater, but dust is)
-    if(under > 0.0) GAP = under + 0.02;
-    uvec3 left_ = DUSTS;
-    for(int j = under > 0.0 ? WALK : 0; j < WALK + DUST; j++){
-        bool dust = j >= WALK;
-        if(dust && left_ == uvec3(0u)) break;
+    float under = -0.72 - LOW - q.y;                                 // (none of it is below the crater)
+    if(under > 0.0){ GAP = under + 0.02; return 0.0; }
+    vec4 air2 = textureLod(u_billow, (q + vec3(0.035, -0.012, 0.0) * CLOCK) * 0.16, 0.0);
+    float torn = 1.5 * (air2.a - 0.5) + 0.7 * (air2.r - 0.42);       // what is old is torn by the air it hangs in: no long smooth edges
+    for(int j = 0; j < WALK; j++){
         float t = CLOCK - n * BORN;
-        if(!dust && (t > OLD || n < 0.0)){ j = WALK - 1; continue; }
+        if(t > OLD || n < 0.0) break;
         int i = int(n) & 511;
-        if(dust){                                                    // the next bit that is set
-            uint m = left_.x != 0u ? left_.x : left_.y != 0u ? left_.y : left_.z, low = m & (~m + 1u);
-            i = 512 + (left_.x != 0u ? 0 : left_.y != 0u ? 32 : 64) + int(floatBitsToUint(float(low)) >> 23) - 127;
-            if(left_.x != 0u) left_.x ^= low; else if(left_.y != 0u) left_.y ^= low; else left_.z ^= low;
-        }
         vec4 a = texelFetch(u_sim, billow(i), 0);
-        if(dust) t = 3.4 * texelFetch(u_sim1, billow(i), 0).x;       // (it grows soft sooner than ash)
         if(a.w > 0.03){
             float e = a.w - length(q - a.xyz);                       // how deep in it, as a length: a small one inside a large one is not seen
             GAP = min(GAP, -e - 0.34 * a.w);
@@ -1132,26 +1536,29 @@ float ash(vec3 q, out float in_, out float crease, out float h, out int who, out
                 vec3 u = within_(q, i, a, grown);
                 u += TILT * vec3(0.045 * t, 0.0, 0.03 * t);          // (they change as it goes)
                 vec4 m = textureLod(u_billow, u * 0.250, 0.0);
-                e += large(m) * a.w * smoothstep(-0.62, -0.16, e / a.w);     // (and none breaks loose)
-                float s = soft_(t), part = sat(e * 11.0 * s) * grown * mix(1.0, 1.9 * smoothstep(0.34, 0.66, 0.55 * m.r + 0.45 * m.a), smoothstep(9.0, 30.0, t)), k = e - 0.45 * a.w * (1.0 - pow(grown, 0.3));
+                e += (large(m) + torn * smoothstep(5.0, 22.0, t)) * a.w * smoothstep(-0.62, -0.16, e / a.w);     // (and none breaks loose)
+                float s = soft_(t), part = sat(e * 6.5 * s) * grown * mix(1.0, 1.9 * smoothstep(0.34, 0.66, 0.55 * m.r + 0.45 * m.a), smoothstep(9.0, 30.0, t)), k = e - 0.45 * a.w * (1.0 - pow(grown, 0.3));
                 sum += part;
                 if(k > d.x){ d = vec2(k, d.x); A = a; M = m; U = u; thick = grown; who = i; mine = part; deep = e; sharp = s; } else if(k > d.y) d.y = k;
             }
         }
-        if(dust) continue;
         float s = exp2(floor(max(merges(min(a.y, ROOF), t) - 0.95, 0.0)));
         n = ALL ? n - 1.0 : (ceil(n / s) - 1.0) * s;
     }
-    if(who < 0 || (deep < -0.24 * A.w && sum < 1e-4)) return 0.0;
+    if(who < 0 || (deep < -0.34 * A.w && sum < 1e-4)) return 0.0;
     float by = (d.x - d.y) / A.w;
     h = large(M);
     float f = small(U, M, A.w, true) * smoothstep(-0.24, 0.0, deep / A.w) * (0.35 + 0.65 * smoothstep(0.0, 0.16, by));       // (no crumbs in the air round it)
     deep += A.w * (f + 0.030 * sq(max(1.0 - by / 0.12, 0.0)));
     in_ = deep / A.w;
     young = smoothstep(0.003, 0.09, thick);
+    // round it hangs what has come loose: thin rags that the eye takes for softness
+    float loose = smoothstep(-0.34, -0.02, in_) * smoothstep(0.05, -0.08, in_), rags = 0.0;
+    if(loose > 0.01){ vec4 a = textureLod(u_billow, U * 0.62 + 0.21, 0.0), b = textureLod(u_billow, U * 1.9 + 0.12 * a.gar, 0.0); rags = 0.050 * loose * smoothstep(0.40, 0.72, 0.60 * a.a + 0.40 * b.a) * thick; }
     crease = mix(1.0, smoothstep(-0.10, 0.42, by + 0.5 * f) * smoothstep(-0.55, 0.45, h + f), 0.25 + 0.75 * young);
     GAP = max(GAP, -0.55 * deep);
-    return max(sum - mine, 0.0) + mix(mine * max(1.0 + 3.0 * f, 0.0), sat(deep * 11.0 * sharp) * thick, young);
+    float body = sat(deep * 5.2 * sharp);
+    return rags + max(sum - mine, 0.0) + mix(mine * max(1.0 + 3.0 * f, 0.0), body * sqrt(body) * thick, young);
 }
 float heads(vec3 q, int who){ vec4 a = texelFetch(u_sim, billow(who), 0); float g; vec3 u = within_(q, who, a, g); vec4 m = textureLod(u_billow, u * 0.250, 0.0); return large(m) + small(u, m, a.w, false); }
 // The lava that is thrown too thick to be single clots: it wells up, tears into rags and falls apart as it goes. How much of it is at q, and how hot.
@@ -1185,24 +1592,14 @@ float steam(vec3 q, out float much){
     return sat((sum - 0.27 - 0.42 * rho * rho) * 2.7) * smoothstep(4.4, 1.5, y) * smoothstep(-0.10, 0.10, q.y);
 }
 vec3 smoke(vec3 o, vec3 rd, float far_, vec3 col, float px){
-    ASHAT = 1e4;
     if(rd.z < 0.05) return col;
     o -= VENT();
     vec3 a = o - rd * o.z / rd.z;                                    // where it goes by the crater's own plane
-    if(a.y < (IS > 0.0 && SINCE < 30.0 ? -7.5 : -3.8) || a.x > 6.5 || a.x < -14.0) return col;                              // (the slides go far down)
+    if(a.y < -3.8 || a.x > 6.5 || a.x < -14.0) return col;
     float t = max((-4.6 - o.z) / rd.z, 0.0), end = min((7.5 - o.z) / rd.z, far_);
-    float dusty = 1e3;
-    if(IS > 0.0 && SINCE < 30.0 && a.y < 1.5) for(int j = 0; j < DUST + NIL; j++){       // the dust that this ray goes by
-        vec4 c = texelFetch(u_sim, ivec2(j, DUSTY), 0);
-        if(c.w < 0.03 || texelFetch(u_sim1, ivec2(j, DUSTY), 0).w < 0.002) continue;
-        vec3 e = c.xyz - o;
-        float x = dot(e, rd);
-        if(dot(e, e) - x * x < sq(1.45 * c.w) && x - 1.45 * c.w < far_){ uint bit = 1u << uint(j & 31); if(j < 32) DUSTS.x |= bit; else if(j < 64) DUSTS.y |= bit; else DUSTS.z |= bit; dusty = min(dusty, x - 1.45 * c.w); }
-    }
     float low_ = LOW * smoothstep(1.5, 0.9, abs(a.x - ORG.x));       // (only over the crater is there ash as deep as that)
     if(rd.y > 0.0){ t = max(t, (-0.70 - low_ - o.y) / rd.y); end = min(end, (ROOF + 2.2 - o.y) / rd.y); } else if(o.y < -0.70 - low_) t = 1e3;
-    if(end <= t && dusty > 9e2) return col;
-    if(dusty < 9e2){ t = max(min(t, dusty), 0.0); end = min(max(end, dusty + 4.0), far_); }
+    if(end <= t) return col;
     float T = 1.0, dt = 0.034, jit = fract(ign(gl_FragCoord.xy) + 0.618 * floor(u_time * 60.0));
     vec3 sum = vec3(0.0), fire = grey(molten(0.80), 0.10), glow_ = grey(molten(0.62), 0.20), moon = grey(moonlight(), 0.45), air_ = grey(night(), 0.45), rim = normalize(vec3(0.80, 0.46, -0.38));
     float hot = HEAT * NOW, tall = 0.05 + 0.55 * FOUNT, hides = 0.10 + 0.70 * hash31(vec3(gl_FragCoord.xy, 977.0 * (u_jitter.x + 0.5) + 509.0 * fract(7.13 * u_time)));          // (thin ash dims what flies behind it: one look at the pixel sees it, another does not)
@@ -1226,10 +1623,10 @@ vec3 smoke(vec3 o, vec3 rd, float far_, vec3 col, float px){
             to /= away;
             float at[3];                                             // does the billow itself stand between it and the fire, or the moon?
             for(int j = 0; j < 3; j++) at[j] = heads(q + (j == 0 ? vec3(0.0) : (j == 1 ? to : rim) * g1), who);
-            float dark = sat((at[1] - at[0]) * 3.2 + 0.5), shade = sat((at[2] - at[0]) * 3.2 + 0.5);
+            float dark = sat((at[1] - at[0]) * 2.3 + 0.46), shade = sat((at[2] - at[0]) * 2.3 + 0.46);
             vec4 b = texelFetch(u_sim, billow(who), 0);
             vec3 n = normalize(q - b.xyz);
-            float by_fire = mix(0.15, sat(0.30 + 0.75 * dot(n, to)) * sq(1.0 - dark) * 1.8, young), by_moon = mix(0.20, sat(0.25 + 0.80 * dot(n, rim)) * sq(1.0 - shade) * 1.8, young) * smoothstep(-0.35, 0.55, side), open_ = 0.30 + 0.75 * crease;
+            float by_fire = mix(0.15, sat(0.30 + 0.75 * dot(n, to)) * sq(1.0 - dark) * 1.8, young), by_moon = mix(0.20, sat(0.25 + 0.80 * dot(n, rim)) * sq(1.0 - shade) * 1.8, young) * smoothstep(-0.35, 0.55, side), open_ = 0.44 + 0.58 * crease;
             vec3 light = mix(glow_, fire, exp(-away / 0.55)) * mix(CALM, hot, exp(-away / 0.60)) * (0.06 + by_fire) * open_ * (0.20 / (0.10 + away * away) + 0.210 * exp(-away / (0.25 + 1.45 * mix(SLOW_NOW, NOW, 0.25))));
             light += moon * (0.150 * by_moon + 0.007) * open_;
             light += air_ * (0.010 + 0.012 * sat(0.5 + 0.5 * n.y)) * open_;
@@ -1269,6 +1666,68 @@ vec3 smoke(vec3 o, vec3 rd, float far_, vec3 col, float px){
     return col * T + sum;
 }
 
+// ------------------------------------------------------------------------------------------------ dust, and steam
+// What a break blows out, what a stone raises where it strikes or ploughs down the slope, what hangs over the sea where one fell in: thin smoke without an edge. Each puff is looked through in a
+// few places along the ray; where many lie over each other their thickness adds up, whichever is nearer, so nothing pops when two change places.
+float thin(vec3 q, float who, vec2 roll){                            // how thick a puff is at q, its middle 0 and its rim 1 from it
+    float in_ = 1.0 - dot(q, q);
+    if(in_ <= 0.0) return 0.0;
+    float c = cos(roll.y), s = sin(roll.y);
+    vec3 t = vec3(cos(roll.x), 0.0, -sin(roll.x)), u = TILT * (q * c + cross(t, q) * s + t * dot(t, q) * (1.0 - c)) * 0.25 + fract(who * vec3(0.3719, 0.6180, 0.2371));
+    vec4 a = textureLod(u_billow, u, 0.0);
+    vec3 e = q + 1.9 * (vec3(a.a, a.r + 0.08, a.g + 0.06) - 0.5);      // (none is a ball: it is drawn out and torn)
+    vec4 b = textureLod(u_billow, u * 2.7 + 0.22 * a.gar + 0.31, 0.0), f = textureLod(u_billow, u * 6.1 + 0.20 * b.gar, 0.0);
+    float n = 0.46 * a.a + 0.34 * b.a + 0.20 * f.a;
+    return max(0.58 - 0.85 * dot(e, e) + 3.5 * (n - 0.50), 0.0) * smoothstep(0.0, 0.60, in_);
+}
+vec3 puffs(vec3 o, vec3 rd, float far_, vec3 col, int from, int to){
+    float all = 0.0, jit = fract(ign(gl_FragCoord.xy) + 0.618 * floor(u_time * 60.0)), at = 0.0;
+    vec3 sum = vec3(0.0), moon = grey(moonlight(), 0.30), blue = grey(night(), 0.35), rim = normalize(vec3(0.80, 0.46, -0.38));
+    for(int i = from; i < to + NIL; i++){
+        vec4 c = texelFetch(u_sim, ivec2(i, PUFFS), 0);
+        if(c.w <= 0.0) continue;
+        vec3 to = c.xyz + vec3(AT.x, 0.0, AT.z) - o;
+        float by = dot(to, rd);
+        if(dot(to, to) - by * by > sq(2.4 * c.w + 0.03) || by - 2.4 * c.w > far_) continue;          // (nowhere near: most of them)
+        vec4 k = texelFetch(u_sim, ivec2(i, PUFFS + 1), 0);
+        if(k.x < 0.004) continue;
+        vec4 v = texelFetch(u_sim1, ivec2(i, PUFFS), 0);
+        // it is drawn out the way it goes, and dust lies flat on the slope: looked at in a measure in which it is round
+        vec3 m = c.xyz + v.xyz * u_ahead + vec3(AT.x, 0.0, AT.z), a0 = (o - m) / c.w, a1 = rd / c.w;
+        float fast = length(v.xyz), long_ = k.w > 1.5 ? 1.0 : k.w > 0.5 ? 1.9 : 1.0 + min(0.9 * fast, 1.3);
+        vec3 axis = k.w > 0.5 ? normalize(vec3(v.x, 0.0, v.z) + 1e-4) : v.xyz / max(fast, 1e-3);
+        a0 -= axis * dot(a0, axis) * (1.0 - 1.0 / long_); a1 -= axis * dot(a1, axis) * (1.0 - 1.0 / long_);
+        if(k.w > 0.5 && k.w < 1.5){ a0.y *= 1.5; a1.y *= 1.5; }
+        float aa = dot(a1, a1), x = -dot(a0, a1) / aa, h = x * x - (dot(a0, a0) - 1.0) / aa;
+        if(h <= 0.0) continue;
+        h = sqrt(h);
+        float t0 = max(x - h, 0.05), t1 = min(x + h, far_);
+        if(t1 <= t0) continue;
+        vec2 roll = texelFetch(u_sim1, ivec2(i, PUFFS + 1), 0).xy;
+        float ds = (t1 - t0) / 5.0, tau = 0.0, shade = 0.0;
+        for(int j = 0; j < 5; j++){
+            vec3 q = a0 + a1 * (t0 + (float(j) + jit) * ds);
+            float d = thin(q, k.y, roll);
+            tau += d;
+            shade += d * (0.5 + 0.5 * dot(q, rim) + 0.9 * (0.5 - d));            // (its thin side and the side toward the moon are the light ones)
+        }
+        if(tau < 1e-4) continue;
+        shade = clamp(shade / tau, 0.0, 1.2);
+        tau *= ds / c.w * 1.55 * k.x;
+        // the fire shines into it and through it; what has just come out of the rock still burns inside
+        vec3 q = o + rd * min(x, far_) , f = vec3(AT.x, 0.10 + 0.5 * FOUNT, AT.z) + ORG - q, light = moon * (k.w > 1.5 ? 0.040 + 0.190 * shade : k.w > 0.5 ? 0.034 + 0.170 * shade : 0.014 + 0.095 * shade) + blue * 0.012;
+        float a = dot(f, f);
+        light += molten(0.60) * mix(CALM, HEAT * NOW, 0.5) * (0.055 / (0.10 + a) + 0.018 * exp(-0.55 * sqrt(a))) * (0.55 + 0.45 * shade);
+        light += molten(0.30 + 0.50 * k.z) * k.z * (0.16 + 0.55 * k.z);
+        light += spark_() * FLASH.z * 0.10 * exp(-0.35 * a) * (0.4 + 0.6 * shade);
+        all += tau; sum += tau * light; at += tau * x;
+    }
+    if(all < 1e-4) return col;
+    float hide = 1.0 - exp(-all);
+    if(hide > 0.10 + 0.70 * hash31(vec3(gl_FragCoord.xy, 977.0 * (u_jitter.x + 0.5) + 509.0 * fract(7.13 * u_time)))) ASHAT = min(ASHAT, at / all);          // (thin smoke dims what flies behind it: one look at the pixel sees it, another does not)
+    return mix(col, sum / all, hide);
+}
+
 // ------------------------------------------------------------------------------------------------ the ground
 float land(vec3 o, vec3 d){                                          // how far a ray goes before it meets the land, -1 if it does not
     if(d.z < 0.02) return -1.0;
@@ -1293,155 +1752,6 @@ float land(vec3 o, vec3 d){                                          // how far 
         if(under > 0.0 && close_++ > 5) return under;
     }
     return -1.0;
-}
-// The skin of lava: plates that have cooled, with tears between them. x: how far it is to the next tear, y: the plate's own number.
-vec2 plates(vec2 q, float salt){
-    vec2 c0 = floor(q), at = vec2(0.0), who = c0;
-    float d1 = 9.0, d2 = 9.0;
-    for(int k = 0; k < 9 + NIL; k++){
-        vec2 c = c0 + vec2(k % 3 - 1, k / 3 - 1), e = c + 0.5 + 0.80 * (hash22(c + salt) - 0.5) - q;
-        float d = dot(e, e);
-        if(d < d1){ d2 = d1; d1 = d; who = c; } else d2 = min(d2, d);
-    }
-    return vec2(0.5 * (sqrt(d2) - sqrt(d1)), hash21(who + salt));
-}
-// The lava in the open crater, at v (the place in the crater's round measure). Dark plates drift outward from where it wells up, larger and colder the farther they are, and the glow is in the
-// tears between them. The basses lift it and tear the skin; a kick sends a ring through it; gas comes up in bubbles that burst; the melody lights the tears. In a quiet song it skins over.
-vec3 magma(vec2 v, float facing){
-    vec2 e = v - POOL.xy;
-    float r = length(e), t = u_time, bass = LOWS, hit = BEATEN(), up = bell(length(e - vec2(0.05, -0.10)) / (0.42 * POOL.z)), stir = sat(0.25 + 0.55 * u_level + 0.35 * STANDS);
-    vec4 warp = textureLod(u_billow, vec3(v * 0.9, 0.016 * t), 0.0), fine = textureLod(u_billow, vec3(v * 4.1, 0.3 + 0.03 * t), 0.0);
-    float tear = 0.0, cold = 0.0, all = 0.0;
-    for(int k = 0; k < 2 + NIL; k++){                                // two pictures of the skin, each carried along, let go and taken up anew
-        float c = t / 7.0 + 0.5 * float(k), n = floor(c), f = c - n, w = 1.0 - abs(2.0 * f - 1.0);
-        vec2 q = v - (e / max(r, 0.06) * 0.045 + vec2(0.0, 0.030)) * (f - 0.5) * 7.0 + 0.24 * (warp.ra - 0.45) + 0.055 * (fine.gb - 0.45);
-        vec2 a = plates(q * vec2(6.2, 4.4), 3.0 + n + 17.0 * float(k)), b = plates(q * vec2(17.0, 12.0), 9.0 + n + 17.0 * float(k));
-        float open_ = 0.6 + 1.5 * smoothstep(0.30, 0.65, warp.b) , wide_ = (0.030 + 0.045 * bass + 0.050 * hit) * open_ + 0.16 * up * stir;      // (some tears stand wide open, others have all but healed)
-        tear += w * max(smoothstep(wide_ + 0.045, 0.20 * wide_, a.x) * min(open_, 1.3), (0.22 + 0.45 * open_ * stir) * smoothstep(0.45 * wide_ + 0.05, 0.0, b.x));
-        cold += w * (a.y - 0.5); all += w;
-    }
-    tear /= all; cold /= all;
-    float ring = 0.0, tune = held(vec2((20.5 + 90.0 * fract(0.7 * v.x + 0.31 * warp.r)) * u_sim_size.z, 38.5 * u_sim_size.w)).x;
-    for(int k = 0; k < 3; k++){ vec4 b = u_beats[k]; float a = b.x + within(); if(a < 1.6) ring += b.y * bell((r - 0.42 * a) / 0.050) * exp(-a / 0.5); }
-    vec2 g = v * vec2(11.0, 8.0), c = floor(g);                      // bubbles: here and there one comes up, stands for a moment, and bursts
-    float own = 0.6 * t + 7.0 * hash21(c), a = fract(own);
-    vec3 h = hash33(vec3(c, floor(own)));
-    float blow = h.z < 0.10 + 0.34 * bass * stir ? bell(length(fract(g) - 0.3 - 0.4 * h.xy) / (0.09 + 0.20 * a)) * exp(-3.2 * a) : 0.0;
-    float heat = 0.10 + 0.06 * cold + 0.09 * (fine.g - 0.45) + (0.42 + 0.08 * stir + 0.28 * tune) * tear + (0.08 + 0.26 * stir + 0.20 * bass) * up * (0.55 + 0.9 * (fine.g - 0.1)) + 0.24 * ring + 0.55 * blow + 0.06 * NOW * stir;
-    heat = clamp(heat, 0.03, 1.0);
-    return molten(heat) * (0.016 + 2.3 * heat * heat) * (0.80 + 0.35 * NOW);
-}
-vec3 rock(vec3 P, vec3 rd, float t, float px){
-    vec2 q = P.xz - AT.xz, e_ = q * OVAL;
-    float r = length(e_), s = max(0.0042, 0.75 * px * t), i, x = gully(e_, r, i), H[7], h, rill, fine, cut_, edge, weak, melt, spill, broad, front, whose, wall = 0.0;
-    ASK = -1e3;
-    for(int k = 0; k < (wall > 0.0 ? 7 : 3) + NIL; k++){             // the height here, beside here, and for a wall farther to all sides
-        H[k] = height(q + (k == 0 ? vec2(0.0) : k == 1 ? vec2(s, 0.0) : k == 2 ? vec2(0.0, s) : k == 3 ? vec2(0.07, 0.0) : k == 4 ? vec2(-0.07, 0.0) : k == 5 ? vec2(0.0, 0.07) : vec2(0.0, -0.07)), k < 3 ? 1.0 : 0.0);
-        if(k == 0){
-            h = H[0]; rill = RILL; fine = FINE; cut_ = CUT; edge = EDGE; weak = WEAK; melt = MELT; spill = RUNS; broad = WIDE; front = FRONT; whose = WHICH;
-            wall = IS > 0.0 && r < 3.4 ? smoothstep(0.015, 0.07, h - P.y) : 0.0;        // broken rock stands upright in places: there the ray has met a wall, below the ground above it
-        }
-    }
-    vec3 n = normalize(vec3(h - H[1], s, h - H[2])), moon = normalize(MOONWAY);
-    vec2 v = vec2(q.x, -OVAL.y * q.y);
-    float drop_ = h - P.y;
-    if(melt > 0.0015){
-        vec3 m = magma(v, -dot(n, rd));
-        if(drop_ > 0.03){                                            // it goes over a step in the rock: a fall, torn into strands
-            float way = q.x + 0.55 * q.y, w = tnoise(vec3(P.y * 2.6, way * 5.0, 1.0)) - 0.5;
-            vec4 a = textureLod(u_billow, vec3((way + 0.05 * w) * 3.1, 0.55 * P.y + 0.21 * u_time, 0.3), 0.0), b = textureLod(u_billow, vec3((way + 0.03 * w) * 9.0, 1.5 * P.y + 0.50 * u_time, 0.7), 0.0);
-            float torn = 0.6 * a.g + 0.4 * b.g + 0.10 * smoothstep(0.03, 0.5, drop_), hot = sat(0.62 * smoothstep(0.62, 0.30, torn) + 0.10);
-            m = mix(m, molten(hot) * (0.016 + 2.3 * hot * hot) * (0.80 + 0.35 * NOW), smoothstep(0.03, 0.07, drop_));
-        }
-        return air(m, P, rd, t);
-    }
-    float fresh = max(wall, smoothstep(0.01, 0.10, cut_));
-    vec4 grain = vec4(0.5);
-    if(fresh > 0.0){
-        grain = textureLod(u_billow, vec3(P.x - AT.x, P.y, P.z) * 1.9, 0.0);
-        vec4 finer = textureLod(u_billow, vec3(P.x - AT.x, 1.7 * P.y, P.z) * 6.3 + 0.3, 0.0);
-        if(wall > 0.0){
-            vec2 g = vec2(H[3] - H[4], H[5] - H[6]);
-            n = normalize(mix(n, normalize(vec3(-g.x, 0.14, -g.y) + 1e-4), wall));
-        }
-        n = normalize(n + fresh * (1.15 * (grain.gba - vec3(0.46, 0.42, 0.5)) + 0.70 * (finer.gba - vec3(0.46, 0.42, 0.5))));
-        fine = mix(fine, 0.6 * grain.g + 0.4 * finer.g, fresh);
-        rill *= 1.0 - fresh;
-        h = mix(h, P.y, wall);
-    }
-    float lit = 1.0;                                                 // the shadow of one ridge on the next
-    for(int k = 1; k <= 7 + NIL; k++){
-        float e = 0.075 * float(k) * (1.0 + 0.45 * float(k));
-        vec3 a = vec3(q.x, h + 0.035, q.y) + moon * e;
-        lit = min(lit, 0.55 + (a.y - height(a.xz, 0.0)) / (0.03 + 0.15 * e));
-    }
-    lit = smoothstep(0.0, 1.0, lit);
-    float hollow = (1.0 - 0.60 * rill) * (0.38 + 0.62 * smoothstep(0.80, 0.30, fine)), inland = P.z - coast(P.x);
-
-    // the river in its gully
-    float down = max(r - RIM, 0.0), wide = (0.0105 + 0.0058 * min(r, 5.0)) * widthOf(i), foot = 0.8 * px * t, phase = 0.115 * (since(down) - u_time);
-    vec4 m = river(i, down);
-    float ran = min(note(i, down), 1.0) * m.y;                       // the light of the last notes, on its way down
-    wide *= 1.0 + 0.55 * ran + 0.25 * m.z * exp(-down / 3.6);          // (it swells where it is alight)
-    vec4 still = textureLod(u_billow, vec3(x * r * 0.9, down * 0.31, 0.19 * i), 0.0);
-    float d = abs(x + 0.13 * (still.a - 0.5)) * TAU * r / RIVERS + 0.6 * wide * (still.g - 0.5), from = max(opens(i), IS > 0.0 ? round_at(vent(HURT) - 0.05 - 0.45 * hash11(i + 21.0)) - RIM : 0.0), lies = smoothstep(0.08, 0.55, m.y) * smoothstep(from - 0.01, from + 0.05, down);
-    float isle = smoothstep(0.50, 0.64, still.r) * smoothstep(0.018, 0.032, wide) * smoothstep(0.5, 1.5, down);
-    float runs = smoothstep(wide + foot, max(0.70 * wide - foot, 0.0), d) * min(1.0, (wide + 0.4 * foot) / foot) * lies * (1.0 - 0.96 * isle), near = lies * exp(-max(d - wide, 0.0) / (0.022 + 0.013 * r));
-    runs *= 1.0 - smoothstep(0.0, 0.03, cut_ + wall); near *= 1.0 - smoothstep(0.0, 0.03, cut_ + wall);          // (where the ground is gone so is its river)
-    if(spill > -1.0){                                                // a flood in its gully: as the others, only broader and hotter, and hottest at its front and where it comes out
-        float over = smoothstep(-0.5 * foot / broad, 0.5 * foot / broad + 0.10, spill);
-        if(over > 0.0){ runs = mix(runs, 1.0, over); wide = broad; d = (1.0 - spill) * broad; }
-        near = max(near, exp(-max(-spill, 0.0) * broad / 0.035));
-    }
-    float heat = max(m.x, 0.20 * m.y) * (0.20 + 0.16 * NOW + 0.20 * STANDS) * (0.70 + 0.55 * hash11(i + 7.0)) + 0.70 * m.z * m.y * exp(-down / 3.6) + 1.70 * ran;              // the river glows with its pitch, and the light of each note runs down it
-    if(spill > 0.0) heat = (0.26 + 0.26 * NOW) * exp(-0.10 * down) + 0.52 * exp(-max(r - 0.5, 0.0) / 0.9) + 0.30 * exp(-front / 0.16) + 0.55 * m.z + 1.3 * ran * exp(-0.2 * down);
-
-    // black rock and ash; snow high up where it is level enough and nothing burns; woods low down
-    vec4 g = textureLod(u_billow, vec3(q.x, h, q.y) * 0.37, 0.0);
-    float level_ = n.y + 0.16 * (0.5 - fine), snow = smoothstep(0.62, 0.86, level_ + 0.34 * rill - 0.30 * (g.a - 0.35)) * smoothstep(1.7, 3.4, h + 1.6 * (g.r - 0.5)) * smoothstep(0.9, 2.0, r + 0.6 * (g.g - 0.5)) * smoothstep(0.30, 0.02, near * (0.4 + m.x)) * (1.0 - fresh);
-    float woods = smoothstep(1.05, 0.55, h + 0.7 * (g.r - 0.5)) * smoothstep(0.02, 0.10, inland);
-    vec3 alb = vec3(0.020 + 0.040 * g.a) * mix(vec3(1.0), night(), 0.18);
-    alb = mix(alb, vec3(0.011) * (0.6 + 0.8 * textureLod(u_billow, vec3(q * 7.0, h * 6.0), 0.0).a), 0.85 * woods);
-    alb = mix(alb, vec3(0.25) * (0.60 + 0.32 * smoothstep(0.75, 0.30, fine)), 0.92 * snow);
-    alb = mix(alb, vec3(0.016 + 0.030 * grain.a) * (0.72 + 0.56 * smoothstep(0.35, 0.65, tnoise(vec3(P.y * 17.0 + 3.0 * grain.r, 2.0, 5.0)))) * mix(vec3(1.0), night(), 0.25), fresh);          // fresh rock: dark, in layers
-    vec3 col = alb * moonlight() * (3.0 * lit * pow(sat(dot(n, moon)), 1.35) * (0.30 + 0.70 * hollow) * mix(1.0, 0.55, snow) + mix(0.030, 0.060, snow) * hollow);
-    col += alb * night() * 0.10 * (0.45 + 0.55 * n.y) * hollow;
-    // the fire over the crater lights the upper slopes, the burning ash all of them, and lightning everything for a moment
-    vec3 fire = vec3(AT.x, 0.26 + 1.1 * FOUNT, AT.z) + ORG - P;
-    float df = dot(fire, fire);
-    col += alb * molten(0.74) * HEAT * NOW * (0.4 + 0.6 * FOUNT) * 13.0 * sat(0.10 + dot(n, fire / sqrt(df))) / (0.30 + 1.0 * df) * (0.30 + 0.70 * hollow);
-    col += alb * molten(0.68) * HEAT * STANDS * 0.60 * (0.4 + 0.6 * n.y) * exp(-(TOP - h) / 2.3) * hollow;
-    vec3 flash = FLASH;
-    if(flash.z > 0.01){ vec3 to = VENT() + vec3(flash.xy, -0.6) - P; float a = dot(to, to); col += (alb + 0.004) * spark_() * flash.z * 16.0 * sat(0.15 + dot(n, to / sqrt(a))) / (1.2 + a) * hollow; }
-    col += molten(0.36) * near * heat * (0.10 + 9.0 * alb.r) * (0.35 + 0.65 * hollow) * 0.34 * (1.0 - runs);
-
-    if(runs > 0.001){                                                // the lava: white and yellow near the lip, red below, a crust on it that is torn as it creeps
-        if(spill > 0.0) phase = 1.9 * down - 0.16 * u_time;
-        vec4 c1 = textureLod(u_billow, vec3(x * r * 1.6 + 0.05 * sin(5.0 * down), phase, 0.17 * i), 0.0), c2 = textureLod(u_billow, vec3(x * r * 4.3, 2.7 * phase, 0.17 * i + 0.4), 0.0);
-        float torn = 0.62 * c1.g + 0.38 * c2.g, seam = smoothstep(0.62, 0.34, torn), core = smoothstep(0.95 * wide, 0.10 * wide, d), open_ = smoothstep(0.24, 0.85, heat);
-        float glow_ = mix(seam * (0.40 + 0.60 * core), 0.55 + 0.45 * seam, open_ * (0.40 + 0.60 * core)), hot = sat(0.13 + 0.36 * heat + 0.24 * core * open_ + 0.10 * seam) * (0.60 + 0.40 * glow_);          // white only where it is hottest: its edges are deep in colour
-        col = mix(col, molten(hot) * (0.12 + 2.6 * hot * hot) * glow_ * (0.70 + 0.60 * heat), runs);
-    }
-    if(NEXT > IS && weak > IS && weak <= NEXT && u_drops.w < 15.0 && u_drops.w > 0.0){       // the rock that will go at the next main drop: light in its cracks, a glint here and there at first, then more and more of them, to the drop
-        float x = (weak - IS) / (NEXT - IS), close2 = pow(1.0 - u_drops.w / 15.0, 1.15), on = 0.62 + 0.60 * close2 - 0.62 * x;
-        vec4 k1 = textureLod(u_billow, vec3(P.x - AT.x, 1.3 * P.y, P.z) * 1.05 + 0.2, 0.0), k2 = textureLod(u_billow, vec3(P.x - AT.x, 1.3 * P.y, P.z) * 5.3 + 0.6, 0.0), k3 = textureLod(u_billow, vec3(P.x - AT.x, 1.3 * P.y, P.z) * 2.1 + 0.4, 0.0);
-        float torn = abs(edge + 0.060 * (k2.a - 0.5) + 0.030 * (k2.g - 0.45)), here = smoothstep(0.0, 0.34, on - 1.15 * k1.a + 0.12);          // (it does not run whole: each stretch opens at its own time)
-        if(here > 0.0){
-            float tune = held(vec2((8.5 + 110.0 * fract(9.0 * weak)) * u_sim_size.z, 38.5 * u_sim_size.w)).x, vein = smoothstep(0.30, 0.72, k3.a), wide2 = (0.0010 + 0.0125 * here * close2 * vein) * (0.35 + 1.5 * k2.r);          // (a few stand wide open, most are hairlines)
-            float lit2 = (0.40 + 0.75 * vein) * here * (0.30 + 0.30 * close2 + 0.75 * tune + 0.40 * BEATEN() + 0.30 * NOW * close2), line2 = smoothstep(wide2 + 0.9 * foot, 0.25 * wide2, torn) * min(1.0, 1.3 * wide2 / (foot + 1e-4));
-            col += molten(min(0.24 + 0.46 * lit2, 0.82)) * lit2 * (1.05 * line2 + 0.080 * exp(-torn / 0.022) + 0.030 * close2 * exp(-edge / 0.10));
-        }
-    }
-    if(IS < 0.01) col += molten(0.80) * HEAT * NOW * 1.7 * smoothstep(RIM, 0.30 * RIM, r);                                                // inside the crater
-    if(IS > 0.0 && r < 5.0){                                         // the open lava lights the broken rock round it, from below; and where the rock tore not long ago it glows itself
-        vec3 to = vec3(AT.x + POOL.x, vent(HURT) - 0.05, AT.z - POOL.y / OVAL.y) - P;
-        float a = dot(to, to);
-        col += (alb + 0.010) * molten(0.62) * (0.7 + 0.8 * NOW + 0.5 * LOWS) * 1.9 * min(HURT, 1.6) * sat(0.10 + dot(n, to / sqrt(a))) / (0.12 + 3.0 * a) * (0.30 + 0.70 * hollow) * (0.55 + 0.9 * smoothstep(0.60, 0.30, fine));
-        float seam = smoothstep(0.62, 0.30, grain.g) * smoothstep(0.55, 0.25, grain.b);
-        col += molten(0.50) * fresh * seam * (0.30 * exp(-SINCE / 16.0) + 0.12 * exp(-max(P.y - vent(HURT), 0.0) / 0.16));
-    }
-    col = air(col, P, rd, t);
-    return col + moonlight() * 0.020 * bell((inland - 0.012 - 0.010 * sin(0.7 * u_time + 7.0 * P.x)) / 0.012);           // and the surf
 }
 
 // ------------------------------------------------------------------------------------------------ cloud that lies along the slopes, and mist over the sea
@@ -1484,6 +1794,21 @@ vec2 ripples(vec2 W, float far_){                                    // only fin
     r += vec2(tnoise(c + vec3(e, 0.0, 0.0)) - n2, tnoise(c + vec3(0.0, e, 0.0)) - n2) * vec2(0.016, 0.12);
     return r * (0.65 + 0.35 * u_energy) / (1.0 + 0.04 * far_);
 }
+// Rings run out over it from where a stone fell in, one behind the other, and lie down again. The slope they give the water at W; foam: how white it is there.
+vec2 rings(vec2 W, out float foam){
+    vec2 g = vec2(0.0);
+    foam = 0.0;
+    if(u_time - texelFetch(u_sim, ivec2(15, 0), 0).x > 18.0) return g;
+    for(int i = 0; i < STEAM + NIL; i++){
+        vec4 s = texelFetch(u_sim, ivec2(i, SPLASH), 0);
+        float t = u_time - s.z, r = length(W - s.xy - AT.xz), big = s.w, front = 0.05 + 0.185 * t;
+        if(t <= 0.0 || t > 18.0 || r > front + 0.10) continue;
+        float long_ = 0.052 + 0.0060 * t, a = 0.95 * sqrt(big) * smoothstep(front + 0.06, front - 0.05, r) * smoothstep(0.10 * front, 0.80 * front, r) * exp(-t / 5.5) * sqrt(0.07 / (0.07 + r)) * smoothstep(18.0, 12.0, t);
+        g += (W - s.xy - AT.xz) / max(r, 1e-3) * a * cos(TAU * (r - 0.150 * t) / long_);
+        foam += big * smoothstep(0.050 + 0.055 * big + 0.012 * t, 0.0, r) * exp(-t / 3.8) * smoothstep(0.0, 0.10, t);
+    }
+    return g;
+}
 // How much of a pixel is pine or bank. at: the picture, x as the mountain has it (its own side is the open one).
 float pines(vec2 at, float px){
     float cover = 0.0;
@@ -1525,13 +1850,16 @@ vec4 scene(vec2 p, vec2 uv){
     vec2 over_ = at - seen(vec3(AT.x, 0.16, AT.z) + ORG);
     float shimmer = bell(over_.x / (0.05 + 0.35 * max(over_.y, 0.0))) * smoothstep(-0.03, 0.03, over_.y) * exp(-max(over_.y, 0.0) / 0.16) * min(HEAT * NOW, 1.6);
     if(shimmer > 0.01) at += 0.0030 * shimmer * (vec2(tnoise(vec3(at * vec2(70.0, 34.0) - vec2(0.0, 2.6 * u_time), 1.3 * u_time)), tnoise(vec3(at * vec2(70.0, 34.0) - vec2(7.0, 2.6 * u_time), 1.3 * u_time + 5.0))) - 0.5);
-    vec3 o = EYEAT, d = normalize(vec3(at.x, at.y - HZ, FOC)), col, gain = vec3(1.0), add = vec3(0.0);
+    vec3 o = EYEAT, d = normalize(vec3(at.x, at.y - HZ, FOC)), straight = d, col, gain = vec3(1.0), add = vec3(0.0);
+    vec2 waves = vec2(0.0);
     float first = 1e3, soft = 0.0, tw = d.y < 0.0 ? -o.y / d.y : 1e4, t = -1.0;
     bool sea = tw * d.z < coast(o.x + d.x * tw) - o.z && tw < 60.0;
     if(sea){                                                         // the sea: go on from there
         vec3 W = o + d * tw;
         first = tw;
-        vec2 g = ripples(W.xz, tw);
+        float foam;
+        vec2 run = rings(W.xz, foam), g = ripples(W.xz, tw) + run;
+        waves = g;
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y)), r = reflect(d, n);
         r.y = abs(r.y) + 1e-3;
         gain = vec3(0.05 + 0.90 * pow(1.0 - sat(-d.y * 0.8), 5.0));
@@ -1541,12 +1869,13 @@ vec4 scene(vec2 p, vec2 uv){
         for(int k = 0; k < 2; k++){
             float N = k == 0 ? 9.0 : 21.0, i = floor(X * N);
             vec3 h = hash33(vec3(i, 95.0, k));
-            float w = (X - (i + 0.2 + 0.6 * h.x) / N) + 0.10 * g.x;
+            float w = (X - (i + 0.2 + 0.6 * h.x) / N) + 0.10 * g.x + 0.22 * run.x + (0.0016 + 0.052 * below) * (tnoise(vec3(7.3 * i + 3.0 * float(k), p.y * 74.0, 0.9 * u_time)) + 0.5 * tnoise(vec3(7.3 * i, p.y * 210.0, 1.6 * u_time)) - 0.75);          // (no light stands in water as straight as a rod)
             float at_ = (i + 0.2 + 0.6 * h.x) / N, loud = pitchAt(at_);                // each stands in the water as deep as its pitch is loud: the shore is the song's equalizer
-            if(h.z < 0.70 * town(at_)) add += lamplight(h.y) * (0.010 + 0.026 * h.x * h.x + 0.170 * loud) * bell(w / (0.010 + 0.075 * below)) * exp(-below / (0.009 + 0.012 * h.x + 0.135 * loud)) * (0.15 + 1.6 * tnoise(vec3(X * 40.0, p.y * 260.0, 1.2 * u_time)));
+            if(h.z < 0.70 * town(at_)) add += lamplight(h.y) * (0.010 + 0.026 * h.x * h.x + 0.170 * loud) * bell(w / (0.010 + 0.075 * below)) * exp(-below / (0.009 + 0.012 * h.x + 0.135 * loud)) * (0.15 + 1.6 * tnoise(vec3(X * 40.0, p.y * 260.0, 1.2 * u_time))) * clamp(1.0 + 5.0 * run.y, 0.12, 2.4);
         }
         // the fire's own way over it: a broad path of sparks toward us
-        float az = at.x - seen(VENT()).x, out_ = HZ - p.y, sp = tnoise(vec3(W.xz * vec2(16.0, 60.0) + vec2(0.0, 0.5 * u_time), 0.45 * u_time)) * tnoise(vec3(W.xz * vec2(43.0, 170.0) - vec2(0.0, 1.1 * u_time), 0.8 * u_time + 5.0));
+        float az = at.x - seen(VENT()).x + 0.30 * run.x, out_ = HZ - p.y, sp = tnoise(vec3(W.xz * vec2(16.0, 60.0) + vec2(0.0, 0.5 * u_time), 0.45 * u_time)) * tnoise(vec3(W.xz * vec2(43.0, 170.0) - vec2(0.0, 1.1 * u_time), 0.8 * u_time + 5.0));
+        sp += 0.80 * run.y;
         sp *= mix(1.0, 0.30 + 1.5 * tnoise(vec3(W.xz * vec2(110.0, 520.0) + vec2(0.0, 1.6 * u_time), 1.1 * u_time)), 0.85 * smoothstep(3.2, 0.9, tw));      // (near us it is broken finer)
         // It is as wide here as the song was loud when it left the far shore: loudness comes toward us over the water. And along its middle, as in every light on water, runs a
         // line that wavers. It wavers as the sound wave does
@@ -1554,6 +1883,7 @@ vec4 scene(vec2 p, vec2 uv){
         vec2 line_ = abs(vec2(az) - waveOn(s_) * both + vec2(0.012, -0.012) * out_);                // (two strands: the left channel and the right)
         add += molten(0.56) * mix(CALM, HEAT * NOW, 0.30) * (0.35 + 0.65 * FOUNT) * exp(-sq(az / broad)) * smoothstep(0.03, 0.30, out_) * (0.016 + 0.85 * smoothstep(0.30, 0.62, sp));
         add += (molten(0.74) * 0.8 + 0.10) * (0.30 + 0.70 * HEAT) * mix(SLOW_NOW, NOW, 0.55) * (0.36 * (bell(line_.x / (0.0030 + 0.017 * out_)) + bell(line_.y / (0.0030 + 0.017 * out_))) + 0.06 * (bell(line_.x / (0.012 + 0.075 * out_)) + bell(line_.y / (0.012 + 0.075 * out_)))) * smoothstep(0.034, 0.075, out_) * (0.30 + 1.0 * smoothstep(0.18, 0.60, sp));
+        if(foam > 0.0) add += (moonlight() * 0.11 + night() * 0.02 + molten(0.55) * CALM * 0.030) * min(foam, 1.2) * smoothstep(0.30, 0.62, 0.5 * tnoise(vec3(W.xz * vec2(34.0, 60.0), 0.8 * u_time)) + 0.5 * tnoise(vec3(W.xz * vec2(90.0, 160.0), 1.1 * u_time)) + 0.12 * foam);
         o = W + vec3(0.0, 0.002, 0.0);
         d = normalize(r);
         soft = 0.003 + 0.0010 * tw;
@@ -1562,25 +1892,47 @@ vec4 scene(vec2 p, vec2 uv){
     if(!sea && t > 0.0) first = t;
     float way = t > 0.0 ? t : 1e3;
     col = t > 0.0 ? rock(o + d * t, d, t + (sea ? first : 0.0), px) : sky(d, soft);
-    {                                                                // the rocks in the air and on the slopes. (In the sea they stand as in a mirror: where the ray goes up there is one, seen from here too)
-        vec4 s = vec4(0.0);
-        float z = 0.0;
-        if(IS > 0.0 && !sea){ s = texelFetch(u_solid, ivec2(gl_FragCoord.xy), 0); z = texelFetch(u_solid_z, ivec2(gl_FragCoord.xy), 0).x; }
-        else if(IS > 0.0 && d.z > 0.1){
-            vec3 far_ = o + d * (AT.z - 0.6 - o.z) / d.z - EYEAT;
-            vec2 q = (vec2(far_.x * FLIP, far_.y) * FOC / far_.z + vec2(0.0, HZ)) * vec2(u_res.y / u_res.x, 1.0) * 0.5 + 0.5;
-            if(all(greaterThan(q, vec2(0.0))) && all(lessThan(q, vec2(1.0)))){ s = textureLod(u_solid, q, 1.0); z = textureLod(u_solid_z, q, 1.0).x; }
-        }
-        if(s.a > 0.004 && z / s.a < way + 0.02){
-            col = mix(col, s.rgb / s.a, min(s.a, 1.0));
-            if(s.a > 0.5){ way = z / s.a; if(!sea) first = way; }
-        }
+    ASHAT = 1e4;
+    vec4 s = vec4(0.0);                                              // the rocks, those before the sea too
+    float z = 1e4;
+    if(IS > 0.0){ s = texelFetch(u_solid, ivec2(gl_FragCoord.xy), 0); if(s.a > 0.004) z = texelFetch(u_solid_z, ivec2(gl_FragCoord.xy), 0).x / s.a; }
+    if(!sea){ if(s.a > 0.004 && z < way + 0.02){ col = mix(col, s.rgb / s.a, min(s.a, 1.0)); if(s.a > 0.5) first = way = z; } }
+    else if(IS > 0.0 && d.z > 0.1){                                  // in the sea they stand as in a mirror: where the ray goes up there is one, seen from here too
+        vec3 far_ = o + d * (AT.z - 0.6 - o.z) / d.z - EYEAT;
+        vec2 q = (vec2(far_.x * FLIP, far_.y) * FOC / far_.z + vec2(0.0, HZ)) * vec2(u_res.y / u_res.x, 1.0) * 0.5 + 0.5;
+        if(all(greaterThan(q, vec2(0.0))) && all(lessThan(q, vec2(1.0)))){ vec4 m = textureLod(u_solid, q, 1.0); float zm = textureLod(u_solid_z, q, 1.0).x; if(m.a > 0.004 && zm / m.a < way + 0.02 && zm / m.a > 7.0) col = mix(col, m.rgb / m.a, min(m.a, 1.0)); }
     }
     col = smoke(o, d, way, col, px);
     col = vapour(o, d, way, col, soft);
-    col = col * gain + add;
+    bool dusty = u_drops.x > 0.5;
+    vec4 near_ = texelFetch(u_sim, ivec2(12, 0), 0), wet = texelFetch(u_sim, ivec2(13, 0), 0);          // where in the picture there is dust, and steam
+    if(sea){
+        vec3 up = o + d * (AT.z - 2.5 - o.z) / max(d.z, 0.1) - EYEAT;          // (about where the mirrored ray comes to the mountain)
+        if(dusty && all(greaterThan(up.xy / up.z, near_.xy - 0.12)) && all(lessThan(up.xy / up.z, near_.zw + 0.12))) col = puffs(o, d, way, col, 0, BURST + RAISED);
+        for(int n = 0; n < FAR_ONES + NIL; n++){                     // one that comes down near us: its picture in the water comes up to meet it
+            int g = int(floor(told(0, 256 + n).x + 0.5));
+            if(g < 0) continue;
+            vec4 A = texelFetch(u_sim, ivec2(g & 511, ROCKS + (g >> 9)), 0);
+            if(A.w < 1.5 || A.w > 4.9 || A.y > 2.6) continue;
+            vec3 e = A.xyz + texelFetch(u_sim1, ivec2(g & 511, ROCKS + (g >> 9)), 0).xyz * QUICK * u_ahead + vec3(AT.x, 0.0, AT.z) - EYEAT;
+            vec2 from = (at - vec2(0.0, HZ)) - vec2(e.x, -e.y - 2.0 * EYEAT.y) * FOC / e.z, there = e.xy * FOC / e.z + vec2(from.x, -from.y) + 0.10 * vec2(waves.x, waves.y);
+            if(length(from) > 0.26 * FOC / e.z) continue;
+            vec2 q = vec2(there.x * FLIP * u_res.y / u_res.x, there.y + HZ) * 0.5 + 0.5;
+            vec4 m = textureLod(u_solid, q, 1.0);
+            float zm = m.a > 0.004 ? textureLod(u_solid_z, q, 1.0).x / m.a : 0.0;
+            if(abs(zm - length(e)) < 0.35) col = mix(col, m.rgb / max(m.a, 1e-3), min(m.a, 1.0));
+        }
+        col = col * gain + add;
+        if(s.a > 0.004 && z < first){ col = mix(col, s.rgb / s.a, min(s.a, 1.0)); if(s.a > 0.5) first = z; }
+        o = EYEAT; d = straight; way = first; ASHAT = 1e4;
+    }
+    if(dusty){                                                       // the soft smoke itself
+        vec2 to = d.xy / d.z;
+        if(all(greaterThan(to, near_.xy)) && all(lessThan(to, near_.zw))) col = puffs(o, d, way, col, 0, BURST + RAISED);
+        if(all(greaterThan(to, wet.xy)) && all(lessThan(to, wet.zw))) col = puffs(o, d, way, col, BURST + RAISED, BURST + RAISED + MIST);
+    }
     col = mix(col, night() * 0.0010 + spark_() * flash.z * 0.004, tree);
-    wf_depth = sea ? first : min(first, ASHAT);                      // (what flies behind thick ash is not seen, and lightning goes in and out of it)
+    wf_depth = min(first, ASHAT);                                    // (what flies behind thick ash is not seen, and lightning goes in and out of it)
     return vec4(max(col, 0.0), 0.0);
 }
 #endif

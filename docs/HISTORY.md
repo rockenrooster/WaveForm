@@ -8,6 +8,43 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## Volcano bursts from inside, its stones land, its smoke is soft (2026-12-23, night; not released)
+
+The owner, of the sixth draft: "smoke still too hard, needs to be softer, it causes the rock explosions to not look realistic. Initial rock explosion frames are too jarring and don't look natural. needs to look like
+a pressure from inside explosion. Object permanence: rocks from explosions should impact ground and splash in water, it adds to the realism and attention to detail. rock/particle physics can be 10% faster." And a second
+reviewer's notes, "that I agree with": dust a third thinner, in the gullies, and new clouds where stones strike; the mountain must struggle before it bursts (gas, a held breath, one crack, connected slabs that lift, then part);
+a stone that was followed across the moon and shrank to nothing above the sea; a little more lava to see; a few heavy boulders among the small stones; the golden streaks in the sea a little less straight; and a calmer ending.
+"What I'd preserve": lightning, kicks, the broken ground, the camera, the music in the water.
+
+**The burst.** The sixth sent every cell of the rock off by itself, thirty-six pieces at once, each a ball of faces pushed out to its neighbours: with gaps at every corner, and the fire behind them, a whole flank turned to white dots within twelve frames.
+- *The rock is cut exactly now* (`volcano.rs`): cells, blocks, pieces, convex bodies halved by planes, some 4,300 for the three breaks. Until they part they are closed, and they have the mountain's own skin, shaded by the
+  mountain's own code (`rock()`), rivers and cracks and all: on the frame of the drop nothing changes but the crack.
+- *Plates.* The cells of a break are gathered into leaves round the place of the pressure, with the first crack between two of them, straight down the slope toward us, and a wall about them. The leaves are thrown open over their outer edge, those at the first
+  crack on the very frame, the others 30 to 140 ms later (`lifted()`), and part from the inside outward after a tenth of a second to four tenths. The wall has lost its hold: it leans over by its own weight and comes down within three seconds, the last of it within half a minute.
+- *Before it.* Six seconds ahead the cracks begin to glow, as before; the flank swells (`dome()`), in the last two gas hisses out in fourteen places, and for the last quarter of a second nothing leaves the crater, kicks included, the fire sinks, and the light gathers in the first crack.
+- *After it* the fire comes out of the cracks first (a sheet out of the first, then the others as they gape), and ash with it in fingers. The crater's own blast follows it.
+- All that was thrown goes a tenth faster along the same way (`QUICK`: the clock of the flight, not its speed at the start); launches, the build-up and the ash keep the song's clock.
+
+**Where it goes.** The sixth shrank a stone below a height and took it away. Now all of them fall to the slope, bounce, roll and lie there to the end of the song, sink into the lake, or go into the sea. Three, four and six great stones, one break after the other, are sent into the bay before us
+(`goal()`): while the gas still pushes them they get the one speed that ends there, 10 to 14 seconds later. Where one goes in: a crown of spray in thirteen fingers, a column out of its middle, mist, steam, foam, and rings
+(`rings()`) that lean the water and with it everything it mirrors: the fire's streak, the town's lights, the stone's own picture coming up to meet it.
+
+**Smoke.** Dust was 96 billows drawn as ash is. It is thinner stuff now (`puffs()`): 150 puffs out of the breaking rock, drawn out the way they shoot, 168 that rise where a stone strikes or ploughs along and run down the gullies, 24 over the sea.
+The ash keeps its size and its dark inside; its heads are softer, its edge ends in rags, and what is old is torn by the air it hangs in.
+
+**The rest.** The lake is a tenth wider and brighter in its cracks, its rivers never go quite dark. When the last drop's part is over and the song is quiet the fire goes down to a quarter within two seconds (cell 14 of the memory). A light's streak in the water wavers.
+
+**What went wrong on the way.** The first throw filled the sky with boulders, all the way to us, and made the mountain a model; then all the heavy ones rolled down to the shore and lay there like a beach. A picture of all stones from above and from the side showed both at once.
+Splashes looked like garden fountains until most of each was mist. Puffs that were balls of noise stayed balls. **And two old faults came to light:** thirty-one seconds after each break the broken rim jumped into another shape (a branch of the simulation
+that had nothing to do handed back an empty second field), and the snares' sprays had not been drawn since the fifth draft (their numbers fell into the lightning's branch).
+
+| look | flash | over | jump | drop/x | corners swing within half a second, 20 to 50 s, 60 to 72, 135 to 157 (95th percentile) |
+|---|---|---|---|---|---|
+| Volcano | 0, 0 | 0 | 0.9, 0.7 | 1.28, 1.29 | 1.5 % (4.6), 3.4 % (5.8), 1.7 % (3.3) |
+
+(Flash, over, jump and drop/x: Overcharge, Break The Sky.) Time at 2560x1440 with 4 samples, at 63, 100, 135, 143 and 165 s of Velvet Eclipse: 133, 143, 196, 186, 131 ms; the sixth 146, 177, 254, not measured, 207
+(most of it won by asking the ash for its own billows only, and by turning a puff down before its second look-up).
+
 ## Volcano blows its top at every main drop; its kicks leave the picture's edges alone (2026-12-23, evening; not released)
 
 The owner, "also new idea to add": "I want the volcano to physically "blow its top" on each main drop, permanently losing rock material and exposing progressively more molten lava throughout the song", with stages

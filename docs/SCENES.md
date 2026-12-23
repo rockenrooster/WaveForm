@@ -263,7 +263,7 @@ layer and the sprite follow.
 A full-screen pass and points of light cannot draw an object that hides another one. With `"solid": "<name>"` a look
 has triangles with a depth of their own (`engine\gpu\src\solid.rs`), drawn before the scene's pass in every sub-sample.
 **Kintsugi** (`kintsugi.glsl`, `engine\core\src\kintsugi.rs`) uses it for 820 shards of lacquer, **Heartwood** (`heartwood.glsl`,
-`heartwood.rs`) for a tree of some hundred thousand triangles: bark, 5,200 blossoms and the roots that hold the cover, **Volcano** (`volcano.glsl`, `volcano.rs`) for up to 6,696 rocks. A shape with that much detail belongs
+`heartwood.rs`) for a tree of some hundred thousand triangles: bark, 5,200 blossoms and the roots that hold the cover, **Volcano** (`volcano.glsl`, `volcano.rs`) for up to 4,608 stones that a mountain breaks into. A shape with that much detail belongs
 here and not in a ray march: the first Heartwood was marched, and took an AMD card's compiler five minutes.
 
 What makes them is a module of `engine\core\src`, listed by name in `MAKERS` (`solid.rs` there). It has:
@@ -315,10 +315,16 @@ The scene's file holds the shaders beside `scene()`, whole, with their own `main
 - Hold a shadow look-up against the surface's own slope (`shaded` in `kintsugi.glsl`), not one fixed bias: a leaning piece
   shades itself otherwise.
 
-- **Solids and a simulation go together.** The solid stages can read `u_sim`, and `u_ahead` is how far their sub-sample is from that state (move by `speed * u_ahead`, or fast things have no blur). Volcano's module gives
-  only a ball of faces for each piece, with the piece's number; the look's vertex stage cuts it to shape: out from the middle to the nearest of the planes between it and its neighbours. So the pieces fit each other
-  without a gap, and nothing has to be worked out in two languages. A piece that is not there goes to `vec4(2, 2, 2, 1)`.
-- In a reflection the solids are not there by themselves. Far things in water: look `u_solid` up where the mirrored ray goes in the picture (`scene()` in Volcano).
+- **Solids and a simulation go together.** The solid stages can read `u_sim`, the simulation can read `u_table`, and `u_ahead` is how far their sub-sample is from that state (move by `speed * u_ahead`, or fast things
+  have no blur). Volcano's module cuts its rock once a render, exactly: convex bodies halved by planes, each piece's faces its neighbours' own. A corner is not a place but where in the rock it lies (how far from the new
+  ground up to the old, 0 to 1), and the vertex stage asks the look's own ground where that is; the pieces fill whatever hole the shader makes. Every fact both sides need (cells, plates, when each goes, a picture of
+  the cracks) stands in the table, worked out in one place. A piece that is not there goes to `vec4(2, 2, 2, 1)`.
+- **Something breaks well when it is whole first.** Volcano's summit used to go to pieces on the drop's frame, and that read as a mountain that dissolves ("too jarring", the owner). Now plates of it lift with its own skin on
+  them, shaded by the very function that shades the mountain (`rock()`, told where the skin lies now and how it is turned: `MOVED`), part after a tenth of a second or three, and break up later still. For it to look closed
+  the pieces must be cut exactly: a ball of faces pushed out to the planes between neighbours leaves gaps at every corner, and a fire behind them makes a net of light of it.
+- Two triangles that share a side must halve it alike, or the skin gapes: `refine()` halves a side by that side's own length alone. Bend and roughen corners by where they are, so that both neighbours do the same.
+- In a reflection the solids are not there by themselves. Far things in water: look `u_solid` up where the mirrored ray goes in the picture. One that comes down near by: turn its own part of the picture over, about its
+  mirrored middle, and the two meet where it touches the water (`scene()` in Volcano, both).
 
 ## 1e. Optional: a lens
 
@@ -384,14 +390,24 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
   Volcano's ash is 512 balls, a cell each (`a`: where and how large, `b`: how far it has rolled, how thick it is): one is born each quarter of a second, climbs, grows, turns about itself. As the
   column widens fewer are needed (`merges()`): some stop growing and are taken in by the larger ones. (Shrunk away instead, they made the whole cloud step back at its beginning.) With age a ball's edge
   grows soft and its ash thin: by what lies in it a cloud stays opaque long after it is thin, so let the thickness fall by orders, not by a fade. `ash()` gives each its own large heads and takes the
-  one that stands out farthest: ask all that touch, not the two nearest, or edges appear out of nothing. Finer heads for that one only, the finest anew as it grows. 60 ms at 1440p with 4 samples.
+  one that stands out farthest: ask all that touch, not the two nearest, or edges appear out of nothing. Finer heads for that one only, the finest anew as it grows. Soft noise among the heads, the more the finer they are, and rags of thin ash round the edge, or it looks as hard as rock. 60 ms at 1440p with 4 samples.
 - **A walk that steps as far as the nearest thing is away must know them all.** One that did not ask for the oldest billows near the crater stepped over them: half a cloud gone from one frame to the
   next, rings cut out of it. Keep a slow, exhaustive way beside the quick one (`ALL` in Volcano) and compare the two pictures.
 - **A thing that happens is a cell that is written once.** Volcano's last eight snares are eight cells (when, how hard, its number), so a spray outlives the next snare; Faultline's strikes are a row
   (`c.y == 3`): a note begins, the age goes to 0, the number up by one, and the bolt finds a new way by that number.
 - **What flies: work the whole way out.** `flown()`: weight, drag and wind in closed form, `end * t + (v - end) * (1 - exp(-drag * t)) / drag`; where it meets the ground by halving the time.
-- **A rock is two cells**: where it is, how fast, how it lies (a quaternion), how it turns (`rocks()` in Volcano). It meets the ground by three looks at its height; the push out of it is limited per tick, or it hops. What
-  breaks up later goes with its slab until then: every piece reckons the slab's way itself, and as all reckon the same they need not ask each other.
+- **A rock is three cells**: where it is, how fast; how it lies (a quaternion), how it turns; where it last struck and how hard (`rocks()` in Volcano). It meets the ground by three looks at its height; the push out of it is
+  limited per tick, or it hops. What breaks up later goes with its plate or its block until then: every piece reckons that way itself, and as all reckon the same they need not ask each other. While all of it is known
+  beforehand (a plate thrown open) let it be a formula of the time (`lifted()`), exact at every sub-sample.
+- **What strikes tells, and who wants to know looks.** A cell cannot write into another. So each stone notes its last blow, and each puff of dust watches a few dozen stones of its own and rises where one of them has just struck
+  hard or ploughs along (`puffed()`); a splash does the same with those that went into the sea. To hit a mark at a moment (a stone into the bay) work the throw out backward from there, and give the speed while it is still pushed.
+- **A cell that returns early must hand back both its fields.** `b = vec4(0.0)` stood above the branch that kept the map of the ground, and thirty-one seconds after every break, when nothing changed any more, the broken rim took another
+  shape within one frame. Two drafts had it.
+- **To see where thousands of things are, plot them.** A copy of the look whose `scene()` draws the simulation from above and from the side, a colour for each kind, showed in one picture why the shore looked like a beach of boulders: the
+  heavy ones all rolled down to it.
+- **Thin smoke is not dense smoke with less of it.** Ash is billows, and the one that stands out farthest hides the rest. Dust and steam are puffs without an edge (`puffs()`): each looked through in five places along the ray, drawn
+  out the way it goes, torn by noise that also moves its middle (else it is a ball), and where many overlap their thicknesses add up and their light is averaged by thickness. No order to sort, so nothing pops. Keep where they
+  are in the picture as a rectangle in a cell and leave the rest of it alone; the rectangle must hold them drawn out, or the smoke ends at a straight line.
 - **What is asked for a hundred times a pixel belongs on a map.** Which rock is broken, and how low, was worked out at every step of every ray: twenty hashes each. Kept in 256 by 231 cells it is two look-ups, and the
   simulation, the rays and the sparks all have the same ground. Where a thing begins or ends in such a map, keep its value times how much of it is there and divide on reading: a plain mix leaves a blade as thin as a hair.
 - **Short loops are written out by the card's compiler**, with everything they call: `for(k < 3)` round the ground's height is three mountains, and Volcano took 105 s. A bound that it cannot know keeps them loops:

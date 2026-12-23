@@ -610,9 +610,14 @@ fn volcano_breaks_at_the_drop_and_a_seek_finds_its_rocks_where_they_are() {
         (solids.iter().map(|p| f64::from(p[3])).sum::<f64>(), solids)
     };
     assert_eq!(rocks(drop - 1).0, 0.0, "rock flies before the drop");
-    let (first, flies) = (rocks(drop).0, rocks(drop + 45).0);
-    assert!(first > 0.0, "nothing breaks on the frame of the drop");
-    assert!(flies > 3.0 * first && flies > 100.0, "{flies:.0} pixels of rock a second and a half later, {first:.0} on the drop");
+    // whole plates of the summit go on the very frame, and they are closed: what they cover has no holes yet
+    let (first, plates) = rocks(drop);
+    assert!(first > 150.0, "only {first:.0} pixels of rock on the frame of the drop");
+    let inside = |k: usize| [k - 1, k + 1, k - 480, k + 480].iter().all(|&j| plates[j][3] > 0.99);
+    let holes = (481..plates.len() - 481).filter(|&k| plates[k][3] < 0.6 && inside(k)).count();
+    assert!(holes < 3, "{holes} holes in plates that have not parted");
+    let flies = rocks(drop + 45).0;
+    assert!(flies > 100.0, "{flies:.0} pixels of rock a second and a half later");
     let there: Vec<_> = (drop + 46..drop + 61).map(&mut rocks).collect();
     let (lies, still) = rocks(f.n - 30);
     assert!(lies > 20.0, "nothing is left of it: {lies:.0}");

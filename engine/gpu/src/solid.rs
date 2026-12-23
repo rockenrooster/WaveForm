@@ -108,6 +108,13 @@ impl Solid {
         Ok(())
     }
 
+    /// The look's table where a program reads it (its simulation runs before anything is drawn).
+    pub fn lay(&self) {
+        if let Some(made) = &self.made {
+            made.table.bind(UNITS[3].1);
+        }
+    }
+
     /// All of them, as program k of the mesh draws them: a piece at a time (Engine::pass says why).
     fn triangles(&self, made: &Made, k: usize) {
         let step = (made.mesh.count as usize / 3).div_ceil(STRIPS) * 3;
@@ -144,7 +151,7 @@ impl Solid {
         }
         let gl = &self.ctx.gl;
         self.shade.tex[0].bind(UNITS[2].1);
-        made.table.bind(UNITS[3].1);
+        self.lay();
         self.many.clear();
         self.prog.select();
         // SAFETY: state of this context, put back.

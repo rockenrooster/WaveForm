@@ -135,9 +135,11 @@ loud, every kick flings a crown of lava out against the sky, and a snare sprays 
 and the rivers go dark from the top. Then the mountain erupts, no two drops alike: jet after jet of lava, bombs that draw
 their arcs, and a column of ash that climbs, billow over billow, leans with the wind and thins out only long after. On the
 heavy beats lightning runs along it. And every main drop of the song breaks a part of the summit away for good: first its
-cracks glow, then thousands of rocks fly and roll down the slope, dust pours after them, and when it has cleared a lake of lava
-lies open and runs out in new rivers. At the end one shoulder of the mountain is left standing. After a look by
-[jaserand-1985](https://github.com/jaserand-1985/WaveForm).
+cracks glow and the flank swells, gas hisses out, and in the last moment all the light gathers in one crack. That one bursts,
+whole slabs of the mountain are thrown open round it, and they part and fly. Every stone goes on to where it lands: it raises
+dust, bounces, rolls and stays there, or goes into the lava, and a few great ones fall into the bay before you, where the
+water leaps up and the rings bend every light on it. A lake of lava lies open up there and runs out in new rivers. At the end
+one shoulder of the mountain is left standing. After a look by [jaserand-1985](https://github.com/jaserand-1985/WaveForm).
 
 If your logo has an equalizer printed above and below its name, a song's **Appearance** sheet has **Play its
 equalizer** beside its badge: its bars then light up with that song's music in the Default looks, Glasswing,

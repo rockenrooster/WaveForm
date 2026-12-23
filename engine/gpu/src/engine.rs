@@ -939,6 +939,10 @@ impl Engine {
     /// A look's simulation brought to frame i: the frames from where it stands, or from a state it kept, each with its own music (sim.rs).
     fn simulate(&mut self, sc: &mut Scene, f: &Features, i: usize, shot: &Shot) {
         let Some(mut sim) = sc.sim.take() else { return };
+        if let Some(s) = &mut sc.solid {
+            s.ready(shot.seed).expect("the look's solid things on the graphics card");
+            s.lay();
+        }
         let run = {
             use std::hash::{DefaultHasher, Hash, Hasher};
             let mut h = DefaultHasher::new();
