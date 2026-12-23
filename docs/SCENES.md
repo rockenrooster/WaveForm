@@ -263,7 +263,7 @@ layer and the sprite follow.
 A full-screen pass and points of light cannot draw an object that hides another one. With `"solid": "<name>"` a look
 has triangles with a depth of their own (`engine\gpu\src\solid.rs`), drawn before the scene's pass in every sub-sample.
 **Kintsugi** (`kintsugi.glsl`, `engine\core\src\kintsugi.rs`) uses it for 820 shards of lacquer, **Heartwood** (`heartwood.glsl`,
-`heartwood.rs`) for a tree of some hundred thousand triangles: bark, 5,200 blossoms and the roots that hold the cover. A shape with that much detail belongs
+`heartwood.rs`) for a tree of some hundred thousand triangles: bark, 5,200 blossoms and the roots that hold the cover, **Volcano** (`volcano.glsl`, `volcano.rs`) for up to 6,696 rocks. A shape with that much detail belongs
 here and not in a ray march: the first Heartwood was marched, and took an AMD card's compiler five minutes.
 
 What makes them is a module of `engine\core\src`, listed by name in `MAKERS` (`solid.rs` there). It has:
@@ -314,6 +314,11 @@ The scene's file holds the shaders beside `scene()`, whole, with their own `main
   (flicker), and the biggest step in how much of it changes (a jolt). Kintsugi's return went from 14 % and 21 to 3 % and 2.
 - Hold a shadow look-up against the surface's own slope (`shaded` in `kintsugi.glsl`), not one fixed bias: a leaning piece
   shades itself otherwise.
+
+- **Solids and a simulation go together.** The solid stages can read `u_sim`, and `u_ahead` is how far their sub-sample is from that state (move by `speed * u_ahead`, or fast things have no blur). Volcano's module gives
+  only a ball of faces for each piece, with the piece's number; the look's vertex stage cuts it to shape: out from the middle to the nearest of the planes between it and its neighbours. So the pieces fit each other
+  without a gap, and nothing has to be worked out in two languages. A piece that is not there goes to `vec4(2, 2, 2, 1)`.
+- In a reflection the solids are not there by themselves. Far things in water: look `u_solid` up where the mirrored ray goes in the picture (`scene()` in Volcano).
 
 ## 1e. Optional: a lens
 
@@ -385,6 +390,12 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
 - **A thing that happens is a cell that is written once.** Volcano's last eight snares are eight cells (when, how hard, its number), so a spray outlives the next snare; Faultline's strikes are a row
   (`c.y == 3`): a note begins, the age goes to 0, the number up by one, and the bolt finds a new way by that number.
 - **What flies: work the whole way out.** `flown()`: weight, drag and wind in closed form, `end * t + (v - end) * (1 - exp(-drag * t)) / drag`; where it meets the ground by halving the time.
+- **A rock is two cells**: where it is, how fast, how it lies (a quaternion), how it turns (`rocks()` in Volcano). It meets the ground by three looks at its height; the push out of it is limited per tick, or it hops. What
+  breaks up later goes with its slab until then: every piece reckons the slab's way itself, and as all reckon the same they need not ask each other.
+- **What is asked for a hundred times a pixel belongs on a map.** Which rock is broken, and how low, was worked out at every step of every ray: twenty hashes each. Kept in 256 by 231 cells it is two look-ups, and the
+  simulation, the rays and the sparks all have the same ground. Where a thing begins or ends in such a map, keep its value times how much of it is there and divide on reading: a plain mix leaves a blade as thin as a hair.
+- **Short loops are written out by the card's compiler**, with everything they call: `for(k < 3)` round the ground's height is three mountains, and Volcano took 105 s. A bound that it cannot know keeps them loops:
+  `#define NIL min(int(u_res.x), 0)`, `for(int k = 0; k < 3 + NIL; k++)`. 14 s, and the same picture.
 - One call of each heavy function in `scene()`, and of the ground's height in `particle()` (Volcano: one loop asks for it). A mirror that calls the room twice, and a room that calls the wall twice, are eight walls to the compiler: Pressure
   took it over a minute, and three seconds once the ray simply went on from the mirror.
 
@@ -421,6 +432,11 @@ with the song. `preview still <look> --at -0.6` and `strip --at -0.8` show it. R
    built, and the fix each time:
    - Wide things lit by a pulsing thing (fog glow, wall reflections): light them from a steady
      level and let only the thin source snap (`tunnel`: `react`).
+   - **The dark edges of the picture stand still.** Far below that guideline, a sky that is lit by the fire with every kick
+     still looks like a vignette that opens and shuts (the owner, of Volcano: "it can be distracting"). Its corners swung by
+     24 % within half a second; 3 % is calm. Light that reaches over much of the picture follows its source over a second or
+     two (a cell of the simulation, or `u_energy`), only what is near the source follows the kick. Meta `"kick_light"` keeps
+     the engine's own glow down as well.
    - A subject that fills the frame riding a fast envelope (`aurora` on `u_mid`): take most of
      its level from the slow `u_energy` and let the fast envelope only lean on it.
    - A kick accent placed on the brightest, widest part of the subject (`aurora` hems,
@@ -477,7 +493,7 @@ with the song. `preview still <look> --at -0.6` and `strip --at -0.8` show it. R
 ```powershell
 waveform-engine preview sheet --scenes myscene --tag wip_     # calm / groove / drop
 waveform-engine preview still myscene --at 53.2 --palette ember --seed 0.8
-waveform-engine preview bench --scenes myscene
+waveform-engine preview bench --scenes myscene --at 63      # ms a frame, at a drop unless told
 waveform-engine preview clip myscene --start 40 --dur 20       # watch it move
 waveform-engine preview strip myscene --step 12 --seed 0.8     # 16 moments across the song
 waveform-engine preview strip myscene --at 63.2 --step 0.033   # consecutive frames

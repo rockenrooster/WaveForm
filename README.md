@@ -134,7 +134,9 @@ the town's lights stand in the water as an equalizer. The fountain of lava is as
 loud, every kick flings a crown of lava out against the sky, and a snare sprays to both sides. Before a drop the crater boils
 and the rivers go dark from the top. Then the mountain erupts, no two drops alike: jet after jet of lava, bombs that draw
 their arcs, and a column of ash that climbs, billow over billow, leans with the wind and thins out only long after. On the
-heavy beats lightning runs along it. After a look by
+heavy beats lightning runs along it. And every main drop of the song breaks a part of the summit away for good: first its
+cracks glow, then thousands of rocks fly and roll down the slope, dust pours after them, and when it has cleared a lake of lava
+lies open and runs out in new rivers. At the end one shoulder of the mountain is left standing. After a look by
 [jaserand-1985](https://github.com/jaserand-1985/WaveForm).
 
 If your logo has an equalizer printed above and below its name, a song's **Appearance** sheet has **Play its

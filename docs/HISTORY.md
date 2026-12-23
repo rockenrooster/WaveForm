@@ -8,6 +8,41 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## Volcano blows its top at every main drop; its kicks leave the picture's edges alone (2026-12-23, evening; not released)
+
+The owner, "also new idea to add": "I want the volcano to physically "blow its top" on each main drop, permanently losing rock material and exposing progressively more molten lava throughout the song", with stages
+(first a piece of the near wall and a small opening with a new river, then a larger, lopsided part with rockslides, at last a wide breach with a turbulent lake), cumulative terrain, "solid, three-dimensional fragments
+corresponding to the actual material removed", fissures before the drop, "the initial rupture on the exact impact frame", neighbours 30 to 120 ms later, the collapse over seconds, "keep the destruction visible before
+dense ash obscures it", and "for someone to compare the opening and closing frames and immediately recognize that the music permanently changed the landscape". And of the fifth draft: "also make sure the vingetting
+doesn't change a whole lot throughout the beats and kicks it can be distracting like it was in v5".
+
+**The breaks**
+- `u_drops` is new for it (engine): the main drops alone, how many so far and in all, and how long until the next. However many a song has, the last one does the most; a soft drop only erupts.
+- Up there the rock is in cells (`site()`), each with a strength in each of three breaks (`strength()`); a cell goes when the damage has come up to it (`gone()`), on the impact frame the first, half of them within a
+  sixth of a second, the rest over three, those at the rim up to half a minute later. What is gone is a map in the simulation (`breaking()`, 256 by 231 places): `height()` reads it, and so everything
+  agrees with the broken ground by itself: rays, shadows, reflections, sparks that fall, rolling rocks, rivers.
+- *The rocks* are solids (`volcano.rs`, engine): 186 cells, 36 pieces each, 6,696 in all. Their faces are where a piece was joined to the next, so together they are exactly what is missing. They leave in slabs, break up in the air or where
+  they strike, fall, bounce, turn, roll, come to rest or sink into the lava; that is all in the simulation (`rocks()`).
+- *The lake* (`magma()`) follows the damage down; plates of crust drift on it, the basses lift it, a kick tears it, the melody lights its cracks. It runs out in floods, each in one of the mountain's own gullies
+  (`flood()`): the first below the lowest place of the first break, whatever the seed. The rivers of the side that stays come out of its flank, no higher than the lake stands.
+- *The slide*: 48, 72 and 96 billows of dust, drawn as ash is, run down the slope and are gone after 10 to 14 s. The new ash waits a second and a half, so the break is seen first.
+
+**What went wrong on the way.** The look took 105 s to compile (6 before): the card's compiler writes every short loop out, and each copy held the whole mountain. A bound it cannot know (`NIL`) made it 14. The first floods
+curled like rope; in the gullies they look like what they are. Thirty-six pieces a cell instead of fourteen: large boulders made the mountain small. Dust that lay thin for half a minute hid everything, because
+some twenty layers of it lay behind each other. A hair-thin blade stood on every edge of the map, and rays stepped over thin walls. Rocks rolled into the town. And the first cell went a few milliseconds after
+the drop, so on the next frame: the test (`volcano_breaks_at_the_drop_and_a_seek_finds_its_rocks_where_they_are`) found that; each break counts from its own weakest cell now (`LEAST`).
+
+**The edges.** Not the engine's vignette, which stands still on a kick: the fire lit the whole sky, the haze, the high ash and the sea with every kick. In the drop at 60 s the corners swung by 24 % within half a second (the 95th
+percentile: 38 %), now by 3 % (4 %), at the same brightness. All light that reaches over much of the picture follows the fire over a second or two (`CALM`, `SLOW_NOW`); a kick lights what is near the crater.
+
+| look | flash | over | jump | drop/x | notes, frames late: 4 to 20 s, 34 to 50, 56 to 68, 158 to 172 |
+|---|---|---|---|---|---|
+| Volcano | 0, 0 | 0 | 0.9, 0.7 | 1.26, 1.27 | 0.61, 2; 0.61, 2; 0.45, 1; 0.45, 1 |
+| (the fifth) | 0, 0 | 0 | 1.3, 1.4 | 1.27, 1.28 | 0.62, 2; 0.63, 2; 0.43, 1; 0.38, 2 |
+
+Time at 2560x1440 with 4 samples, at 40, 63, 100, 135 and 165 s of Velvet Eclipse, other work on the PC: 69, 146, 177, 254, 207 ms; the fifth 70, 123, 135, 183, 145 (the ash is most of it in both, and why it costs more
+over the broken crater is not found: not the walls, the map, the solids' pass or how deep it begins). `preview bench` takes a moment of the song now (`--at`).
+
 ## Volcano's smoke, kicks, bolts and music, Faultline's lightning; Pressure is approved (2026-12-23, after the fourth drafts; not released)
 
 The owner: "Volcano: Smoke looks unnatural. don't don't see any particles anymore on kicks like the old one had (v2) i liked those, we just need to adapt it to v4's more realistic theme. initial smoke seems to

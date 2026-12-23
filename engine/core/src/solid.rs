@@ -2,7 +2,7 @@
 //! docs/SCENES.md section 1d). A maker is a module of this crate; gpu::solid draws what it gives.
 
 use crate::analysis::project::Features;
-use crate::{heartwood, kintsugi};
+use crate::{heartwood, kintsugi, volcano};
 
 /// The rows of u_state (shaders/lib/common.glsl).
 pub const ROWS: usize = 16;
@@ -49,6 +49,7 @@ pub const MAKERS: &[Maker] = &[
         more: heartwood::MORE,
         place: Some(heartwood::place),
     },
+    Maker { name: "volcano", geometry: volcano::geometry, timeline: volcano::timeline, ages: [[false; 4]; ROWS], more: (0, 0), place: None },
 ];
 
 pub fn maker(name: &str) -> Option<&'static Maker> {

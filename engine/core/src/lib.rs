@@ -24,5 +24,6 @@ pub mod rng;
 pub mod scenes;
 pub mod solid;
 pub mod timing;
+pub mod volcano;
 pub mod voltage;
 mod ziggurat;

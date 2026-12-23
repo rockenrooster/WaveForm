@@ -35,7 +35,7 @@ strips, clips, timings and whole-song QA numbers.
     waveform-engine preview matrix <scene> [--at drop]                             all the named palettes
     waveform-engine preview clip   <scene> [--drop scene] [--start 40] [--dur 20] [--crf 16]    previews/<scene>.mp4, with audio
     waveform-engine preview reel   [--scenes a,b] [--each seconds] [--crf 16]      previews/showreel.mp4
-    waveform-engine preview bench  [--scenes a,b]                                  ms per frame at 2560x1440
+    waveform-engine preview bench  [--scenes a,b] [--at drop]                      ms per frame at 2560x1440
 
 Options every command takes:
     --song <title or path>     the song (default: preview_song in config.toml; review: review_song; qa: stress_song)
@@ -76,7 +76,7 @@ const COMMANDS: [(&str, bool, &str, Run); 11] = [
     ("matrix", true, "at", Preview::matrix),
     ("clip", true, "drop start dur crf", Preview::clip),
     ("reel", false, "scenes each crf", Preview::reel),
-    ("bench", false, "scenes", Preview::bench),
+    ("bench", false, "scenes at", Preview::bench),
     ("qa", false, "scenes where", Preview::qa),
 ];
 
@@ -429,7 +429,7 @@ impl Preview {
     fn bench(&self) -> Result<(), String> {
         let mut song = self.preview_song()?;
         let mut stage = self.stage("2560x1440")?;
-        let i = frame_index(&song.f, "drop")?;
+        let i = frame_index(&song.f, self.at())?;
         println!("{}x{}, {} samples", stage.eng.w, stage.eng.h, self.num("samples", 4)?);
         for id in self.worlds()? {
             let world = stage.scene(&id)?;

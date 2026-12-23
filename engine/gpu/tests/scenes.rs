@@ -10,7 +10,7 @@ use waveform_core::analysis::project::{Features, project};
 use waveform_core::analysis::{N_BANDS, synth_song};
 use waveform_core::colors::{self, hex_to_linear};
 use waveform_core::rng::Pcg64;
-use waveform_core::{scenes, voltage};
+use waveform_core::{motion, scenes, voltage};
 use waveform_gpu::{Engine, React, Scene, Shot, badge_px, cover_px};
 use waveform_image::cover::{self, Dress, Memo, Sprite};
 use waveform_image::file;
@@ -591,6 +591,34 @@ fn heartwoods_tree_grows_and_a_seek_finds_it_as_it_is() {
     assert!(near[2] > 1.2 * far[2], "the camera draws back from it: {near:?} {far:?}");
     wood(300);
     assert!(near_enough(&wood(f.n - 60).1, &seen), "the tree depends on the frame drawn before it");
+}
+
+/// Volcano's summit breaks at the song's main drop and not before it: rock flies that was not there, on the frame of the drop itself. What lies about
+/// half a minute later is where it fell, and a still, a video and a jump back and forth in the song show the same stones.
+#[test]
+#[ignore = "needs a graphics card"]
+fn volcano_breaks_at_the_drop_and_a_seek_finds_its_rocks_where_they_are() {
+    let _card = alone();
+    let (f, pal) = (song(30), palette("ember"));
+    let drop = (0..f.n).find(|&i| motion::drops_at(&f, i)[0] > 0.5).expect("the synthetic song has a main drop");
+    let mut eng = engine(480, 270, 1);
+    let mut ring = eng.load("circle_none").unwrap();
+    let mut look = eng.load("volcano").unwrap();
+    let mut rocks = |i: usize| -> (f64, Vec<[f32; 4]>) {
+        frame(&mut eng, &f, i, &mut look, Some(&mut ring), &pal, 0.37);
+        let solids = look.solids().unwrap();
+        (solids.iter().map(|p| f64::from(p[3])).sum::<f64>(), solids)
+    };
+    assert_eq!(rocks(drop - 1).0, 0.0, "rock flies before the drop");
+    let (first, flies) = (rocks(drop).0, rocks(drop + 45).0);
+    assert!(first > 0.0, "nothing breaks on the frame of the drop");
+    assert!(flies > 3.0 * first && flies > 100.0, "{flies:.0} pixels of rock a second and a half later, {first:.0} on the drop");
+    let there: Vec<_> = (drop + 46..drop + 61).map(&mut rocks).collect();
+    let (lies, still) = rocks(f.n - 30);
+    assert!(lies > 20.0, "nothing is left of it: {lies:.0}");
+    rocks(100);
+    assert!(rocks(drop + 60).1 == there[14].1, "a frame come back to is not the video's");
+    assert!(rocks(f.n - 30).1 == still, "the stones lie elsewhere");
 }
 
 /// near(), but for a single grain here or there.

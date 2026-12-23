@@ -888,6 +888,11 @@ physics, smoke (seems too fast), embers, etc. theme of v2 was alright").
   reflections are an equalizer, the rivers are a piano's keys whose notes run down, the fire climbs in the ash with the loudness. No graphic is laid over the picture.
 - **A kick is a crown of lava against the sky**, in fingers, with a few large pieces that trail and light the ground where they fall ("i liked those", of the second version's). It leaves fast, the air
   stops it, it comes down in arcs. A snare sprays sideways. The first drop throws highest, the second widest, the third both.
+- **The mountain keeps its scars** (the owner: "permanently losing rock material", "the music permanently changed the landscape"). Each main drop takes a part of the summit, the last one the most, and what is left must
+  still be a mountain: one high shoulder always stands. It is told in this order: cracks that glow, the burst on the beat, rock against the fire, the slide, and when it has cleared the lake and its new rivers. Pieces are
+  small and many (a large boulder makes the mountain small), dark outside, hot where they broke. After the last one the lake skins over, and rock still falls now and then.
+- **A kick lights what is near the crater, never the whole picture** ("make sure the vingetting doesn't change a whole lot throughout the beats and kicks it can be distracting"): sky, haze, high ash and most of the sea follow
+  the fire over a second or two.
 - Clots are as pieces of anything torn are: countless small ones, a few large; all as bright as they are hot; a photograph's streaks. The town's lights are pinpricks, each over its own
   reflection.
 - **Scale comes from small things.** What made it a model: steep sides, rocks and waves as large as the mountain's parts, sparks like fireballs, a large moon, all of it over in two seconds.
