@@ -8,6 +8,36 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## Volcano's smoke, kicks, bolts and music, Faultline's lightning; Pressure is approved (2026-12-23, after the fourth drafts; not released)
+
+The owner: "Volcano: Smoke looks unnatural. don't don't see any particles anymore on kicks like the old one had (v2) i liked those, we just need to adapt it to v4's more realistic theme. initial smoke seems to
+billow and then retract very unnatural. later smoke doesn't dissipate naturally, just abruptly disappears. Lightning flashes are more visible than the actual bolts, tune down the big flashes and tune up the
+bolts. Overall we need to add more musical waveform data expression. But as far as looks, it looks pretty good just a little more tweaks. **Pressure is good now.** Faultline: the "lightning bolts" linger too long,
+they need to only flash for 1-2 frames and then have an after image fade or ionization trail. see voltage. other than that its pretty good. Light shafts can be a bit more responsive now." While that was in
+work they passed on a second reviewer's notes ("do with that what you will"), which agreed and named the frames.
+
+**Volcano**
+- *It stepped back*: billows that were not needed any more shrank away, the first ones too, which were the cloud's top: from 2 to 5 s after the drop it stood still. They stop growing now and are taken in.
+- *It vanished*: at 111.33 and 164.38 s parts of it were gone from one frame to the next, at 131.75 rings were cut out of it. Near the crater the walk through the ash left out the old billows, so its steps
+  were too long. It asks for all now, and matches an exhaustive walk at four such moments but for its grain. A detector for changes that last (the share of the sky that changes within one frame and stays so) says
+  12 % at 111.33 s of the fourth draft and 0.5 % now.
+- *It went out*: old ash was as opaque as new, then its thickness went under what can be seen within two seconds. It swells, softens, thins by orders and tears into wisps for a minute now, and the wind
+  carries it to the left. The column is narrow below and wide above.
+- *Kicks*: 6500 clots each as before, but they left at 0.4 units a second and drowned in the fountain. They leave at up to 4 now and the air stops them; 26 large pieces with trails, the ground lit where they fall.
+- *Lightning*: its light on the ash is a quarter, on sky and slopes two fifths, the bolt twice as bright; none below an energy of about 0.3; it begins as high as there is ash.
+- *The song*: rows 37 and 38 of the simulation hold the two channels' sound wave (the streak on the sea) and 160 pitches (the town's reflections); the seventeen rivers we see are ordered by pitch, each
+  note's light runs down its river at 1.55 units a second; the last eight snares; the bass is the fountain's pressure, the highest notes the embers; the drops are counted, and each of three kinds.
+
+**Faultline**: a bolt grew for a fifth of a second and stood for half a one. It is white for two frames and leaves a trail (`crack()`); the threads across the gap strike when a note begins (`across_()`, row 3 of
+the simulation). Veils: up with 46 a second instead of 27, down with 10.5 instead of 7.5.
+
+| look | flash | over | jump | drop/x | ms | notes, frames late |
+|---|---|---|---|---|---|---|
+| Volcano | 0, 0 | 0 | 1.3, 1.4 | 1.27, 1.28 | 62 | 0.43, 1 (0.34); 0.63, 2 (0.34) |
+| Faultline | 0.5, 0.5 | 0 | 5.7, 8.3 | 1.73, 1.68 | 15 | 0.52, 3 (0.46); 0.50, 3 (0.38) |
+
+(As below; notes at 56 to 68 s and at 34 to 50 s, in brackets the fourth draft.)
+
 ## After the third drafts: Volcano's ash, lightning and physics, Pressure twice as high, veils for Faultline's needles; Revolution is approved (2026-12-23, later that day; not released)
 
 The owner, of the drafts called 3: "Revolutions is 100% ready, good job". "Pressure looks almost perfect so far. just needs about 2x more range/height to express itself during drops and loud portions

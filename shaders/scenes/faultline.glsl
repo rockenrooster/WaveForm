@@ -38,6 +38,7 @@ float taut0(){ return sq(smoothstep(0.0, 0.9, u_build)); }
 // ---- the music. All of it goes through a grid of cells first (sim.glsl), a column for each place along the seam:
 //   row 0   the lips: x where the upper one is, y how fast it goes; z and w the lower one
 //   row 1   the notes: x how loud the pitch of this place is, y how fast that changes, z the same far slower, the broad light, w how high the veils stand
+//   row 3   the strikes from lip to lip: x how long ago the last one was at this place, y how strong it was, z its number
 //   row 2   cell 0: x how far open the pane is, y how taut the seam is, z how much starts to sound; cell 1: x how loud it is
 #ifdef WF_SIM
 // A band's level now, against what is round it and against what it was itself a moment ago: in a loud mix every band is
@@ -82,14 +83,20 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
         float to = noteOf(bandOf(x)), beside = 0.0;
         for (int i = 5; i <= 45; i += 5) beside = max(beside, max(cell(c + ivec2(i, 0)).x, cell(c - ivec2(i, 0)).x) * (1.0 - 0.012 * float(i)));
         to *= 0.10 + 0.90 * smoothstep(0.55, 1.05, to / max(beside, 0.20));
-        float k = to > a.x ? 27.0 : 7.5;
+        float k = to > a.x ? 46.0 : 10.5;
         a.y += dt * (k * k * (to - a.x) - 2.0 * k * a.y + 90.0 * (l.x + r.x - 2.0 * a.x));
         a.x = max(a.x + dt * a.y, 0.0);
-        a.z += dt * 2.6 * (specSoft(bandOf(x), 0.0, 5.0) - a.z);
+        a.z += dt * 4.5 * (specSoft(bandOf(x), 0.0, 5.0) - a.z);
         // the same as hills, each as high as the note that made it and broad, the bass's broadest: so high the veils stand
         float sum = 0.0, broad = mix(9.0, 5.0, abs(x) / asp());
         for (int i = -13; i <= 13; i++) sum += exp(-4.0 * sq(2.0 * float(i) / broad)) * sq(sq(cell(c + ivec2(2 * i, 0)).x));
-        a.w += dt * 34.0 * (pow(sum, 0.25) / 1.12 - a.w);
+        a.w += dt * 60.0 * (pow(sum, 0.25) / 1.12 - a.w);
+    } else if (c.y == 3){                                                    // the strikes across the gap: x how long ago the last was here, y how strong, z its number
+        wf_ear = ear(x);
+        float to = noteOf(bandOf(x)), is = cell(ivec2(c.x, 1)).x;
+        if (u_tick < 0.5) a = vec4(9.0, 0.0, 0.0, 0.0);
+        a.x += dt;
+        if (to > 0.16 && to - is > 0.10 && a.x > 0.16) a = vec4(0.0, 0.45 + 0.55 * to, a.z + 1.0, 0.0);          // a note begins. Each strike finds a way of its own
     } else if (c.y == 2 && c.x == 0){
         float o = max(u_drop, u_impact), t = taut0();
         a.x += dt * (o - a.x) * (o > a.x ? 9.5 : 2.6);                       // it starts on the drop's frame and is wide open a fifth of a second later
@@ -220,7 +227,7 @@ void crack(int id, inout vec2 p, inout float radius, inout vec3 light){
     x0 *= asp() * 0.98;
     float s = hash11(key + 7.0) < 0.5 ? 1.0 : -1.0;
     float t = age - (ofKick ? since(x0) : 0.0);                              // since the front went by
-    if (t < 0.0 || t > 1.3 || force < 0.26 || g.x > 0.03 + 0.47 * force) return;
+    if (t < 0.0 || t > 0.62 || force < 0.26 || g.x > 0.03 + 0.47 * force) return;
     float rip = ripped(x0);
     vec2 l = lips(x0, rip, 0.0);
     vec2 root = vec2(x0, seam(x0) + s * (s > 0.0 ? l.x : l.y));
@@ -246,11 +253,15 @@ void crack(int id, inout vec2 p, inout float radius, inout vec3 light){
     float n = m < 512 ? 512.0 : 128.0;
     ds = length(way) * r.z / n;
     float far = m < 512 ? u : stem + u * 0.4;
-    float grown = smoothstep(0.0, 0.16, t * 5.5 + 0.04 - far * 0.60);
-    float glow = (0.62 * exp(-t / 0.26) + 0.20 * exp(-t / 0.55)) * smoothstep(1.3, 0.8, t);
-    amp *= pow(1.0 - u, 0.7) * grown * glow * force;
-    radius = 0.0011 + 0.0011 * (1.0 - far);
-    light = lineFlux(mix(inkBody(), inkHot(), 0.35 + 0.5 * exp(-t / 0.20)) * 5.5 * amp, ds, radius);
+    // It strikes: all of it at once, white, for two frames. What stays is the hot gas along its way, in the song's colour: it swells, breaks into beads, drifts and is gone in a third
+    // of a second (as in Voltage. It grew and stood there for half a second before; the owner: "they need to only flash for 1-2 frames and then have an after image fade or ionization trail")
+    float struck = exp(-sq(t / 0.027)), e = tnoise(vec3(p * 34.0, key)), beads = mix(1.0, 1.9 * smoothstep(0.30, 0.72, e), smoothstep(0.02, 0.20, t));
+    float trail = 0.62 * exp(-t / 0.17) * beads * smoothstep(0.62, 0.35, t);
+    p += (vec2(tnoise(vec3(p * 7.0, 3.0 * t + key)), tnoise(vec3(p * 7.0 + 9.0, 3.0 * t + key))) - 0.5) * 0.075 * t;
+    amp *= pow(1.0 - u, 0.7) * force;
+    float thin = 0.0011 + 0.0011 * (1.0 - far);
+    radius = thin + 0.0100 * min(t, 0.4);
+    light = lineFlux((mix(inkHot(), vec3(1.0), 0.55) * 7.5 * struck + mix(inkHot(), inkBody(), smoothstep(0.0, 0.10, t)) * 5.0 * trail * thin / radius) * amp, ds, radius);
 }
 
 // A spark is born again and again, each time on its own moment. It shows only if a note began at its place just then,
@@ -417,30 +428,28 @@ vec3 beyond(vec2 p, vec3 tone, vec3 hot, out vec3 lampOn){
 }
 #endif
 
-// The seam's own energy still holds the two lips together: threads from the one to the other. Each belongs to a band. It
-// holds while its note sounds, tears in the middle as the note dies, and springs back to the lips; the next note, or the
-// front of a kick, joins it again.
+// Lightning from the one lip to the other. Each belongs to a band: it strikes when a note begins there, white, for two frames, and each time finds a way of its own. What stays
+// for a moment is the hot gas along its way, in the song's colour, broken into beads. A kick's front strikes as it goes by.
 vec3 across_(float x, float y, vec2 l, vec3 tone, vec3 hot){
     const float N = 8.0;
     float v = sat((y + l.y) / max(l.x + l.y, 1e-3)), pin = 4.0 * v * (1.0 - v), end = abs(2.0 * v - 1.0);
-    float c0 = floor(cellOf(x, N)), core = 0.0, halo = 0.0, sn = snap();
+    float c0 = floor(cellOf(x, N));
+    vec3 sum = vec3(0.0);
     for (int i = -3; i <= 3; i++){
         float c = c0 + float(i) + 0.5;
         vec3 h = hash23(vec2(c + 900.0, 41.0 + salt()));
         float xi = placeOf(c + 0.6 * (h.x - 0.5), N), cw = abs(placeOf(abs(c) + 0.5, N) - placeOf(abs(c) - 0.5, N));
-        float lv = noteAt(xi), fr = frontAt(xi) + 0.5 * sn;
-        float holds = 1.5 * smoothstep(0.02, 0.55, lv) + 1.9 * fr * h.z;     // 1: it reaches across
-        float m = smoothstep(-0.02, 0.10, holds - (1.0 - end));
-        if (m <= 0.0) continue;
-        float slack = 1.0 + 0.7 * sat(1.0 - holds);
-        float xc = xi + 4.4 * cw * (h.y - 0.5) * (v - 0.5)
-                 + cw * slack * pin * (1.5 * (tnoise(vec3(v * 2.6, c * 3.1, 0.6 * u_time)) - 0.5) + 0.7 * (tnoise(vec3(v * 11.0, c * 5.3, 1.3 * u_time)) - 0.5));
-        float d = abs(x - xc), w = 0.0008 + 0.0016 * sat(lv + fr) * (0.35 + 0.65 * end * end), rr = sqrt(w * w + sq(0.55 * PX));
-        float power = (0.20 + 0.95 * lv + 1.3 * fr) * (0.35 + 1.0 * h.z);
-        core += m * power * w / rr * bell(d / rr);
-        halo += m * power * exp(-d / (0.10 * cw + 0.004));
+        vec4 at = texelFetch(u_sim, ivec2(int((0.5 + 0.5 * clamp(xi / asp(), -1.0, 1.0)) * (u_sim_size.x - 1.0)), 3), 0);
+        float age = at.x + u_ahead, power = at.y * (0.45 + 0.80 * h.z), number = at.z;
+        if (age > 0.60 || power < 0.02) continue;
+        vec3 g = hash33(vec3(number, c, 7.0));                               // its own way, this time
+        float xc = xi + 4.4 * cw * (g.y - 0.5) * (v - 0.5) + cw * pin * (1.7 * (tnoise(vec3(v * 2.6, c * 3.1, 7.3 * number)) - 0.5) + 1.0 * (tnoise(vec3(v * 9.0, c * 5.3, 3.7 * number + 1.5 * age)) - 0.5) + 0.45 * (tnoise(vec3(v * 31.0, c * 5.3, 5.1 * number)) - 0.5));
+        float struck = exp(-sq(age / 0.027)), bead = mix(1.0, 1.9 * smoothstep(0.30, 0.72, tnoise(vec3(v * 26.0, c * 7.0, number + 2.0 * age))), smoothstep(0.02, 0.20, age)), trail = 0.62 * exp(-age / 0.17) * bead;
+        float d = abs(x - xc), w = 0.0011 + 0.0006 * end + 0.0100 * min(age, 0.4), rr = sqrt(w * w + sq(0.55 * PX));
+        sum += power * ((mix(hot, vec3(1.0), 0.45) * 3.4 * struck * w / rr * bell(d / rr) + tone * 0.55 * struck * exp(-d / (0.10 * cw + 0.004)))
+             + mix(hot, tone, smoothstep(0.0, 0.10, age)) * 1.5 * trail * 0.0011 / w * bell(d / rr));
     }
-    return (hot * 1.9 * core + tone * 0.20 * halo) * (0.55 + 0.45 * end);
+    return sum;
 }
 
 vec4 scene(vec2 p, vec2 uv){

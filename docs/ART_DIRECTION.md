@@ -845,10 +845,12 @@ What it was until then, the cover's disc as the planet:
 was made of that: "eww no bubblyness, that's not what i meant, i think i was try to explain a smoother response, go back", with a picture of the first one with their badge in its gap that
 they liked). So: the first look, and smooth. A word like "viscosity" was about how it moves, not about what it is made of: ask, or show one picture, before a look is made anew.
 - The crack, the light over it, the torn lips, the lightning and the cracked pane are the picture. What changed is how they take the sound: everything goes through a simulation, starts at
-  once, is up in a tenth of a second and takes half a second to go. Lightning grows, stays and dies away.
+  once, is up in a tenth of a second and takes half a second to go.
 - **A shape belongs to a pace.** The light over the crack was needles, hard and thin, made to snap. Slowed down they looked wrong: "Faultline looks good! but i can tell the harsh spikes
   are tuned for high responsiveness and don't look as natural when slowed down". What rises in a tenth of a second and takes half a one to go is soft, has no tip and wanders a little: veils,
   as northern lights are, with fine rays in them. Narrow and dim enough that the dark glass stays between them (the first try filled the picture, and "big and busy" was their first word on it).
+- **Lightning is two frames and a trail** (the owner: "they need to only flash for 1-2 frames and then have an after image fade or ionization trail. see voltage"): white, all of it at once; then the hot gas
+  along its way, in the song's colour, that swells, breaks into beads, drifts and is gone in a third of a second. The threads across the badge as well: each strikes when a note begins, by a new way.
 - In the gap stands the badge, as wide as the picture, the name whole and sharp in its own light, its bars in the room beside it. Nothing covers the name but a few thin threads.
 
 **pressure** (the owner: "so big and busy", "needs a bit more viscosity", then of the round pool of metal: "is good, but lean into the horizontal rather than circle").
@@ -878,6 +880,14 @@ physics, smoke (seems too fast), embers, etc. theme of v2 was alright").
   quick answer is light: the fire on the slopes, the ash and the sea, a kick's burst in the crater, lightning.
 - **Ash is billows**, not a cloud: hundreds of heads that are born, grow, roll outward and swallow each other, dark, with sharp creases, lit from below by the fire and on one side by the moon.
 - **Lightning is in the ash**: it begins only where ash is thick, runs along its near side, now under its skin, now over it, and lights all of it. A third of the flashes are only that light.
+- **Smoke has a life**, and every part of it must be natural (the owner, of the fourth: "initial smoke seems to billow and then retract", "later smoke doesn't dissipate naturally, just abruptly
+  disappears"): it rises without ever stepping back, the narrow column feeds a wide cloud, small billows are taken in by large ones and never shrink in sight, the wind carries it off, it swells, grows
+  soft, tears into wisps and thins for a minute. When the music rests it lets go of the crater.
+- **A bolt is brighter than its flash** ("Lightning flashes are more visible than the actual bolts, tune down the big flashes and tune up the bolts"). None in a quiet passage.
+- **The song must be readable in things that are there anyway** ("we need to add more musical waveform data expression"): the streak a light has on water wavers as the sound wave does, the town's
+  reflections are an equalizer, the rivers are a piano's keys whose notes run down, the fire climbs in the ash with the loudness. No graphic is laid over the picture.
+- **A kick is a crown of lava against the sky**, in fingers, with a few large pieces that trail and light the ground where they fall ("i liked those", of the second version's). It leaves fast, the air
+  stops it, it comes down in arcs. A snare sprays sideways. The first drop throws highest, the second widest, the third both.
 - Clots are as pieces of anything torn are: countless small ones, a few large; all as bright as they are hot; a photograph's streaks. The town's lights are pinpricks, each over its own
   reflection.
 - **Scale comes from small things.** What made it a model: steep sides, rocks and waves as large as the mountain's parts, sparks like fireballs, a large moon, all of it over in two seconds.

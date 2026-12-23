@@ -367,7 +367,7 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
 - A liquid that must not reach the grid's edge: make it calmer there (`0.4 + 9.0 * smoothstep(0.42, 0.5, ...)`), or its waves come back.
 - **A line can go through it as well.** The sound wave as it is, is a new line on every frame, and it twitches. A row of cells of its own (`a.y` where it is, `a.z` how fast it goes)
   that follows `u_wave` with a time of 0.045 s and leans on its neighbours is there within three frames and flows (`thread()` in Pressure).
-- **It makes any answer smooth.** Faultline's veils, lips and gap are rows of cells that follow the sound: up with 27 a second, down with 7.5 (a critically damped spring,
+- **It makes any answer smooth.** Faultline's veils, lips and gap are rows of cells that follow the sound: up with 46 a second, down with 10.5 (a critically damped spring,
   whose stiffness depends on whether it rises or falls). Of all that moved in its drops 0.39 went straight back in the next frame before, 0.23 now, and there is half as much of it.
 - **Something can be carried along.** Volcano's rivers are rows in which heat moves on from cell to cell at the pace of the lava and cools: a minute of notes on a mountain, where the
   spectrum's own history ends after 4.27 s.
@@ -375,9 +375,14 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
   not from `specSoft(f, age)`: the history slides under them and they tremble. And what belongs to a beat is numbered by the beat's own number (`u_beats[k].z`), never by `k`: at the next beat it
   has another `k`, and everything in the air jumps (the owner saw it: "it looks like they teleport a bit").
 - **Smoke that rolls is a row of billows.** A pattern of noise that slides up a cone looks like one, and noise carried along by a flow is drawn out like hair where the flow is faster beside it.
-  Volcano's ash is 512 balls, a cell each (`a`: where and how large, `b`: how far it has rolled, how thick it is): one is born each quarter of a second, climbs, grows, turns about itself and is
-  swallowed, so that of 2^n of them one is left higher up. `ash()` walks those that can reach a point (`merges()` says which to leave out), gives each its own large heads and takes the one that
-  stands out farthest: take all that touch, not the two nearest, or edges appear out of nothing. Finer heads for that one only, the finest anew as it grows. 60 ms at 1440p with 4 samples.
+  Volcano's ash is 512 balls, a cell each (`a`: where and how large, `b`: how far it has rolled, how thick it is): one is born each quarter of a second, climbs, grows, turns about itself. As the
+  column widens fewer are needed (`merges()`): some stop growing and are taken in by the larger ones. (Shrunk away instead, they made the whole cloud step back at its beginning.) With age a ball's edge
+  grows soft and its ash thin: by what lies in it a cloud stays opaque long after it is thin, so let the thickness fall by orders, not by a fade. `ash()` gives each its own large heads and takes the
+  one that stands out farthest: ask all that touch, not the two nearest, or edges appear out of nothing. Finer heads for that one only, the finest anew as it grows. 60 ms at 1440p with 4 samples.
+- **A walk that steps as far as the nearest thing is away must know them all.** One that did not ask for the oldest billows near the crater stepped over them: half a cloud gone from one frame to the
+  next, rings cut out of it. Keep a slow, exhaustive way beside the quick one (`ALL` in Volcano) and compare the two pictures.
+- **A thing that happens is a cell that is written once.** Volcano's last eight snares are eight cells (when, how hard, its number), so a spray outlives the next snare; Faultline's strikes are a row
+  (`c.y == 3`): a note begins, the age goes to 0, the number up by one, and the bolt finds a new way by that number.
 - **What flies: work the whole way out.** `flown()`: weight, drag and wind in closed form, `end * t + (v - end) * (1 - exp(-drag * t)) / drag`; where it meets the ground by halving the time.
 - One call of each heavy function in `scene()`, and of the ground's height in `particle()` (Volcano: one loop asks for it). A mirror that calls the room twice, and a room that calls the wall twice, are eight walls to the compiler: Pressure
   took it over a minute, and three seconds once the ray simply went on from the mirror.

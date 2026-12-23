@@ -119,7 +119,7 @@ once more, blossom by blossom. The idea is [jaserand-1985](https://github.com/ja
 
 **Faultline**, under **Pick**, is a pane of dark glass with a crack of light straight across it, and the song presses through.
 The crack is the sound wave. Veils of light stand over it for the notes, as northern lights do, bass in the middle and highs
-toward the ends; a kick runs along it to both ends and splits the glass as it goes. A drop tears the pane open, and in the gap stands your
+toward the ends; a kick runs along it to both ends and splits the glass with lightning as it goes. A drop tears the pane open, and in the gap stands your
 badge, from side to side of the picture, its name whole and its bars playing. Without a badge of your own it is your cover.
 
 **Pressure**, under **Pick**, is a long bar of liquid metal on black glass, with your cover hung on the wall behind it and its
@@ -128,12 +128,13 @@ it, bass in the middle and highs toward the ends, there at once and slow to sink
 calm one. A line of light along the horizon is the sound wave. While a drop builds the metal draws together into a thin, tight rod that trembles; the drop lets go of it.
 
 **Volcano**, under **Pick**, is a great mountain erupting at night, seen across the sea from between pines, with the lights of
-a town along its foot and your cover as the moon, small and hazy. The rivers of lava are the notes: each has a pitch of its
-own, and what a note lets out at the crater creeps down its gully for minutes. The fountain of lava stands as high as the
-song is loud, and every kick tears a sheaf of its own out of the crater that falls on the slope, rolls and goes out there.
-Before a drop the lava sinks and the rivers go dark from the top. Then the mountain erupts: jet after jet of lava, bombs that
-draw their arcs, and a column of ash that climbs slowly, billow over billow, leans with the wind, spreads out under the sky
-and stays. On the heavy beats there is lightning in it. After a look by
+a town along its foot and your cover as the moon, small and hazy. The rivers of lava are the keys of a piano, low on the left:
+a note sets its river alight, and its light runs down the slope. The sound wave is the fire's wavering streak on the sea, and
+the town's lights stand in the water as an equalizer. The fountain of lava is as high as the bass is deep and the song is
+loud, every kick flings a crown of lava out against the sky, and a snare sprays to both sides. Before a drop the crater boils
+and the rivers go dark from the top. Then the mountain erupts, no two drops alike: jet after jet of lava, bombs that draw
+their arcs, and a column of ash that climbs, billow over billow, leans with the wind and thins out only long after. On the
+heavy beats lightning runs along it. After a look by
 [jaserand-1985](https://github.com/jaserand-1985/WaveForm).
 
 If your logo has an equalizer printed above and below its name, a song's **Appearance** sheet has **Play its
