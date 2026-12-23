@@ -115,12 +115,13 @@ before otherwise. With the switch off Glasswing is mode 1 for every badge. `engi
 and measures the fill in all four.
 
 **Laying the badge on something of the look's own.** The disc is flat and lies over the picture. A look in which the badge has to be
-part of a thing (Saturn: in the planet's clouds) reads the disc's picture itself: `badge_print(q, px)` gives it at `q`, in the badge's own
+part of a thing (Saturn: the planet's own face) reads the disc's picture itself: `badge_print(q, px)` gives it at `q`, in the badge's own
 space (its radius is 1), as linear light and coverage, with its equalizer playing when the song has it play; `px` is a pixel's size
 there. Work `q` out by angles on a globe, as Saturn's `sealed()` does, and not by what the pixel is off the middle, or it is a sticker. Then
-light it as the thing is lit, let the thing's own detail run over it, and dim what it lies on a little round its letters. The meta says
+light it as the thing is lit, let the thing's own detail run on where it is dark, and dim what it lies on a little round its letters. The meta says
 `"disc_art": "emblem"` (it gets the badge), `"disc_meter": true` (its bars play) and `"cover": "world"`, and the scene returns alpha 0
-everywhere, so that no second badge is laid over it. A song that has its cover in the middle has it there instead.
+everywhere, so that no second badge is laid over it. Its `disc` is where the badge is and how large it is at its middle: the picture of the badge is made for
+that size, so a badge that bulges needs a larger one than its outline, or its letters are soft. A song that has its cover in the middle has it there instead.
 
 Look-dev, in PowerShell, in this folder (`waveform-engine` below is `.\engine\target\release\waveform-engine.exe`;
 `.\build.ps1 -ExeOnly` builds it, once: a changed scene needs no build). Every command shows world + ring +

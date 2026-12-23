@@ -468,9 +468,9 @@ fn voltage_strikes_on_its_drums_and_never_on_the_badge() {
     assert!(off / n < 0.25, "Draft and High strike differently");
 }
 
-/// Saturn's badge lies on the globe and not over the picture: the look draws it itself and leaves no disc for the compositor. Its bars play
-/// there: at full level the globe has their light, above the wordmark and below it, and nothing changes in the sky round it. What the rings
-/// pass in front of is hidden by them. Without a badge it is a planet.
+/// Saturn's badge is the planet's face (the owner: it "should cover the whole planet sphere and be drawn behind the near planet rings", with "a
+/// slight border showing"), and not laid over the picture: the look draws it itself and leaves no disc for the compositor. Its bars play there, above
+/// the wordmark and below it, and nothing changes in the sky round it. Where it is dark it is the planet.
 #[test]
 #[ignore = "needs a graphics card"]
 fn saturns_badge_lies_on_the_globe_and_plays() {
@@ -494,15 +494,30 @@ fn saturns_badge_lies_on_the_globe_and_plays() {
     let bare = shot(&mut eng, 0.0).0;
     eng.set_cover(Some(&with_badge(&eng.load("saturn").unwrap(), &badge, h, true))).unwrap();
     let ((dark, disc), (lit, _)) = (shot(&mut eng, 0.0), shot(&mut eng, 1.0));
-    // The bars are where the badge has them: over its middle and under it, within its circle on the globe.
+    // The bars are where the badge has them: over its middle and under it.
     let [x0, y0, r] = disc;
     let bank = |p: &Picture, from: f64, to: f64| p.mean(|x, y| (x - x0).abs() < 0.30 * r && (from * r..to * r).contains(&(y - y0)));
     let (above, below) = (bank(&lit, 0.10, 0.45) - bank(&dark, 0.10, 0.45), bank(&lit, -0.35, -0.12) - bank(&dark, -0.35, -0.12));
-    assert!(above > 12.0 && below > 6.0, "the bars do not play on the globe: {above:.1} {below:.1}");
+    assert!(above > 45.0 && below > 20.0, "the bars do not play on the globe: {above:.1} {below:.1}");
     let far = |p: &Picture| p.mean(|x, y| x < -1.5 && y > 0.7);
     assert!((far(&lit) - far(&dark)).abs() < 3.0, "the sky plays along: {:.1} {:.1}", far(&lit), far(&dark));
-    let on = |p: &Picture| p.mean(|x, y| (x - x0).hypot(y - y0) < 0.35 * r);
-    assert!((on(&bare) - on(&dark)).abs() > 1.0, "the badge is not on the globe");
+    let white = dir.join("white.png");
+    file::save(&white, &flat([230; 3], 512)).unwrap();
+    eng.set_cover(Some(&with_badge(&eng.load("saturn").unwrap(), &white, h, false))).unwrap();
+    let plain = shot(&mut eng, 0.0).0;
+    // How much a badge changes the picture, at how far from the globe's middle (the globe ends at 0.92 to 0.95 of r).
+    let changed = |p: &Picture, keep: &dyn Fn(f64, f64) -> bool| {
+        let px = p.px.iter().zip(&bare.px).map(|(a, b)| std::array::from_fn(|c| (a[c] - b[c]).abs())).collect();
+        Picture { w, h, px }.mean(|x, y| keep(x - x0, y - y0))
+    };
+    let face = |x: f64, y: f64| x.hypot(y) < 0.82 * r && y > -0.05 * r;
+    let border = |x: f64, y: f64| (0.90 * r..0.92 * r).contains(&x.hypot(y)) && y > 0.10 * r;
+    let rings = |x: f64, y: f64| x.abs() < 0.20 * r && (-0.75 * r..-0.50 * r).contains(&y);
+    let (whole, slight, behind, planet) = (changed(&plain, &face), changed(&plain, &border), changed(&plain, &rings), changed(&dark, &face));
+    assert!(whole > 140.0, "a white badge does not cover the globe: {whole:.1}");
+    assert!(slight < 0.4 * whole, "no border of the planet is left: {slight:.1} of {whole:.1}");
+    assert!(behind < 0.15 * whole, "the badge is in front of the near rings: {behind:.1} of {whole:.1}");
+    assert!(planet < 6.0, "a dark badge hides the planet: {planet:.1}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

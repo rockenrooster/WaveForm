@@ -97,10 +97,10 @@ ring of light. Then the pieces settle home one after another and molten gold run
 gold after each drop. Slivers of lacquer round the badge, pushed out by beams of light, are the spectrum, and the ring the
 badge is set in is gilded once round per song.
 
-**Saturn** has your badge in the clouds of the planet: it curves with the globe, the belts of cloud part round it, and the
-light falls on it as it does on the planet. Notes strike the ringlets, each its own pitch, and run on round them; the dark
-gap in the rings holds the sound wave, and a drop sends a wave of sunlight out through the rings. A small moon goes round
-once per song.
+**Saturn** makes your badge the face of the planet: it covers the globe and curves with it, the light falls on it as it does
+on the planet, and the near rings pass in front of it. Notes strike the ringlets, each its own pitch, and run on round them;
+the dark gap in the rings holds the sound wave, and a drop sends a wave of sunlight out through the rings. A small moon goes
+round once per song.
 
 **Revolution**, under **Pick**, is a night flight over a record as big as a country, with your whole song cut into it before
 the first note: its ridges are high where the song is loud. A needle as big as a tower ploughs through them, and what was

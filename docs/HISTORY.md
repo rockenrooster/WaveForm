@@ -45,9 +45,11 @@ same numbers. Notes and kicks (Skyward, 34 to 50 s): Faultline 0.54 and 2.04 bef
 has accepted: 0.38 to 0.56 and 1.5 to 2.0. Attacks take two frames, what rises falls more slowly, weak hits crack nothing. Faultline was right at 3 flashes a second on Break The Sky
 and is at 0.5; in a drop its pane opens wider, onto the cover itself, sharp. Pressure got an eye that drifts and studio lights that glide.
 
-**Saturn**. The remaster was begun by GPT (Codex) and left unfinished; the globe, the rings, the ice and the light are its. The badge is ours: it lay in the picture as
-a flat print, then as a round plate let into the globe (a porthole). It is laid on by angles now, its wordmark along the latitudes, lit as the
-clouds are, with the belts running on through its dark parts and parting round it (`docs/ART_DIRECTION.md`, 5.4).
+**Saturn**. The remaster was begun by GPT (Codex) and left unfinished; the globe, the rings, the ice and the light are its. The badge is ours. It lay in the picture as
+a flat print, then as a round plate let into the globe (a porthole), then as a storm in the clouds at two thirds of the globe's width. The owner, on that one:
+"For the Saturn one the badge should cover the whole planet sphere and be drawn behind the near planet rings", "only allow a slight border showing". So it
+is the planet's face now: 94 % of the disc, laid on by angles, its wordmark along the latitudes, the planet itself wherever it is dark, behind the near
+rings (`docs/ART_DIRECTION.md`, 5.4).
 
 - A test caught what the stills hid: the bars on the globe were the badge's printed ones and stood still, because the look did not say `disc_meter`. They play now, the
   same heights and inks as in Emblem at the same moment. `a_look_that_prints_the_badge_plays_its_bars` and
@@ -65,7 +67,7 @@ Measured, whole songs, the two hardest (Overcharge, Break The Sky), and what a f
 | Heartwood | 0, 0.5 | 0 | 1.3, 3.2 | 1.34, 1.33 | 23 to 28 |
 | Faultline | 0.5, 0.5 | 0 | 6.2, 8.7 | 2.21, 2.09 | 22 |
 | Pressure | 0, 0 | 0 | 3.3, 2.9 | 1.33, 1.48 | 42 to 44 |
-| Saturn, badge and bars | 0, 0 | 0 | 4.7, 7.8 | 1.45, 1.50 | 16 |
+| Saturn, badge and bars | 0, 0 | 0 | 5.0, 7.9 | 1.45, 1.49 | 11 to 16 |
 
 **Left in the fork**: the looks Phoenix, Cathedral, Leviathan, Volcano and Phoenix Rising; its app's Sets, two looks in one video, the story of a song, and lyrics by
 whisper.cpp. **What the engine still cannot do**: a pass after a look's own (its own depth of field), points of light that hide behind a thing by themselves, motion blur from more than a

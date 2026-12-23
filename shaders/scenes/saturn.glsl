@@ -1,16 +1,16 @@
 /* meta
 {"title":"Saturn","family":"space","roles":["main"],"energy":2,"mood":[0.45,0.30],
  "affinity":["saturn","ring","rings"],
- "demo_palette":"gold","cover":"world","disc_art":"emblem","disc_meter":true,"rings":["none"],"disc":[-0.021,0.102,0.42],
+ "demo_palette":"gold","cover":"world","disc_art":"emblem","disc_meter":true,"rings":["none"],"disc":[0.0,0.03,0.58],
  "particles":1017856,"clock":[0.20,0.45,1.18],"ring_hold":3.6,"soft_rise":0.16,
  "ring_fx":{"pulse":0.0,"rim":0.0,"shade":0.0,"shock":0.0,"rays":0.0,"dust":0.0},
  "post":{"vignette":0.36,"bloom":0.67,"threshold":0.53,"ca":0.10,"grain":0.47,
          "punch":0.04,"punch_impact":0.12,"flash":0.073,"contrast":1.025}}
 */
-// Saturn: the planet itself, turning, with the channel's badge in its cloud tops like a storm that never ends.
+// Saturn: the planet itself, turning, and the channel's badge is its face.
 //
-//   the badge    lies on the globe: it curves away with it, leans with it, stands in its light, and the belts part round it. Its
-//                equalizer plays there (when the song's colours have it play)
+//   the badge    covers the globe but for a slight border, bulges and leans with it, stands in its light, and goes behind the near rings;
+//                where it is dark it is the planet, and the belts run on. Its equalizer plays there (when the song's colours have it play)
 //   the notes    strike the ringlets, each its own pitch, bass inside, and run on round them; the same light goes up in the ice over
 //                the outer ring, along the field lines to the pole, and through the clouds on the night side as lightning
 //   the wave     is the string of ice in the dark gap of the rings, the left channel on the left
@@ -19,14 +19,15 @@
 //   the song     is the small moon outside the rings: once round, with a trail of frost
 //
 // Remastered 2026-12-22 (the owner: "the badge to look like its a part of the surface of the planet, curved/spherical while still being
-// able to draw my badge bars").
+// able to draw my badge bars", then "the badge should cover the whole planet sphere and be drawn behind the near planet rings", "only allow a
+// slight border showing").
 //
 // The oblate globe, its shadow, its moons and all the ice use the same equatorial frame. +Y is north, +Z is the near side at zero tilt.
 // One unit is Saturn's equatorial radius.
 const float POLAR = 0.915;
-const float PRINT = 0.42;
+const float PRINT = 0.58;                                   // the disc of the meta: the globe's middle, and how large the badge is there (it bulges)
 float scaleOfSystem(){ return u_disc0/PRINT; }
-vec2 centerOfSystem(){ return u_disc.xy+vec2(0.021,-0.072)*scaleOfSystem(); }
+vec2 centerOfSystem(){ return u_disc.xy; }
 const float OUTSIDE = 2.683;
 const float MOON_TRACK = 2.966;
 #define PIX (2.0/u_res.y)
@@ -126,21 +127,17 @@ float sunshine(vec3 p,View v){
     return smoothstep(1.0-aa,1.0+aa,length(pt-z*l));
 }
 
-// The badge's place in the clouds: laid on by angles, as a map is laid on a ball, so that it is as round as the globe; its wordmark bends
-// with the belts. x east and y north in its own space (its radius is 1), z how far from its middle. It keeps to the side that faces us, a
-// little north, clear of the rings, and sways as the globe rocks.
-const float SEAL = 0.735;                                   // its half width on the globe, radians
-float sealLat(View v){ return asin(v.s)+0.235; }            // and its latitude
+// The badge on the globe: over all of the side that faces us, but for a slight border of the planet round it, and behind the near rings. It is
+// laid on as a map is laid on a ball. How far a point is from the badge's middle is the angle between them, so it bulges toward us and
+// closes up toward its edge, which runs along the limb; and a level line in it is a line of latitude, so its wordmark bends as the belts and
+// the rings do. x east and y north in its own space (its radius is 1), z how far from its middle. It sways a little as the globe rocks.
+const float SEAL = 1.22;                                    // its half width on the globe, radians: 94 % of the disc
 vec3 sealed(vec3 at,View v){
-    float lat=sealLat(v), lon=0.115*sin(0.061*u_clock+2.0*u_seed);
-    vec3 up=vec3(sin(lon)*cos(lat),sin(lat),cos(lon)*cos(lat));
-    vec3 east=normalize(cross(vec3(0.0,1.0,0.0),up)), north=cross(up,east);
-    vec3 s=normalize(vec3(at.x,at.y/POLAR,at.z));
-    float a=acos(clamp(dot(s,up),-1.0,1.0));
-    vec2 d=vec2(dot(s,east),dot(s,north))*(a/max(sin(a),1e-4)/SEAL);
-    float r=length(d);
-    d.y=mix(d.y,(asin(clamp(s.y,-1.0,1.0))-lat)/SEAL,0.85*(1.0-0.75*r*r*sat(d.y/max(r,1e-4)+0.35)));   // a line of it is a line of latitude, as a belt is; its upper edge stays round
-    return vec3(d,length(d));
+    float mid=atan(v.s,POLAR*v.c), sway=0.045*sin(0.061*u_clock+2.0*u_seed);
+    vec3 s=normalize(vec3(at.x,at.y/POLAR,at.z)), up=vec3(sin(sway)*cos(mid),sin(mid),cos(sway)*cos(mid));
+    float r=atan(length(cross(s,up)),dot(s,up))/SEAL, y=(asin(clamp(s.y,-1.0,1.0))-mid)/SEAL;
+    float east=s.x*cos(sway)-s.z*sin(sway);
+    return vec3(sign(east)*sqrt(max(0.0,r*r-y*y)),y,r);
 }
 
 float icePitch(float r){
@@ -385,13 +382,8 @@ vec3 clouds(vec3 surfaceP,vec3 n,View v,Light L){
     float cap=smoothstep(0.88,0.96,abs(y));
     float hex=cos(6.0*lon-0.13*t);
     lat+=cap*(0.016*hex-0.0022*cos(12.0*lon-0.26*t))*low(0.97,1.0,abs(y));
-    // The jets give way to the badge as to a standing storm, and run on under it, broader and slower.
     vec3 seal=sealed(surfaceP,v);
     float held=u_sprite_k>0.0?1.0:0.0;
-    if(held>0.0){
-        float about_=max(seal.z,1.0);
-        lat-=0.34*SEAL*seal.y/(about_*about_)*low(1.0,1.9,seal.z);
-    }
     float w=PIX/v.r/(0.38+0.69*max(0.0,dot(v.eye,n)));
     float belt=0.54*sin(lat*19.5+1.8)+0.26*sin(lat*41.3+0.4)+0.20*sin(lat*85.1);
     float z=lon-tail+0.093*belt+0.034*sin(7.1*lat+t*0.21);
@@ -466,20 +458,22 @@ vec3 clouds(vec3 surfaceP,vec3 n,View v,Light L){
         vec3 local=mix(L.ice,L.gas,0.30+0.25*sin(4.0*a));
         c+=local*(0.164*gauss(d/0.033)+0.104*gauss(d/0.112))*power*smoothstep(0.60,0.84,y);
     }
-    if(held>0.0 && seal.z<1.45){
-        // ---- the badge. Where it is dark the belts go on through it, in shade; what is bright in it lies on the cloud tops, takes the light they
-        // take, and burns by itself besides, so it reads on the night side too
+    if(held>0.0 && seal.z<1.10){
+        // ---- the badge. Where it is dark it is the planet: the belts go on through it, and only what stands close about the print is in its shade.
+        // What is bright in it lies on the cloud tops, takes the light they take, and burns by itself besides, so it reads on the night side too
         float px=w/SEAL;
         vec4 art=badge_print(seal.xy,px);
-        float near=luma(badge_print(seal.xy*0.995,0.045).rgb);                          // how much of it is about here: its own shade on the clouds
+        float near=luma(badge_print(seal.xy*0.995,0.045).rgb)+0.8*luma(badge_print(seal.xy*0.99,0.11).rgb);   // how much of it is about here
         vec2 toSun=normalize(vec2(v.lamp.x,v.lamp.y)+1e-4);
         float raised=luma(art.rgb)-luma(badge_print(seal.xy+0.010*toSun,px).rgb);      // the relief of the letters, toward the light
         float top=maximum(art.rgb), inked=art.a*smoothstep(0.012,0.20,top), pulse=0.40*beat()+0.26*release()+0.50*gauss(age()/0.34);
+        // Behind the near rings it is faint, in their dark gap too: a scrap of it there would be a flaw in the rings.
+        vec2 seen=viewOf(surfaceP,v), plane=vec2(seen.x,-seen.y/v.s);
+        inked*=1.0-0.93*step(0.0,plane.y)*window(length(plane),1.17,2.68,0.022);
         float within=low(0.93,1.04,seal.z), rim=gauss((seal.z-1.0)/0.045);
-        c*=mix(1.0,0.92-0.46*sat(day*1.6),within)*(1.0-0.50*smoothstep(0.02,0.34,near));
-        // the storm heaped up against its edge, broken, bright toward the sun
-        c+=(color*0.7+L.sun*0.3)*rim*sq(steam)*(0.05+0.55*day+0.12*refl);
-        c+=mix(L.ice,L.pearl,0.45)*rim*(0.012+0.060*voiceAt(0.12+0.70*(0.5+0.5*seal.y),0.03)+0.05*pulse)*steam;
+        c*=1.0-within*0.74*smoothstep(0.03,0.42,near);
+        // cloud heaped up against its edge, broken, lit by the notes
+        c+=mix(L.ice,L.pearl,0.45)*rim*(0.010+0.050*voiceAt(0.12+0.70*(0.5+0.5*seal.y),0.03)+0.04*pulse)*steam;
         vec3 face=art.rgb*(1.7*day*L.sun+0.10*mix(L.gas,L.ice,0.5)*(0.6+0.8*g));
         face+=art.rgb*(0.62+0.16*strength()+pulse)*(0.78+0.40*steam);                 // cloud drifts under the light and stirs it
         face+=mix(L.sun,L.pearl,0.4)*max(raised,0.0)*(0.06+0.60*day);
@@ -614,6 +608,8 @@ vec3 rings(vec3 c,vec2 q,View v,Light L,out float cover){
     // A sharp, unlit separation between the dense ring and the icy edge.
     solid*=max(0.28,0.84+0.51*f+0.22*low(0.028,0.069,footprint)*cos(63.0*lane+0.5*tide));
     light+=gleam*(0.17*struck+0.28*spark)*depth*(0.28+0.72*sun);
+    // Before the globe they hide what is printed on it: even the thin inner ring does.
+    if(disk.y>0.0) opacity=mix(opacity,1.0-pow(1.0-sat(opacity),2.2),low(-0.01,0.01,limb(q,v)));
     cover=inFront*sat(opacity+0.86*guides);
     vec3 color=mix(c,solid,opacity)+light;
     return mix(c,color,inFront);

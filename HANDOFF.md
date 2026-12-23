@@ -27,7 +27,7 @@ repository, and other people use it.
 - **0.3.0.0** (2026-12-22): 23 things the owner chose from a review of the whole project; the list, with what was measured, is in
   `docs/HISTORY.md` ("What a review of the whole project turned up"). 0.2.0.0, the first with the Rust engine, went out the same morning. Neither has run on an NVIDIA
   or Intel card here.
-- **On `main` since then, not released, and the owner has not seen them move yet**: Saturn made anew, with the badge in the planet's clouds, and
+- **On `main` since then, not released, and the owner has not seen them move yet**: Saturn made anew, with the badge as the planet's face, and
   four new looks under Pick: Revolution and Heartwood (both begun by jaserand-1985 in their fork), Faultline and Pressure (the flat looks,
   calmed). The first section of `docs/HISTORY.md` has the owner's words and the numbers. `CHANGELOG.md` has them under 0.3.0.1, the
   number `release.ps1` takes by itself.

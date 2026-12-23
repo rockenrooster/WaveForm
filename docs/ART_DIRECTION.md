@@ -188,7 +188,7 @@ you can point at and say "that is the music".
      over the city (cubes), the sky behind the aurora, the backdrop behind the bokeh bubbles, the
      star seen through an opening in the nebula's gas, the surface of the world in orbit, the
      front of the spiky ball (painted on the liquid, in the old sticker's place), and the badge
-     in Saturn's clouds (since 2026-12-22; its planet was the cover's disc until then).
+     that is Saturn's face (since 2026-12-22; its planet was the cover's disc until then).
      Readable (the owner wants to be able to read the album art), and never fighting the world
      in front of it.
 4. **Scenes grow with the song.** Three states, all eased, none sudden:
@@ -804,12 +804,15 @@ big that only part of it fits in the frame, seen from low orbit at sunrise.
 ### 5.4 New worlds
 
 **saturn**, since 2026-12-22 (the owner: "I would like the badge to look like its a part of the surface of the planet,
-curved/spherical while still being able to draw my badge bars"). The planet itself, turning, and the badge in its cloud tops like a
-storm that never ends. Its header in `shaders/scenes/saturn.glsl` says what the music does to it.
-- The badge is laid on by angles, as a map is laid on a ball (`sealed()`): it curves away with the globe, leans with it, and its wordmark
-  runs along the latitudes, as the belts do. A flat badge in a round frame is a sticker; a dark plate behind it is a porthole.
-- It is lit as the clouds are, the belts run on through its dark parts and part round its edge, wisps go over the print, and what is bright
-  in it burns a little by itself, so that it reads on the night side too. Its equalizer plays there (`disc_meter`).
+curved/spherical while still being able to draw my badge bars", then "the badge should cover the whole planet sphere and be drawn behind the
+near planet rings", "only allow a slight border showing"). The planet itself, turning, and the badge is its face. Its header in
+`shaders/scenes/saturn.glsl` says what the music does to it.
+- The badge covers 94 % of the globe's disc. It is laid on as a map is laid on a ball (`sealed()`): how far a point is from its middle is the angle
+  between them, so it bulges toward us and closes up toward its edge, which runs along the limb; and a level line in it is a line of latitude, so its
+  wordmark bends as the belts and the rings do. A flat badge in a round frame is a sticker; a smaller one with a dark plate behind it is a porthole.
+- Where it is dark it is the planet: the belts run on, only what stands close about the print is in its shade. It is lit as the clouds are, wisps go
+  over the print, and what is bright in it burns a little by itself, so that it reads on the night side too. Its equalizer plays there (`disc_meter`).
+- The near rings pass in front of it, and what is printed fades behind them, in their dark gap too: a bright scrap of it there looked like a flaw.
 - `"cover": "world"`: no disc and no ring layer. The song's cover is far behind, among the stars, or on the globe for a song that has it in
   the middle.
 
