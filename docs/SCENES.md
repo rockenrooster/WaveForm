@@ -366,11 +366,14 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
   song has to run there first, a second or two; states are kept every 8 s for whoever goes back and forth.
 - A liquid that must not reach the grid's edge: make it calmer there (`0.4 + 9.0 * smoothstep(0.42, 0.5, ...)`), or its waves come back.
 - **A line can go through it as well.** The sound wave as it is, is a new line on every frame, and it twitches. A row of cells of its own (`a.y` where it is, `a.z` how fast it goes)
-  that follows `u_wave` with a time of 0.045 s and leans on its neighbours is there within three frames and flows (`thread()` in Pressure, `wire()` in Volcano).
+  that follows `u_wave` with a time of 0.045 s and leans on its neighbours is there within three frames and flows (`thread()` in Pressure).
 - **It makes any answer smooth.** Faultline's needles, lips and gap are rows of cells that follow the sound: up with 27 a second, down with 7.5 (a critically damped spring,
   whose stiffness depends on whether it rises or falls). Of all that moved in its drops 0.39 went straight back in the next frame before, 0.23 now, and there is half as much of it.
-- **Something can be carried along.** Volcano's rivers are rows in which heat moves on from cell to cell at the pace of the lava and cools: half a minute of notes on a mountain, where the
+- **Something can be carried along.** Volcano's rivers are rows in which heat moves on from cell to cell at the pace of the lava and cools: a minute of notes on a mountain, where the
   spectrum's own history ends after 4.27 s.
+- **What flies must not know the present.** Particles whose launch depends on the song read it from a row that keeps it (Volcano's `slot()`: a cell each sixtieth of a second, written once),
+  not from `specSoft(f, age)`: the history slides under them and they tremble. And what belongs to a beat is numbered by the beat's own number (`u_beats[k].z`), never by `k`: at the next beat it
+  has another `k`, and everything in the air jumps (the owner saw it: "it looks like they teleport a bit").
 - One call of each heavy function in `scene()`. A mirror that calls the room twice, and a room that calls the wall twice, are eight walls to the compiler: Pressure
   took it over a minute, and three seconds once the ray simply went on from the mirror.
 
@@ -378,7 +381,7 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
 
 `"lead_in": 1.25` asks for that many seconds of picture until the song's first sound (`u_begins`, seconds: the first sample a hundredth as loud as the loudest). A song that is
 silent for so long has it already; for any other the video begins as much earlier: `u_time` is under 0 there, nothing sounds, `u_spin` and `u_eye` go on backward as they were at the
-beginning, and the sound of the file is put off by as much (`pipeline.rs`; `"lead_in"` in the sidecar). Only a video has it: a still, a clip and the app's own preview begin
+beginning, the sound of the file is put off by as much, and the fade from black is 0.35 s at most (`pipeline.rs`; `"lead_in"` in the sidecar). Only a video has it: a still, a clip and the app's own preview begin
 with the song. `preview still <look> --at -0.6` and `strip --at -0.8` show it. Revolution's needle comes down in it and touches at `u_begins`; `_start.glsl` is its test card.
 
 ## 2. Art direction (the rules that make it look expensive)

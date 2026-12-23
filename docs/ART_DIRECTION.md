@@ -862,13 +862,18 @@ of bars that leans outwards, so it reads from above and from the land. Every sho
 needle little is out of it ("don't go too crazy with DOF at the needle close up"). The needle comes down first and touches on the song's first sound ("music should only start when needle
 touches").
 
-**volcano** (the owner: "pull over the volcano look, I want you to FULLY remaster it like we did with Saturn", "replace bird with volcano explosion", "too specific to
-wings/bird songs"; of the first drafts: "badge can be more like the moon in the distant sky, less visible because of atmospheric fog", "need to have a lot more detail, look more epic and
-cinematic, slower lava flows, overall good work so far"). Large things are slow: the lava creeps, the ash rises slowly after the blast, the clouds drift. Depth is made of layers: black rocks
-before us, the bay, steam at the shore, the mountain with cloud against its shoulders, two ranges far off, the sky's own cloud. The moon, the cover, is small, pale and half drowned in haze; no
-line is drawn round it. The mountain is black rock lit from one side, with the shadow of one ridge on the next, and snow where nothing burns; all other light is the lava's, the fountain's
-and the moon's. Lava is white only near the lip and has a colour below it. Ash and cloud are grey: half the colour is taken out of what falls on them, or a gold cover's fire under a blue
-cover's moon makes them pink. The fountain stands upright: sheaves that lean to both sides looked like wings.
+**volcano** (the owner: "pull over the volcano look, I want you to FULLY remaster it like we did with Saturn", "replace bird with volcano explosion"; of the first drafts: "badge can be more
+like the moon in the distant sky, less visible because of atmospheric fog", "a lot more detail, look more epic and cinematic, slower lava flows"; of the second: "not seeing any lighting
+strikes", "the kicks affecting the particles is a little jarring, since it looks like they teleport a bit", "the volcano also somehow looks small still, like the scale is way off. Needs more
+lava in the explosions, needs to look more cinematic and epic and realistic like a real volcano").
+- **Scale comes from small things.** What made it a model: steep sides, rocks and waves as large as the mountain's parts, sparks like fireballs, a large moon, all of it over in two seconds.
+  What makes it a mountain: long slopes that grow gentle, many fine gullies, the lights of houses, pines near us, only fine ripples on the sea, air between, clots of lava a pixel or two wide
+  that take four seconds to fall, lava as a thread that creeps.
+- Lava is a mass of small lights, each faint: a thousand of them are orange; a few bright ones are a white blob. It lies glowing on the slopes where it fell.
+- What is in the air keeps the way it was launched on. Nothing of the present may enter a flight: not the level now, not the beat's place in a list.
+- The fire lights what is near it, orange; the rest of the night stays blue and dark. Its path on the sea is broad and broken.
+- Lightning is jagged at every size, branches downward, strikes twice or three times along the same way, and lights the ash from inside.
+- The moon, the cover, is small, pale and half drowned in haze.
 
 **stage**, **abyss**, **ferris** (retired in round 3). Files kept as `_stage.glsl`, `_abyss.glsl`
 and `_ferris.glsl`.

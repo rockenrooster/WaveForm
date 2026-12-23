@@ -127,13 +127,13 @@ light running out along the wall to both sides. The song presses on the bar from
 it, bass in the middle and highs toward the ends, there at once and slow to sink. A line of light along the horizon is the
 sound wave. While a drop builds the metal draws together into a thin, tight rod that trembles; the drop lets go of it.
 
-**Volcano**, under **Pick**, is a mountain of fire across a bay at night, with clouds lying against its slopes and your cover
-as the moon, small and far away behind haze and drifting cloud. The rivers of lava are the notes: each has a pitch of its own,
-and what a note lets out at the crater creeps down the valley for half a minute. The fountain stands as high as the song is
-loud, and every kick flares it and throws rocks that fall on the slopes, lie there glowing and go out. The sound wave runs over
-the bay and draws every reflection aside. Before a drop the lava sinks and the water trembles. Then the mountain erupts: a
-cloud of ash boils up out of the picture, lit by lightning, bombs draw their arcs, and one wave runs out over the bay. The moon
-rises with the song. After a look by [jaserand-1985](https://github.com/jaserand-1985/WaveForm).
+**Volcano**, under **Pick**, is a great mountain erupting at night, seen across the sea from between pines, with the lights of
+a town along its foot and your cover as the moon, small and hazy. The rivers of lava are the notes: each has a pitch of its
+own, and what a note lets out at the crater creeps down its gully for a minute. The fountain of lava stands as high as the
+song is loud, and every kick throws a sheaf of its own that falls on the snow, rolls and goes out there. Before a drop the
+lava sinks and the rivers go dark from the top. Then the mountain erupts: jet after jet of lava, bombs that draw their arcs,
+a column of ash lit by the fire, and on the heavy beats lightning that strikes the summit. After a look by
+[jaserand-1985](https://github.com/jaserand-1985/WaveForm).
 
 If your logo has an equalizer printed above and below its name, a song's **Appearance** sheet has **Play its
 equalizer** beside its badge: its bars then light up with that song's music in the Default looks, Glasswing,

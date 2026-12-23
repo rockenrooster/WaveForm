@@ -269,6 +269,7 @@ fn render(
     };
     let (mut flashes, mut held) = (Flashes::default(), Duration::ZERO);
     let (fade_in, fade_out) = (num("timing", "fade_in", 0.0), num("timing", "fade_out", 0.0));
+    let fade_in = if ahead > 0 { fade_in.min(0.35) } else { fade_in }; // what comes before the song is there to be seen
     for (k, (i, &mix)) in std::iter::repeat_n((0, &mix[0]), ahead).chain(mix.iter().enumerate()).enumerate() {
         eng.before = ahead.saturating_sub(k) as f64 / f.fps as f64;
         let t = i as f64 / f.fps as f64 - eng.before;

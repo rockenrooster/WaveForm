@@ -8,7 +8,7 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
-## Four looks after their second drafts: Faultline as it was, Pressure lying down, Revolution's needle first, a larger Volcano (2026-12-23; not released)
+## Four looks after their second drafts: Faultline as it was, Pressure lying down, Revolution's needle first, a real volcano (2026-12-23; not released)
 
 The owner, of the High drafts of that morning: "for volcano: badge can be more like the moon in the distant sky, less visible because of atmospheric fog, etc. volcano looks ok, but need to have a
 lot more detail, look more epic and cinematic, slower lava flows, overall good work so far. Revolution: music should only start when needle touches, so it may need to be quicker at the
@@ -28,19 +28,28 @@ between the glints until the ceiling got the cover's own light, large and soft.
 
 **Revolution**: the needle came down in 2.6 s while the music played. It comes down in 1.15 s and touches on the song's first sound now. Half of the owner's songs sound within 0.1 s, so a
 video may begin before its song (meta `"lead_in"`, docs/SCENES.md 1g): Velvet Eclipse, whose first sound is at 0.4 s, gets 0.8 s of picture first. `a_look_may_begin_before_its_song`
-holds picture and sound of the file together. The lens is a third as far open close to the needle.
+holds picture and sound of the file together. The usual fade from black hid the needle on its way down, so a video that begins before its song fades in within 0.35 s. The lens is a third
+as far open close to the needle.
 
-**Volcano**: the mountain is a third larger, with spurs, ledges, rubble, snow, a broken lip and the shadow of one ridge on the next; clouds lie against it, steam stands where lava meets the
-sea, black rocks stand before us, thin cloud drifts over the sky. The lava creeps: 0.25 units a second at the lip and 0.04 at the shore, where notes ran down at 1.6 before. Each river is a row of
-cells in which heat is carried down and cools, so the mountain shows the last half a minute. The moon is two thirds as large, pale, and drowned in haze toward its foot; the ring of the sound wave
-round it is gone, the wave runs over the bay instead and draws the reflections aside. Tried and left: rocks of round billows (lumps), a cloud belt of one thickness (a ring round the mountain),
-ash with little erosion (round puffs loose in the sky), a fountain whose sheaves lean out (wings).
+**Volcano** was made twice that day. The first (`c2b3c50`): a larger mountain with snow, clouds, rocks before it, lava that creeps, the moon pale in haze. The owner, of its draft: "not seeing any
+lighting strikes, i just noticed, like the original, also the kicks affecting the particles is a little jarring, since it looks like they teleport a bit. the volcano also somehow looks small
+still, like the scale is way off. Needs more lava in the explosions, needs to look more cinematic and epic and realistic like a real volcano. Change the color theme to match a real volcano's
+colors just for this run. I know you can do better you just need to try harder". So it is a new picture: 3400 m of mountain 7 km off, across a sea, between pines, over a town. What was wrong:
+
+- *It teleported.* The sparks of a kick were numbered by the kick's place in `u_beats`. At the next kick each has another place, so every spark in the air was dealt a new flight. And the
+  fountain read how loud it had been at a spark's launch from the spectrum's history, whose rows slide by a frame each frame. Now a row of the simulation keeps what the song did at each
+  sixtieth of a second for eight seconds, written once, and a flight has nothing of the present in it.
+- *It was small*: see `docs/ART_DIRECTION.md`. The simulated bay is gone with its waves, and the mirror images of the sparks; the fire's path on the sea is drawn.
+- *Lightning* was 0.07 s long and inside the ash. It is a bolt of four sizes of jag with six branches, strikes up to three times in a third of a second, and lights ash, slopes and sky.
+
+Tried and left: rocks of round billows (lumps), a cloud belt of one thickness (a ring round the mountain), ash with little erosion (round puffs), a fountain whose sheaves lean out (wings), a
+coast that capped the height (a table mountain), clots as bright as single sparks (a white egg over the crater), a glow as wide as the sky (a red night).
 
 | look | flash | over | jump | drop/x | ms | notes, frames late |
 |---|---|---|---|---|---|---|
 | Faultline | 0.5, 0.5 | 0 | 2.9, 4.2 | 2.07, 1.92 | 17 | 0.42, 3 |
 | Pressure | 0.5, 0.5 | 0 | 1.7, 1.8 | 1.48, 1.52 | 13 | 0.50, 3 |
-| Volcano | 0, 0 | 0 | 3.0, 6.0 | 1.42, 1.48 | 27 | 0.40, 2 |
+| Volcano | 0, 0 | 0 | 2.3, 2.0 | 1.54, 1.49 | 45 | 0.21, 2 |
 | Revolution | 1.5, 1.0 | 0 | 9.0, 13.5 | 1.36, 1.53 | 12 to 19 | 0.25, 1 |
 
 (Overcharge, Break The Sky; RX 9070 XT at 1440p with 4 samples; notes on Velvet Eclipse, 34 to 50 s.)
