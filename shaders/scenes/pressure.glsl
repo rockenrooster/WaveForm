@@ -3,14 +3,15 @@
  "cover": "world", "disc": [0, 0, 0.3], "rings": ["none"], "lens": ["focus"],
  "sim": {"size": [320, 232], "rate": 240},
  "ring_fx": {"shade": 0, "rays": 0, "dust": 0, "shock": 0, "rim": 0, "pulse": 0},
- "post": {"bloom": 0.6, "threshold": 0.9, "vignette": 0.45, "punch": 0.3, "punch_impact": 0.5, "flash": 0.05, "ca": 0.1}}
+ "post": {"bloom": 0.6, "threshold": 0.9, "vignette": 0.45, "grain": 0.45, "punch": 0.3, "punch_impact": 0.5, "flash": 0.05, "ca": 0.1}}
 */
 // Pressure. A pool of thick liquid metal on black glass, and the song presses on it from below. (Made anew after the owner's "so big and busy,
 // needs a bit more viscosity": one pool in the middle of a dark room, and the metal is a real liquid, a simulation, see sim.glsl's syrup().)
 //   the notes     lift it: nineteen places under the pool, the low ones in the middle and wide, the high ones round them and small. Each pushes as
 //                 hard as its pitch is loud on this very frame; what it lifted leans into its neighbours and sinks back like honey.
 //   a kick        heaves up the middle and lets the light on the metal swell. Only a drop sends a ring through the pool.
-//   the waveform  is the lamp: a wire of light along the foot of the wall, 43 ms of the sound from side to side, and the metal mirrors it.
+//   the waveform  is the lamp: a wire of light along the foot of the wall, 43 ms of the sound from side to side, and the metal mirrors it. It is as
+//                 thick as the metal: it follows the sound within three frames, and flows.
 //   a build-up    draws the pool together into one tight bead that trembles; the drop lets go of it and it spreads out, wider than it was.
 //   the cover     hangs on the wall behind, out of focus, and lies in the metal as its reflection.
 // The seed turns the places and the pool's outline.
@@ -42,11 +43,21 @@ vec4 place(int k, float s){
     return vec4(vec2(cos(a), sin(a)) * r * vec2(1.42, 1.0) * s, k == 0 ? 0.36 : ring_ == 1.0 ? 0.245 : 0.185, pitch);
 }
 
+const float WIRE = 24.0;                                            // the lowest row's cells from here on are the wire: y where it is, z how fast it goes
 #ifdef WF_SIM
 // How loud a pitch is, against what is round it and against its own last moments, so that a loud part is not one level mass.
 float level(float f){
     float now = max(specSoft(f, 0.0, 1.0), 0.94 * specSoft(f, 0.0075, 1.4)), about = specSoft(f, 0.03, 4.0);
     return pow(sat((now - 0.13) / 0.84 + 0.80 * (now - about)), 1.7);
+}
+// The sound wave at u (0..1, 43 ms from side to side), both channels, without its hiss: every sample of it under one smooth bell.
+float swing(float u){
+    float at = u * 1024.0 - 0.5, i = floor(at), s = 0.0;
+    for(float k = -9.0; k <= 10.0; k++){
+        float d = (at - i - k) * PI / 10.5;
+        s += dot(texelFetch(u_wave, ivec2(clamp(i + k, 0.0, 1023.0), 0), 0).rg, vec2(0.5)) * (0.5 + 0.5 * cos(d)) * step(abs(d), PI);
+    }
+    return s / 10.5;
 }
 void tick(ivec2 c, out vec4 a, out vec4 b){
     b = vec4(0.0);
@@ -56,6 +67,13 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
     s += (aim - s) * u_tick_dt * (aim > s ? 7.5 : 2.6);
     if(c.y == 0){                                                    // how hard the places push: at once up, and it lets go in a third of a second
         a = vec4(0.0, 0.0, 0.0, s);
+        if(c.x >= int(WIRE)){
+            float to = 1.8 * swing((float(c.x) - WIRE) / (u_sim_size.x - WIRE - 1.0));
+            float round_ = cell(ivec2(max(c.x - 1, int(WIRE)), 0)).y + cell(ivec2(c.x + 1, 0)).y - 2.0 * was.y;          // it is stiff: no fine ripple stays on it
+            a.z = (to - was.y) / 0.045 + 75.0 * round_;
+            a.y = was.y + u_tick_dt * a.z;
+            return;
+        }
         if(c.x >= PLACES) return;
         float l = level(place(c.x, 1.0).w) * (0.55 + 0.45 * smoothstep(0.05, 0.55, u_energy));
         if(c.x == 0) l = max(l, u_kick * (0.35 + 0.65 * u_big));
@@ -110,16 +128,18 @@ float pane(vec2 q, vec2 half_, float soft){ vec2 e = smoothstep(half_ + soft, ha
 const vec2 HUNG = vec2(0.0, 1.98);                                   // the cover's middle on the wall
 const float WIDE = 1.22;
 
-// The live waveform at u (0..1, 43 ms from side to side), both channels: x its swing, y how steep it is there (per 1 of u). Every sample of it under one smooth
-// bell, so that the line is a curve and has no teeth however large it is drawn.
+// The wire at u (0..1 along it): x how far it swings, y how steep it is there (per 1 of u). It is the sound wave drawn through the same thick stuff: each place of
+// it follows the wave within three frames and never jumps, so it flows (the wave itself, a new one every frame, twitched).
 vec2 thread(float u){
-    float at = u * 1024.0 - 0.5, i = floor(at);
+    float n = u_sim_size.x - WIRE, g = clamp(u, 0.0, 1.0) * (n - 1.0), i = floor(g), f = g - i, e = 1.0 - f;
+    vec4 w = vec4(e * e * e / 6.0, 2.0 / 3.0 - 0.5 * f * f * (2.0 - f), 2.0 / 3.0 - 0.5 * e * e * (2.0 - e), f * f * f / 6.0), d = vec4(-0.5 * e * e, 0.5 * f * (3.0 * f - 4.0), 0.0, 0.5 * f * f);
+    d.z = -(d.x + d.y + d.w);
     vec2 s = vec2(0.0);
-    for(float k = -9.0; k <= 10.0; k++){
-        float d = (at - i - k) * PI / 10.5;
-        s += dot(texelFetch(u_wave, ivec2(clamp(i + k, 0.0, 1023.0), 0), 0).rg, vec2(0.5)) * vec2(0.5 + 0.5 * cos(d), -0.5 * sin(d) * PI / 10.5 * 1024.0) * step(abs(d), PI);
+    for(int k = 0; k < 4; k++){
+        vec4 c = cell(ivec2(int(clamp(WIRE + i + float(k) - 1.0, WIRE, u_sim_size.x - 1.0)), 0));
+        s += (c.y + c.z * u_ahead) * vec2(w[k], d[k] * (n - 1.0));
     }
-    return s / 10.5;
+    return s;
 }
 vec3 wall(vec2 w, float blur){                                       // blur: how much of the wall one look takes in
     vec2 q = (w - HUNG) / WIDE;

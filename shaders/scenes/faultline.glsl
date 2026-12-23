@@ -3,12 +3,12 @@
  "cover": "world", "disc": [0.0, 0.0, 0.3], "rings": ["none"],
  "sim": {"size": [480, 192], "rate": 240},
  "ring_fx": {"shade": 0, "rays": 0, "dust": 0, "shock": 0, "rim": 0, "pulse": 0},
- "post": {"bloom": 0.75, "threshold": 0.8, "vignette": 0.45, "ca": 0.12, "punch": 0.3, "punch_impact": 0.5, "flash": 0.08}}
+ "post": {"bloom": 0.75, "threshold": 0.8, "vignette": 0.45, "ca": 0.12, "grain": 0.45, "punch": 0.3, "punch_impact": 0.5, "flash": 0.08}}
 */
 // Faultline. A seam in a pane of dark glass, and something thick and glowing that the song presses out of it. (Made anew after the owner's "I kind of
 // like Faultline, but it is so big and busy, also needs a bit more viscosity": the needles, the lightning and the shattered pane are gone, the seam
 // ends well inside the frame, and the light is a real thick liquid, a simulation: sim.glsl's syrup().)
-//   the waveform  is the white wire in the middle of the seam, there on its frame.
+//   the waveform  is the white wire in the middle of the seam. It goes through the melt too: it follows the sound within three frames, and flows.
 //   the notes     press the melt out over the glass, above the seam and under it, bass in the middle, highs toward both ends. A loud one is out within
 //                 three frames, leans into its neighbours and is drawn back into the seam like honey.
 //   a kick        swells the middle and brightens the melt.
@@ -36,10 +36,20 @@ vec2 place(int k, bool under){
     return vec2((n + 0.44 * (h - 0.5)) * 2.0 * 0.90 * END / float(ACROSS), 0.055 + 0.80 * pow(abs(n) / (0.5 * float(ACROSS - 1)), 0.85) + (n > 0.0 ? 0.035 : 0.0) + (under ? 0.018 : 0.0));
 }
 
+const float WIRE = 32.0;                                            // the lowest row's cells from here on are the wire: y where it is, z how fast it goes
 #ifdef WF_SIM
 float level(float f){
     float now = max(specSoft(f, 0.0, 1.0), 0.94 * specSoft(f, 0.0075, 1.4)), about = specSoft(f, 0.03, 4.0);
     return pow(sat((now - 0.12) / 0.84 + 0.80 * (now - about)), 1.6);
+}
+// The sound wave at u (0..1, 43 ms from side to side), both channels, without its hiss: every sample of it under one smooth bell.
+float swing(float u){
+    float at = u * 1024.0 - 0.5, i = floor(at), s = 0.0;
+    for(float k = -9.0; k <= 10.0; k++){
+        float d = (at - i - k) * PI / 10.5;
+        s += dot(texelFetch(u_wave, ivec2(clamp(i + k, 0.0, 1023.0), 0), 0).rg, vec2(0.5)) * (0.5 + 0.5 * cos(d)) * step(abs(d), PI);
+    }
+    return s / 10.5;
 }
 void tick(ivec2 c, out vec4 a, out vec4 b){
     b = vec4(0.0);
@@ -50,6 +60,13 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
     if(aim > 0.3 && g < 0.03) g = 0.03;
     if(c.y < 3){                                                     // (two rows of nothing between the levels and the melt)
         a = vec4(0.0, 0.0, 0.0, g);
+        if(c.y == 0 && c.x >= int(WIRE)){
+            float to = 1.8 * swing((float(c.x) - WIRE) / (u_sim_size.x - WIRE - 1.0));
+            float round_ = cell(ivec2(max(c.x - 1, int(WIRE)), 0)).y + cell(ivec2(c.x + 1, 0)).y - 2.0 * was.y;          // it is stiff: no fine ripple stays on it
+            a.z = (to - was.y) / 0.045 + 75.0 * round_;
+            a.y = was.y + u_tick_dt * a.z;
+            return;
+        }
         if(c.y > 0 || c.x >= 2 * ACROSS) return;
         vec2 at = place(c.x % ACROSS, c.x >= ACROSS);
         wf_ear = ear(at.x);
@@ -97,16 +114,18 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
 
 vec3 even(vec3 c){ return c / max(0.04, 0.75 * max(c.r, max(c.g, c.b)) + 0.4 * luma(c)); }
 
-// The live waveform at u (0..1, 43 ms from side to side), both channels: x its swing, y how steep it is there (per 1 of u). Every sample of it under one smooth
-// bell, so that the line is a curve and has no teeth however large it is drawn.
+// The wire at u (0..1 along it): x how far it swings, y how steep it is there (per 1 of u). It is the sound wave drawn through the same thick stuff: each place of
+// it follows the wave within three frames and never jumps, so it flows (the wave itself, a new one every frame, twitched).
 vec2 thread(float u){
-    float at = u * 1024.0 - 0.5, i = floor(at);
+    float n = u_sim_size.x - WIRE, g = clamp(u, 0.0, 1.0) * (n - 1.0), i = floor(g), f = g - i, e = 1.0 - f;
+    vec4 w = vec4(e * e * e / 6.0, 2.0 / 3.0 - 0.5 * f * f * (2.0 - f), 2.0 / 3.0 - 0.5 * e * e * (2.0 - e), f * f * f / 6.0), d = vec4(-0.5 * e * e, 0.5 * f * (3.0 * f - 4.0), 0.0, 0.5 * f * f);
+    d.z = -(d.x + d.y + d.w);
     vec2 s = vec2(0.0);
-    for(float k = -9.0; k <= 10.0; k++){
-        float d = (at - i - k) * PI / 10.5;
-        s += dot(texelFetch(u_wave, ivec2(clamp(i + k, 0.0, 1023.0), 0), 0).rg, vec2(0.5)) * vec2(0.5 + 0.5 * cos(d), -0.5 * sin(d) * PI / 10.5 * 1024.0) * step(abs(d), PI);
+    for(int k = 0; k < 4; k++){
+        vec4 c = cell(ivec2(int(clamp(WIRE + i + float(k) - 1.0, WIRE, u_sim_size.x - 1.0)), 0));
+        s += (c.y + c.z * u_ahead) * vec2(w[k], d[k] * (n - 1.0));
     }
-    return s / 10.5;
+    return s;
 }
 // What is behind the glass: the cover, its middle in the gap's, and round it its own light.
 vec3 behind(vec2 p){

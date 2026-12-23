@@ -22,7 +22,7 @@ repository, and other people use it.
 - `speech\`: `waveform-speech.exe`, which listens to a song to time its lyrics.
 - `Make Videos.bat`, `waveform-engine make`: the older runner in a console, the same engine.
 
-## Now (2026-12-22)
+## Now (2026-12-23)
 
 - **0.3.0.0** (2026-12-22): 23 things the owner chose from a review of the whole project; the list, with what was measured, is in
   `docs/HISTORY.md` ("What a review of the whole project turned up"). 0.2.0.0, the first with the Rust engine, went out the same morning. Neither has run on an NVIDIA
@@ -30,7 +30,8 @@ repository, and other people use it.
 - **On `main` since then, not released**: Saturn made anew, with the badge as the planet's face, and five new looks under Pick: Revolution, Heartwood and
   Volcano (begun by jaserand-1985 in their fork), Faultline and Pressure. The owner has seen drafts of the first four (2026-12-22) and had notes; all five, and an option that
   lays a song's badge on a look's own object, were made after that, the same night, and are **committed here but not pushed: the owner's OK is wanted first, for the push and for the
-  release** ("commit and build, but wait for my OK for push/release"). The first two sections of `docs/HISTORY.md` have their words and the numbers.
+  release** ("commit and build, but wait for my OK for push/release"). High drafts of the five as they are now were made on 2026-12-23; what the owner says to them is still to
+  come. The first two sections of `docs/HISTORY.md` have their words and the numbers.
   `CHANGELOG.md` has it all under 0.3.0.1, the number `release.ps1` takes by itself.
 - **The engine can now** (`docs/SCENES.md`, 1e and 1f): give a look a lens (points hide behind things by themselves, depth of field, points drawn as their way, fast surfaces
   filled in) and a simulation (water, thick liquids, cloth). Looks that do not ask for it are the same to the bit. No look uses the cloth yet.

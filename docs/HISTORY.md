@@ -44,7 +44,11 @@ hangs from (`it_begins_with_the_whole_needle`). A shot over the badge took the p
 
 **Faultline and Pressure** are new pictures. Pressure: a pool of thick metal; nineteen places under it push as hard as their pitch is loud. Faultline: a seam with melt in it, 13 places above and
 under it; the drop opens it, and what the simulation does between the lips (a film that thins, tears and leaves strands) is not drawn by anyone. Notes and how late (Velvet Eclipse, 34 to 50 s; Default v4
-0.59 and 1 frame): Faultline 0.47 and 2, Pressure 0.44 and 3. Pressure's first version sank half in 0.2 s and still looked thin; it takes a second now.
+0.59 and 1 frame): Faultline 0.53 and 3, Pressure 0.50 and 3. Pressure's first version sank half in 0.2 s and still looked thin; it takes a second now.
+- The white wire was the sound wave as it is, a new one on every frame, and in the first High drafts it twitched in two calm pictures: of all that moved in a drop, 0.45 and 0.37 went
+  one way and straight back in the next frame (Saturn 0.15). It is drawn through the simulation now, a row of cells that follow the wave within three frames and are stiff against each
+  other, and the film grain is half as strong: 0.36 and 0.24, a third less movement in all, and the looks answer the notes better than with the raw wave (it was 0.47 and 0.44).
+- An eclipse's moon stood in Faultline's gap three times, the cover's edge being mirrored as far as its middle. Only what is near the edge is, now.
 
 **Volcano**, after jaserand-1985's: the rivers that are the notes, the lava that sinks before a drop and the drop as the eruption are theirs. New: the bay, the cover as the moon, the mountain's rock, the ash (a volume
 of billows lit by the fire, the moon and its own lightning), rocks whose flight is worked out until they land, roll and go out, and the water both stand in. There was no bird in it (that is
@@ -60,11 +64,11 @@ Measured, whole songs, the two hardest (Overcharge, Break The Sky), and what a f
 |---|---|---|---|---|---|
 | Revolution | 1.5, 1.0 | 0 | 9.4, 13.5 | 1.36, 1.52 | 12 to 19 |
 | Heartwood | 0, 0.5 | 0 | 1.2, 3.1 | 1.35, 1.33 | 21 |
-| Faultline | 0, 0 | 0 | 1.7, 1.6 | 2.49, 2.37 | 5 to 6 |
-| Pressure | 0, 0 | 0 | 1.2, 1.4 | 1.49, 1.46 | 13 |
+| Faultline | 0, 0 | 0 | 1.5, 1.7 | 2.26, 2.27 | 5 to 6 |
+| Pressure | 0, 0 | 0 | 1.1, 1.4 | 1.49, 1.45 | 13 |
 | Volcano | 0, 0 | 0 | 2.9, 3.2 | 1.40, 1.38 | 14 to 21 |
 
-No video was rendered of any of this: the drafts the owner has are of the looks as they were before that night.
+High drafts of the five on Velvet Eclipse were made on 2026-12-23, at the owner's word "Drafts" (seed 0.37, as the first ones). Flashes in the worst second: Revolution 1.5, the other four 0.
 
 ## Saturn made anew, and four new looks: Revolution, Heartwood, Faultline, Pressure (2026-12-22; not released)
 

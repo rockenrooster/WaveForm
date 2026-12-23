@@ -845,7 +845,7 @@ What it was until then, the cover's disc as the planet:
 Faultline, but it is so big and busy, also needs a bit more viscosity", then "Pressure too"). What they were went from edge to edge, in needles, hairlines and lightning.
 - One thing in a dark picture, with room round it. Pressure: a pool. Faultline: a seam that ends well inside the frame. No crack, spark or needle beside it.
 - What moves is thick: a simulated liquid (`syrup()`), up within three frames of the sound, a second to sink. Round tops, no points. The exact answer to the sound is
-  one thin bright line in each: the wave itself.
+  one thin bright line in each, the wave itself, and it is thick too: drawn as it is, a new line on every frame, it was the one thing that twitched in a calm picture.
 - The build and the drop are what the stuff does: the pool draws together into a bead and is let go; the seam is a taut hair and is pulled open, and the
   film between its lips stretches, tears and leaves a few strands. The strands keep to the sides, the cover stays free.
 - The cover is a thing in the room (a picture on the wall and in the metal; what lies behind the glass), whole and readable, not a backdrop as wide as the frame.

@@ -364,6 +364,8 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
 - The state at a frame depends on the song up to it and on nothing else: a still is the video's frame (`a_still_is_the_videos_frame`). A still far into a
   song has to run there first, a second or two; states are kept every 8 s for whoever goes back and forth.
 - A liquid that must not reach the grid's edge: make it calmer there (`0.4 + 9.0 * smoothstep(0.42, 0.5, ...)`), or its waves come back.
+- **A line can go through it as well.** The sound wave as it is, is a new line on every frame, and it twitches. A row of cells of its own (`a.y` where it is, `a.z` how fast it goes)
+  that follows `u_wave` with a time of 0.045 s and leans on its neighbours is there within three frames and flows (`thread()` in Pressure and Faultline).
 - One call of each heavy function in `scene()`. A mirror that calls the room twice, and a room that calls the wall twice, are eight walls to the compiler: Pressure
   took it over a minute, and three seconds once the ray simply went on from the mirror.
 
