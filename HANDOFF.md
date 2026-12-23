@@ -24,20 +24,21 @@ repository, and other people use it.
 
 ## Now (2026-12-22)
 
-- **0.3.0.0** (2026-12-22): 23 things the owner chose from a review of the whole project; the list, with what was measured, is the first
-  section of `docs/HISTORY.md`. 0.2.0.0, the first with the Rust engine, went out the same morning. Neither has run on an NVIDIA
+- **0.3.0.0** (2026-12-22): 23 things the owner chose from a review of the whole project; the list, with what was measured, is in
+  `docs/HISTORY.md` ("What a review of the whole project turned up"). 0.2.0.0, the first with the Rust engine, went out the same morning. Neither has run on an NVIDIA
   or Intel card here.
-- Work goes on in `main` again: the branches `rust-engine`, `rust-kintsugi` and `review-fixes` are merged into it.
-- **Not merged: the branch `flat-looks`** (Faultline, Pressure). The owner, 2026-12-22: "those are a little too responsive. but
-  I like Faultline and pressure so far"; Laser Wall is rejected. Before they are merged: brought onto the Rust engine, calmed
-  a little, Faultline under 3 flashes a second, new drafts when asked, and its tool, `tools\response_check.py`, ported to
-  `waveform-engine dev`, as anything made for the Python engine must be.
+- **On `main` since then, not released, and the owner has not seen them move yet**: Saturn made anew, with the badge in the planet's clouds, and
+  four new looks under Pick: Revolution and Heartwood (both begun by jaserand-1985 in their fork), Faultline and Pressure (the flat looks,
+  calmed). The first section of `docs/HISTORY.md` has the owner's words and the numbers. `CHANGELOG.md` has them under 0.3.0.1, the
+  number `release.ps1` takes by itself.
+- Work goes on in `main`. The branch `rust-engine` is retired (all of it is in `main`), and so are `rust-kintsugi` and `review-fixes`.
+  `flat-looks` is ported, not merged: its two looks and its tool (`dev response`) are in `main` for the Rust engine.
 - `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. A release shows only its
   own version's entry: 0.1.0.75 never went out, and its notes are in 0.2.0.0's.
 - **Looks.** Default: Emblem, v2, v3. "Fits each song" picks from all 23 others (since 2026-12-22 the ten newest too): Aurora, Blob,
   Bokeh, Clouds, Cubes, Eclipse, Gridrun, Mandala, Nebula, Ocean, Orbit, Saturn, Skyline, Glasswing (`default_v4`), Cymatics,
-  Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II, Astrolux, Kintsugi. In testing, not in the app: the
-  eight circle looks (role `test`). Legacy: Ridgeline.
+  Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II, Astrolux, Kintsugi. Only by hand (Pick): Revolution,
+  Heartwood, Faultline, Pressure. In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
 - **The engine is Rust.** It does what the Python one did, measured against it song by song (`docs/RUST_PORT_PLAN.md`,
   which also says which commit still holds both). Older notes name Python files: `docs/HISTORY.md`, "The engine is
   Rust", has a table of what each became.
@@ -50,7 +51,7 @@ repository, and other people use it.
 - The drop finder still misses or adds a few drops on the owner's songs: the list is in `docs/HISTORY.md`, "Audio
   timing". Soft drops it is not sure of are only suggested (about half of them are right).
 - For the owner's eye and ear, none of it judged yet: how much the voice and the notes move the pictures (`[react] voice`), the ten newest
-  looks' places on the mood map, the live preview's step with the sound on their machine.
+  looks' places on the mood map, the live preview's step with the sound on their machine, Saturn as it is now and the four looks above.
 - A title card shows empty boxes for letters its font lacks (Japanese, Korean, Chinese, emoji). The lyrics have
   fallback fonts (`engine\image\src\text.rs`). The owner, 2026-12-21: not now.
 - Encoding on NVIDIA and Intel cards is unmeasured: `waveform-engine dev encoder-check <song>` measures any card.
@@ -70,7 +71,8 @@ repository, and other people use it.
   the picture (`spectrum::bass_apart`); the finder reads them as it always did (`Heard::plain`). A change to what it
   computes: `CLAUDE.md`, Tools.
 - **Engine** (`engine\gpu\src\engine.rs`; what the hits do to the picture is in `engine\core\src\motion.rs`): the ring layer, the world (which may mirror the ring), bloom, the grade, the cover or badge
-  in the disc, the lyrics, the title. A look can also have solid geometry (`solid.rs` there and in `core`, `docs/SCENES.md` 1d).
+  in the disc, the lyrics, the title. A look can also have solid geometry (`solid.rs` there and in `core`, `docs/SCENES.md` 1d), lay the
+  badge on something of its own (`badge_print`, 1b), know the whole song and be flown through it by a plan (1c).
   `HOUSE` holds the reactions every look gets; `[react]` multiplies them. `u_big`
   says how big a moment is, and every kick reaction is times it.
 - **Drops**: a main drop gets the one ring, a soft one only the flash. A list by ear (`user.json`, the app's Drops sheet)
@@ -96,6 +98,7 @@ $engine = ".\engine\target\release\waveform-engine.exe"
 & $engine dev selftest
 & $engine dev drop-score --songs <folder> --songs <folder> --labels <frozen.json> --compare <last.json>
 & $engine dev moods <folder>                                          # each song's mood, and how often each look is chosen
+& $engine dev response <look> --song <song file>                       # does the picture follow the music, or twitch
 & $engine preview still ocean --song <song file> --at drop --out x.png
 & $engine preview strip mandala --song <song file> --at 52.6 --step 0.12 --n 8 --out x.png
 & $engine preview qa --scenes cubes,eclipse --song <song file> --where 3

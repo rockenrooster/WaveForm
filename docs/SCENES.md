@@ -32,11 +32,11 @@ and helper (`pal`, `palc`, `spec`, `specAt`, `wave`, `fbm`, `fbm3`, `tnoise`, `c
 | `mood` | `[energy, brightness]`, 0..1: where the picker places the scene (`docs/ART_DIRECTION.md` section 6). |
 | `disc`, `rings`, `ring_fx` | The album cover's disc and the ring around it: section 1b. |
 | `disc_light` | A channel scene can light its badge by writing RGB gain behind it (Glasswing, `default_v4`; Cymatics, the water's light on the badge's rim; section 1b). Off by default. |
-| `disc_meter` | A channel scene can play the badge's own equalizer (section 1b, "Lighting a badge"), and nothing else of the light: Emblem, Default v2 and v3. Off by default. |
+| `disc_meter` | A channel scene can play the badge's own equalizer (section 1b, "Lighting a badge"), and nothing else of the light: Emblem, Default v2 and v3, Eclipse II, Kintsugi. A scene that prints the badge itself (`badge_print`, Saturn) needs it too: without it the bars stand still as they are printed. Off by default. |
 | `clock` | `[a, b, c]`: the look runs a clock of its own, `u_clock` (`gl.clock`). Its pace against real time is `a + b` x the musical clock's pace while the song is not in a drop (the musical clock, `u_flow`, runs 0.4 in a calm passage and 1.6 in the hardest), and `c` inside a drop, easing from one to the other as the drop comes and goes. For things that should drift while the music is calm and race in a drop. Used by `magnetar` for the rotating field and by `default_v4` (`[0.094, 0.201, 1.0]`: its wings move a fifth as fast in a calm passage as in a drop; the owner: "the slow wing flow in calm parts like v1 does"). Not for something that travels on through the change of pace: `cymatics` had one, and when a drop ended every wave on its way slowed down where it was (the owner: "I see the rough waves literally slow down instead of dissipating normally"); its water runs on real time. Without it `u_clock` is `u_flow`. |
 | `ring_hold` | Seconds the newest main drop's row stays in `u_hits` (`gl.hits_at`), after the others, for a world whose drop sends out something that travels further than a ring lives (2.25 s). Only `cymatics` (6.5: its wave train runs on until the last of it has left the frame; the owner: "ripples should continue until they are off screen especially during drops"). Without it the row goes with its ring, as always. |
 | `soft_rise` | Seconds over which a soft drop (a drop with no ring) comes in: the world's drop light (`u_drop`, `u_impact`, `u_big`) and the engine's flash, bloom, colour fringe and drop zoom swell in over that long, and a build-up lets go over it, where a drop lands in one frame (`gl.Engine.frame`). Main drops are untouched. Only `nebula` (0.175): the owner, of its soft drop's flash, "should be more soft/gradual", "only for nebula"; from drafts, 0.35 "too soft" (no flash left at all) "and a tiny bit more brightness", 0.1 "too quick". The fade is a main drop's, timed from the drop's start, so a longer rise also means a lower, shorter peak. |
-| `solid` | The look has solid things: the name of what makes them, a module of `engine\core\src` (section 1d). Only `kintsugi`. |
+| `solid` | The look has solid things: the name of what makes them, a module of `engine\core\src` (section 1d): `kintsugi`, `heartwood`. |
 | `post` | Overrides for `gl.POST`: `bloom`, `threshold`, `exposure`, `vignette`, `ca`, `grain`, `sat`, `contrast`, `punch` (the house zoom-in on each kick, times this; `0` in a world whose camera flies, such as `cubes`, where it reads as the camera jolting forward on the beat; a drop's zoom stays unless `punch_impact` is `0` too, as in `singularity`, where any whole-scene zoom reads as camera shake), `flash` (the white flash on a drop, times this; `voltage` 0.30: its own strikes are the flash, and the full one turned the dark behind them grey). |
 
 What a scene does **not** do: tone mapping, gamma, bloom, vignette, grain, chromatic aberration,
@@ -114,6 +114,14 @@ helpers are in `lib/common.glsl`. Glasswing passes its own radial light as the g
 before otherwise. With the switch off Glasswing is mode 1 for every badge. `engine\gpu\tests\scenes.rs` checks the switch
 and measures the fill in all four.
 
+**Laying the badge on something of the look's own.** The disc is flat and lies over the picture. A look in which the badge has to be
+part of a thing (Saturn: in the planet's clouds) reads the disc's picture itself: `badge_print(q, px)` gives it at `q`, in the badge's own
+space (its radius is 1), as linear light and coverage, with its equalizer playing when the song has it play; `px` is a pixel's size
+there. Work `q` out by angles on a globe, as Saturn's `sealed()` does, and not by what the pixel is off the middle, or it is a sticker. Then
+light it as the thing is lit, let the thing's own detail run over it, and dim what it lies on a little round its letters. The meta says
+`"disc_art": "emblem"` (it gets the badge), `"disc_meter": true` (its bars play) and `"cover": "world"`, and the scene returns alpha 0
+everywhere, so that no second badge is laid over it. A song that has its cover in the middle has it there instead.
+
 Look-dev, in PowerShell, in this folder (`waveform-engine` below is `.\engine\target\release\waveform-engine.exe`;
 `.\build.ps1 -ExeOnly` builds it, once: a changed scene needs no build). Every command shows world + ring +
 cover, colours from the song's cover:
@@ -128,7 +136,8 @@ waveform-engine preview qa --scenes myscene [--song "Sea of Glass"] [--where 3]
 ```
 
 Options on every command: `--ring <style|none|auto>` (auto: the first of `rings`),
-`--palette cover|demo|<name>`, `--no-disc` (the world alone), `--res WxH`, `--seed`, `--song`,
+`--palette cover|demo|<name>`, `--no-disc` (the world alone), `--badge <picture>` (this one in the middle; `cover`: the song's
+cover), `--bars` (its printed equalizer plays), `--res WxH`, `--seed`, `--song`,
 `--out` (`.jpg` = JPEG). Song analysis is cached in `.cache/`, so the second still of a song
 takes about a second. Default output names contain the scene id, so parallel runs do not collide.
 `shaders/scenes/_disctest.glsl` is a minimal working example of all of the above.
@@ -213,11 +222,31 @@ worked out a song ahead in `engine\core\src\voltage.rs` and handed over as `u_di
 engine (`engine\gpu\src\engine.rs`) builds it once a song for a scene that reads it. It works on the analysis' 60 Hz ticks, so every frame rate shows the same events and a
 seek needs no run-up. `voltage::ROWS` and the array's size in `common.glsl` must agree (a test checks it).
 
+What a look can know of the song without anything of its own, each worked out only for the looks that read it:
+
+| uniform | what |
+|---|---|
+| `u_struck[2]` | the last kick and the last snare, clap or stab: its number, its age in seconds, how hard it was, the volume it landed in. For what starts on a hit and lives on (Faultline's cracks) |
+| `u_drop_age` | seconds since the last drop began, a soft one too; 99 before the first |
+| `u_memory`, `u_grown` | the song so far, by pitch, written down by growth and not by seconds (`growth.rs`; Heartwood's blossoms light up where they were played) |
+| `u_land`, `u_spin` | the whole song as one strip, what is still to come too (`record.rs`; Revolution's record) |
+| `u_eye[7]` | a camera flown by a plan of the whole song (`flight.rs`) |
+
+**A camera with a plan.** `flight.rs` flies Revolution's: fifteen shots, each a place and a slow move of its own, and a kind of shot for every
+part of the song (its opening, quiet stretches, builds, the moment a drop lands, a drop that goes on, the end). The seed deals them; of 48 deals it
+flies the one with the fewest shots that look like the one before, that come twice or that go on for long. What makes it calm: at most 25
+degrees a second (the way from one shot to the next takes as long as it is far), every move eases in and out, one that sets out before the last is over goes on from
+where that is, and nothing ever stops dead (`held`). `waveform-engine dev flight [--seed 0.37] <songs>` prints every song's shots, the fastest turn and the
+biggest jolt. **The cover moves with the camera**: a look flown by `u_eye`, or whose solid things say where the cover is (`place`, 1d), has its disc there on
+every frame, so `u_disc`, the ring layer and the sprite follow.
+
 ## 1d. Optional solid things
 
 A full-screen pass and points of light cannot draw an object that hides another one. With `"solid": "<name>"` a look
 has triangles with a depth of their own (`engine\gpu\src\solid.rs`), drawn before the scene's pass in every sub-sample.
-**Kintsugi** (`kintsugi.glsl`, `engine\core\src\kintsugi.rs`) uses it for 820 shards of lacquer.
+**Kintsugi** (`kintsugi.glsl`, `engine\core\src\kintsugi.rs`) uses it for 820 shards of lacquer, **Heartwood** (`heartwood.glsl`,
+`heartwood.rs`) for a tree of some hundred thousand triangles: bark, 5,200 blossoms and the roots that hold the cover. A shape with that much detail belongs
+here and not in a ray march: the first Heartwood was marched, and took an AMD card's compiler five minutes.
 
 What makes them is a module of `engine\core\src`, listed by name in `MAKERS` (`solid.rs` there). It has:
 
@@ -231,6 +260,10 @@ What makes them is a module of `engine\core\src`, listed by name in `MAKERS` (`s
   the motion blur.
 - `MORE`, (row, column): where a frame says how many times the usual sub-samples it takes (1 to 6). Four copies of an
   edge side by side are a blur only while they lie close: ask for more in the few frames where things are quickest.
+- `place`, if the look moves the cover in the picture: its middle and radius, from the frame's `State` (Heartwood's camera draws back as the
+  tree grows).
+- Numbers the shader has too (sizes of the table, where things stand) are checked against it by a test beside them
+  (`the_shader_has_the_same_measures`): one that is changed on one side only draws something quietly wrong.
 
 The scene's file holds the shaders beside `scene()`, whole, with their own `main()`:
 
@@ -352,7 +385,13 @@ waveform-engine preview strip myscene --step 12 --seed 0.8     # 16 moments acro
 waveform-engine preview strip myscene --at 63.2 --step 0.033   # consecutive frames
 waveform-engine preview matrix myscene                         # all 16 named palettes
 waveform-engine preview qa --scenes myscene --where 3          # the numbers, and when it flashes
+waveform-engine dev response myscene emblem --song "Skyward"   # does it follow the music, and does it twitch
 ```
+
+`dev response` reads two numbers off the frames round a drop: how much of the picture's change goes with the sound's (`notes`), and how
+much more it changes on a kick than before it (`kicks`). On the owner's own scale (Skyward, 34 to 50 s) the looks they accepted have
+0.38 to 0.56 and 1.5 to 2.0 (Emblem, Default v3, Voltage), "a little too responsive" was 0.55 to 0.64 with 1.7 to 2.1, and "non responsive" 0.17 and
+1.05. A look whose camera flies reads low whatever it does: the camera is most of what changes.
 
 A scene is done when:
 

@@ -180,14 +180,15 @@ you can point at and say "that is the music".
 3. **The cover belongs to the world, in one of three ways.** One treatment in every video was
    "a little much" (round 3), so each world takes the one that is true for it:
    - **It is the world's round body** (disc, and a ring only where the body itself radiates):
-     the face of the eclipse, Saturn's planet, the flower's heart, the synthwave sun (gridrun),
+     the face of the eclipse, the flower's heart, the synthwave sun (gridrun),
      and the sun in clouds, skyline and ridgeline. At least 88 % of
      the cover stays visible. Never two round bodies touching.
    - **A plain moon**, disc without a spectrum ring, where the world is the spectrum: ocean.
    - **Part of the picture, no disc at all**, where a disc would be a sticker: the night sky
      over the city (cubes), the sky behind the aurora, the backdrop behind the bokeh bubbles, the
      star seen through an opening in the nebula's gas, the surface of the world in orbit, the
-     front of the spiky ball (painted on the liquid, in the old sticker's place).
+     front of the spiky ball (painted on the liquid, in the old sticker's place), and the badge
+     in Saturn's clouds (since 2026-12-22; its planet was the cover's disc until then).
      Readable (the owner wants to be able to read the album art), and never fighting the world
      in front of it.
 4. **Scenes grow with the song.** Three states, all eased, none sudden:
@@ -259,7 +260,7 @@ vec3  disc_art(vec2 p);  // the cover as it sits in the disc, linear rgb, for re
 A world returns `vec4(rgb, vis)`. `vis = 1` (what every scene returns today): disc and ring show.
 `vis = 0`: this pixel of the world is in front of them. Values between blend. The engine applies
 it to the ring layer (bloom pass and composite) and to the cover. This is how a ridge, a tower, a
-cloud or Saturn's ring passes in front of the disc, and how a world lays a glass highlight over
+cloud passes in front of the disc, and how a world lays a glass highlight over
 the cover.
 
 - All current scenes must be checked to return alpha 1.
@@ -374,7 +375,7 @@ drawn in its world's own material.
 | world | its clock | how it is drawn |
 |---|---|---|
 | eclipse | the diamond-ring bead goes once round the limb, clockwise from the top | the scene's own bead of raw sunlight |
-| saturn | a fourth moon just outside the rings, from the far left along the near side and back behind | a shaded ball in the planet's sunlight; a hairline behind it that fades with distance |
+| saturn | the small moon outside the rings, once round | a shaded ball in the planet's sunlight; a trail of frost behind it that fades with distance |
 | orbit | a satellite crosses the sky, left to right, high over the limb | a point of light that glints now and then as its panels turn; a hairline behind it |
 | mandala | a firefly circles the flower, clockwise from the top | a soft light that glows and dims, wanders a little, trails a short arc |
 | blob | a droplet of the same black liquid circles the ball once, passing behind it | a mirror ball lit by the scene's own softboxes (`env`); real geometry, so the ball hides it |
@@ -802,8 +803,18 @@ big that only part of it fits in the frame, seen from low orbit at sunrise.
 
 ### 5.4 New worlds
 
-**saturn**. A ringed planet; the rings vibrate with the sound.
-- `disc [0, 0.02, 0.29]`, rings `none`, fx: all 0. The cover is the planet.
+**saturn**, since 2026-12-22 (the owner: "I would like the badge to look like its a part of the surface of the planet,
+curved/spherical while still being able to draw my badge bars"). The planet itself, turning, and the badge in its cloud tops like a
+storm that never ends. Its header in `shaders/scenes/saturn.glsl` says what the music does to it.
+- The badge is laid on by angles, as a map is laid on a ball (`sealed()`): it curves away with the globe, leans with it, and its wordmark
+  runs along the latitudes, as the belts do. A flat badge in a round frame is a sticker; a dark plate behind it is a porthole.
+- It is lit as the clouds are, the belts run on through its dark parts and part round its edge, wisps go over the print, and what is bright
+  in it burns a little by itself, so that it reads on the night side too. Its equalizer plays there (`disc_meter`).
+- `"cover": "world"`: no disc and no ring layer. The song's cover is far behind, among the stars, or on the globe for a song that has it in
+  the middle.
+
+What it was until then, the cover's disc as the planet:
+- `disc [0, 0.02, 0.29]`, rings `none`, fx: all 0.
 - Ring plane seen from about 30 degrees above (ellipse about half as tall as wide), inner
   radius 1.35 R, outer about 3.6 R. The far arc goes behind the planet; the near arc passes in
   front of its lower edge (visibility; the rings are translucent, so the art shows through at

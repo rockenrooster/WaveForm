@@ -97,10 +97,36 @@ ring of light. Then the pieces settle home one after another and molten gold run
 gold after each drop. Slivers of lacquer round the badge, pushed out by beams of light, are the spectrum, and the ring the
 badge is set in is gilded once round per song.
 
+**Saturn** has your badge in the clouds of the planet: it curves with the globe, the belts of cloud part round it, and the
+light falls on it as it does on the planet. Notes strike the ringlets, each its own pitch, and run on round them; the dark
+gap in the rings holds the sound wave, and a drop sends a wave of sunlight out through the rings. A small moon goes round
+once per song.
+
+**Revolution**, under **Pick**, is a night flight over a record as big as a country, with your whole song cut into it before
+the first note: its ridges are high where the song is loud. A needle as big as a tower ploughs through them, and what was
+played glows behind it in the cover's colors, until the song has painted your cover right across the record. The camera
+shows it off in one slow take. Every part of the song has a view of its own, from the valley behind the needle to the
+whole record seen like a planet and its ring, and **Shuffle** gives another flight. By
+[jaserand-1985](https://github.com/jaserand-1985/WaveForm), with a new camera.
+
+**Heartwood**, under **Pick**, grows a tree of light out of your cover, which floats on a black lake at night, held in the
+tree's roots. Notes run as light in the cracks of the bark, each out along the boughs of its own pitch, and every blossom
+is a note that was played, so each song grows a tree of its own. While a drop builds, the light runs home into the cover;
+when it lands, it climbs back through the whole tree, the blossoms open wide and petals fly. At the end the song goes by
+once more, blossom by blossom. The idea is [jaserand-1985](https://github.com/jaserand-1985/WaveForm)'s.
+
+**Faultline**, under **Pick**, is a pane of dark glass with a crack straight across it. The crack's two lips are the sound
+wave, the left channel above and the right below, with light between them, and the notes stand out of it as spikes. Kicks run
+along it to both ends and split the glass. A drop tears the pane open, and your cover burns behind it.
+
+**Pressure**, under **Pick**, is a sheet of liquid metal on black glass, with the sound pressing on it from below. Its front
+edge is the sound wave, the notes stand up behind it in rows of peaks, and a drop turns the peaks into tall needles. The
+metal is a mirror: in it are a dark studio's lights and your cover.
+
 If your logo has an equalizer printed above and below its name, a song's **Appearance** sheet has **Play its
 equalizer** beside its badge: its bars then light up with that song's music in the Default looks, Glasswing,
-Cymatics, Voltage, Magnetar, Mandala II, Eclipse II and Kintsugi. It is off until you switch it on for a song, and it only shows
-for such a logo.
+Cymatics, Voltage, Magnetar, Mandala II, Eclipse II, Kintsugi and Saturn. It is off until you switch it on for a song, and it only
+shows for such a logo.
 
 **Appearance…**, beside Drops and Lyrics in the Look column, gives a song its own colors, in every look it is made with.
 Start from the cover's colors, WaveForm's own or one of 16 palettes; turn them round the color wheel or make them
@@ -110,7 +136,7 @@ Settings (your logo in the looks made round a logo, the cover in the others), or
 WaveForm's badge or a picture of your own. It also chooses how its picture reacts: camera movement, kick brightness
 and drop flash of its own, in place of Settings' (each slider is as in Settings until you move it; **Use Settings'**
 or a double-click gives it back), and how much it follows the voice and the notes. Under **The cover behind**, the looks that spread the cover behind them (the Default
-looks, Glasswing, Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua, Eclipse II, Astrolux and Kintsugi) can show
+looks, Glasswing, Cymatics, Voltage, Magnetar, Mandala II, Aurora II, Gargantua, Eclipse II, Astrolux, Kintsugi, Saturn, Heartwood and Faultline) can show
 more of it: **Size** goes from **Fill** (the cover fills the picture and its top and bottom are cut, as the looks were made) to
 **Whole** (all of a square cover, its sides dark, its edges fading into them). **Brightness** makes that cover darker or
 brighter than the look has it.

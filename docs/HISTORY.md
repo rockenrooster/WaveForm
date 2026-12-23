@@ -8,6 +8,69 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## Saturn made anew, and four new looks: Revolution, Heartwood, Faultline, Pressure (2026-12-22; not released)
+
+The owner: "can you pull in the new visualizations that are contained in this forked repo here" (jaserand-1985's, branch `rust-engine`, `cce9dca`), "also
+Faultline and Pressure are new looks that I would like to integrate, but they were made on the old python engine". Of the seven looks in the
+fork: "heartwood and the vinyl track one". "vinyl track one needs tuned camera movements though, moves too fast, i like the cinematic panning
+though. heartwood needs more detail and polish", "should look more like a showcase with no repetitive camera angles/motions", "I need your
+personal touch on both and the ones to port Faultline and Pressure", "let me know if the engine is preventing you from certain design ideas, I
+would like to not be limited". And: "finish up the remaster of saturn please. I would like the badge to look like its a part of the surface of the
+planet, curved/spherical while still being able to draw my badge bars".
+
+The four are `pick`, Saturn is `main` as it was. No video was rendered; the owner judges them in the app or in drafts they ask for.
+
+**Revolution** (`revolution.glsl`, `core\record.rs`, `core\flight.rs`). The land, the arm and the diamond are jaserand-1985's. Ours: the camera, the platter's
+edge, the air.
+
+- *Too fast*: the record made a turn in 12 s, so a low flight crossed eleven of its own heights a second, and the camera went up to the sky on every drop
+  and down after it, the same two views each time. A turn takes 22 s now.
+- *A showcase*: the flight is planned over the whole song before its first note. Fifteen shots, a kind for every part of a song; the seed deals them, and of
+  48 deals the least repetitive is flown (`plan`). On 52 songs in three variations each: 9 to 16 shots a song, 1 of 1485 looks like the one before it, a
+  shot comes twice in 28 of the 156 flights (long songs with many drops; then from the other side), 16 s a shot at the middle.
+- *Calm*: at most 23 degrees a second, and no jolts: the biggest change of pace within a tick is 0.011 label radii a second. It was 0.055 before two causes
+  were found, with the order of the shots dealt anew: a move whose time was up stopped dead (`x.min(26.0)`; now `held` slows it down), and the camera
+  was lifted over the land from one tick to the next where it came in over the rim.
+- Tried and dropped: one fixed order of shots (every video opened with the same five), and a greedy choice of each next shot (up to 38 of 460 alike, and the last
+  45 seconds of a song from straight above).
+
+**Heartwood** (`heartwood.glsl`, `core\heartwood.rs`). The idea and what the notes do in it are jaserand-1985's; the wood, the blossoms and the water are ours. Theirs
+marched a tree of distances: an AMD card's compiler took five minutes over it, and it could not carry more detail. This one is grown on the
+processor (space colonisation: the crown is filled with points that want light, and the wood reaches for them) and drawn as solid things: bark with light in its
+cracks, 5200 blossoms, each a note that was played, 2600 loose petals, a wreath of roots that holds the cover, their feet under water. It compiles in ten seconds the
+first time.
+
+**Faultline and Pressure**: "a little too responsive" (the drafts of 2026-12-21). `tools\response_check.py` is `waveform-engine dev response` now and gives the
+same numbers. Notes and kicks (Skyward, 34 to 50 s): Faultline 0.54 and 2.04 before, 0.41 and 1.66 now; Pressure 0.64 and 1.91, now 0.52 and 1.33. Looks the owner
+has accepted: 0.38 to 0.56 and 1.5 to 2.0. Attacks take two frames, what rises falls more slowly, weak hits crack nothing. Faultline was right at 3 flashes a second on Break The Sky
+and is at 0.5; in a drop its pane opens wider, onto the cover itself, sharp. Pressure got an eye that drifts and studio lights that glide.
+
+**Saturn**. The remaster was begun by GPT (Codex) and left unfinished; the globe, the rings, the ice and the light are its. The badge is ours: it lay in the picture as
+a flat print, then as a round plate let into the globe (a porthole). It is laid on by angles now, its wordmark along the latitudes, lit as the
+clouds are, with the belts running on through its dark parts and parting round it (`docs/ART_DIRECTION.md`, 5.4).
+
+- A test caught what the stills hid: the bars on the globe were the badge's printed ones and stood still, because the look did not say `disc_meter`. They play now, the
+  same heights and inks as in Emblem at the same moment. `a_look_that_prints_the_badge_plays_its_bars` and
+  `saturns_badge_lies_on_the_globe_and_plays` hold it.
+
+**The engine**, for what the looks needed (`docs/SCENES.md`, 1b to 1d): a look can lay the badge on something of its own (`badge_print`), know the whole song
+(`u_memory`, `u_land`), be flown by a plan (`u_eye`) with the cover moving in the picture, and read the last kick, the last snare and the time since the drop (`u_struck`, `u_drop_age`).
+`preview` has `--badge` and `--bars`.
+
+Measured, whole songs, the two hardest (Overcharge, Break The Sky), and what a frame takes at 1440p with 4 samples (RX 9070 XT):
+
+| look | flash | over | jump | drop/x | ms |
+|---|---|---|---|---|---|
+| Revolution | 1.5, 1.0 | 0 | 4.8, 10.9 | 1.26, 1.40 | 14 to 19 |
+| Heartwood | 0, 0.5 | 0 | 1.3, 3.2 | 1.34, 1.33 | 23 to 28 |
+| Faultline | 0.5, 0.5 | 0 | 6.2, 8.7 | 2.21, 2.09 | 22 |
+| Pressure | 0, 0 | 0 | 3.3, 2.9 | 1.33, 1.48 | 42 to 44 |
+| Saturn, badge and bars | 0, 0 | 0 | 4.7, 7.8 | 1.45, 1.50 | 16 |
+
+**Left in the fork**: the looks Phoenix, Cathedral, Leviathan, Volcano and Phoenix Rising; its app's Sets, two looks in one video, the story of a song, and lyrics by
+whisper.cpp. **What the engine still cannot do**: a pass after a look's own (its own depth of field), points of light that hide behind a thing by themselves, motion blur from more than a
+few copies of a frame, and anything simulated over time on the card (water, cloth).
+
 ## What a review of the whole project turned up (2026-12-22; 0.3.0.0)
 
 The owner: "do a read only investigation of this project and look for any performance optimizations, bug fixes, features that you would
