@@ -26,10 +26,8 @@ pub struct Heading {
     /// Turns played, their pace a second, the turns the song has, seconds a turn takes on average (`u_spin`).
     pub spin: [f64; 4],
     /// The camera (`u_eye`): where it is and its focal length; the way it looks, and how high over the record it is (0..1); what is up, and
-    /// how far ahead the cover hangs. Each row is followed by its pace a second. Last, what is up when the song is over (x, z).
+    /// how far ahead what is in focus is. Each row is followed by its pace a second. Last, what is up when the song is over (x, z).
     pub eye: [[f32; 4]; EYE],
-    /// The cover's middle in the picture and its resting radius.
-    pub moon: [f64; 3],
 }
 
 pub struct Record {
@@ -90,14 +88,9 @@ impl Record {
         };
         let [e, de] = row(&|p| [p.eye[0], p.eye[1], p.eye[2], p.lens]);
         let [f, df] = row(&|p| [p.fwd[0], p.fwd[1], p.fwd[2], p.high]);
-        let [u, du] = row(&|p| [p.up[0], p.up[1], p.up[2], p.away]);
-        let [m, _] = row(&|p| [p.moon[0], p.moon[1], p.moon[2], 0.0]);
+        let [u, du] = row(&|p| [p.up[0], p.up[1], p.up[2], p.focus]);
         let home = self.flight.home;
-        Heading {
-            spin: [played, (next - played) * RATE as f64, self.turns, seconds],
-            eye: [e, de, f, df, u, du, [home[0] as f32, home[2] as f32, 0.0, 0.0]],
-            moon: [m[0], m[1], m[2]].map(f64::from),
-        }
+        Heading { spin: [played, (next - played) * RATE as f64, self.turns, seconds], eye: [e, de, f, df, u, du, [home[0] as f32, home[2] as f32, 0.0, 0.0]] }
     }
 }
 

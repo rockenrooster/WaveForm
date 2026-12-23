@@ -624,6 +624,13 @@ fn a_songs_own_colours() {
     };
     assert_eq!(set(with(json!(true)))["equalizer"], true);
     e.refused("colors", json!({"song": song, "set": with(json!("on"))}));
+    // where the badge lies, too: round the look's own object, in the looks that say they have one
+    let on_it = json!({"wrap": true});
+    assert_eq!(set(on_it.clone()), on_it);
+    e.refused("colors", json!({"song": song, "set": {"wrap": 1}}));
+    let looks = e.ok("info", json!({}))["visuals"].clone();
+    let lays = |id: &str| looks.as_array().unwrap().iter().find(|v| v["id"] == id).unwrap()["wrap"].clone();
+    assert_eq!([lays("eclipse"), lays("emblem"), lays("saturn")], [json!(true), json!(false), json!(false)]);
     assert!(set(own).get("equalizer").is_none());
     assert_eq!(e.listed(song)["colors"]["hue"], 30.0);
     let (a, b) = (e.path("own.png"), e.path("none.png"));

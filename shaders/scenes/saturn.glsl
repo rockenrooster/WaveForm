@@ -127,17 +127,11 @@ float sunshine(vec3 p,View v){
     return smoothstep(1.0-aa,1.0+aa,length(pt-z*l));
 }
 
-// The badge on the globe: over all of the side that faces us, but for a slight border of the planet round it, and behind the near rings. It is
-// laid on as a map is laid on a ball. How far a point is from the badge's middle is the angle between them, so it bulges toward us and
-// closes up toward its edge, which runs along the limb; and a level line in it is a line of latitude, so its wordmark bends as the belts and
-// the rings do. x east and y north in its own space (its radius is 1), z how far from its middle. It sways a little as the globe rocks.
-const float SEAL = 1.22;                                    // its half width on the globe, radians: 94 % of the disc
+// The badge on the globe: over all of the side that faces us, but for a slight border of the planet round it, and behind the near rings
+// (badge_on_ball, common.glsl). Its edge runs along the limb, its wordmark bends as the belts and the rings do. x east and y north in its
+// own space (its radius is 1), z how far from its middle. It sways a little as the globe rocks.
 vec3 sealed(vec3 at,View v){
-    float mid=atan(v.s,POLAR*v.c), sway=0.045*sin(0.061*u_clock+2.0*u_seed);
-    vec3 s=normalize(vec3(at.x,at.y/POLAR,at.z)), up=vec3(sin(sway)*cos(mid),sin(mid),cos(sway)*cos(mid));
-    float r=atan(length(cross(s,up)),dot(s,up))/SEAL, y=(asin(clamp(s.y,-1.0,1.0))-mid)/SEAL;
-    float east=s.x*cos(sway)-s.z*sin(sway);
-    return vec3(sign(east)*sqrt(max(0.0,r*r-y*y)),y,r);
+    return badge_on_ball(normalize(vec3(at.x,at.y/POLAR,at.z)),atan(v.s,POLAR*v.c),0.045*sin(0.061*u_clock+2.0*u_seed),WRAP);
 }
 
 float icePitch(float r){
@@ -461,7 +455,7 @@ vec3 clouds(vec3 surfaceP,vec3 n,View v,Light L){
     if(held>0.0 && seal.z<1.10){
         // ---- the badge. Where it is dark it is the planet: the belts go on through it, and only what stands close about the print is in its shade.
         // What is bright in it lies on the cloud tops, takes the light they take, and burns by itself besides, so it reads on the night side too
-        float px=w/SEAL;
+        float px=w/WRAP;
         vec4 art=badge_print(seal.xy,px);
         float near=luma(badge_print(seal.xy*0.995,0.045).rgb)+0.8*luma(badge_print(seal.xy*0.99,0.11).rgb);   // how much of it is about here
         vec2 toSun=normalize(vec2(v.lamp.x,v.lamp.y)+1e-4);

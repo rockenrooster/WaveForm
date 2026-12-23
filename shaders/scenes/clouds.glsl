@@ -1,7 +1,7 @@
 /* meta
 {"title": "Clouds", "family": "nature", "roles": ["main"], "energy": 2, "mood": [0.40, 0.90], "demo_palette": "sunset",
  "affinity": ["cloud", "clouds", "sky"],
- "disc": [0.0, 0.20, 0.27], "rings": ["spikes", "bars", "wave"],
+ "disc": [0.0, 0.20, 0.27], "wrap": 0.35, "rings": ["spikes", "bars", "wave"],
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.4},
  "post": {"bloom": 0.75, "threshold": 0.9}}
 */
@@ -179,6 +179,24 @@ vec4 scene(vec2 p, vec2 uv){
         col += C_HOT * exp(-dot(ad, ad) / 1.0e-5) * 0.85;                        // the aircraft itself: a glint, no more
     }
 
+#ifdef WF_WRAP
+    // A song can have its badge laid round what hangs there: a world then, low over the clouds, in the light of its own ring, banded,
+    // paler toward its foot where the haze is. The bank and the deck go before it as they do before the disc.
+    if (sdist < u_disc.z + 0.01){
+        float px = 2.0 / u_res.y, over = 0.17 + 0.03 * sin(0.10 * u_time + TAU * u_seed), hit = u_kick * u_big;
+        vec2 q = sv / u_disc.z;
+        Ball b = badge_ball(q * min(1.0, 0.9999 / max(length(q), 1e-4)), px / u_disc.z, over, over, 0.05 * sin(0.079 * u_time + 3.0 * u_seed));
+        float warp = fbm3(b.s * vec3(2.2, 6.0, 2.2) + vec3(0.02 * t, 0.0, 5.0 * u_seed));
+        float band = 0.5 + 0.5 * sin(15.0 * asin(clamp(b.s.y, -1.0, 1.0)) + 3.2 * warp + 6.0 * u_seed);
+        float day = pow(sat(0.52 + 0.60 * dot(b.n, normalize(vec3(-0.55, 0.62, 0.35)))), 1.6), edge = 1.0 - b.n.z;
+        vec3 body = mix(mix(C_LOW, C_MID, 0.45) * 0.20, mix(C_MID, C_HI, 0.45) * 0.42, band * (0.45 + 0.75 * warp)) * (0.10 + 1.05 * day) * (0.75 + 0.25 * sunP);
+        body += mix(C_HI, C_HOT, 0.45) * (0.16 * pow(edge, 2.0) + 0.55 * pow(edge, 6.0)) * sunP;
+        vec3 ball = badge_laid(b, body, mix(C_HI, vec3(1.0), 0.5) * 0.50 * day, 0.66 + 0.14 * sunP + 0.35 * hit);
+        ball = mix(ball, hzc, 0.42 * smoothstep(0.25, -1.0, sv.y / u_disc.z));   // the haze it stands in
+        col = mix(col, ball, smoothstep(px, -px, sdist - u_disc.z));
+    }
+#endif
+
     // The start offset of both marches. Each sub-frame starts at a different depth; the four starts
     // are spread over one step (u_jitter.x is a van der Corput number), so their average is a march
     // about four times as fine. What is left is a little grain that changes every frame: the
@@ -271,5 +289,8 @@ vec4 scene(vec2 p, vec2 uv){
     col = mix(col, hzc * 0.85, 0.5 * exp(-abs(yh) / 0.05));                       // the horizon is haze: the bank's foot and the far deck meet in it
     col += mix(C_HI, C_HOT, 0.4) * exp(-p.x * p.x / 0.30) * exp(-abs(yh) / 0.075) * 0.20 * sunP;   // and under the sun the haze burns
 
+#ifdef WF_WRAP
+    vis *= smoothstep(0.0, 0.004, sdist - u_disc.z);                              // it is in the picture already: no disc is laid over it
+#endif
     return vec4(col, vis * T * smoothstep(-0.035, 0.0, yh));                      // bank and deck are in front of the sun; its ring sets behind the horizon
 }

@@ -10,7 +10,7 @@ use waveform_core::colors::{self, Tuning};
 use waveform_core::looks::Look;
 use waveform_core::{cache, config, lyrics, motion, py, scenes, timing};
 use waveform_gpu::lyrics::{LAYOUT, Track};
-use waveform_gpu::{Engine, Handover, Shot, cover_px};
+use waveform_gpu::{Engine, Handover, Shot, badge_px};
 use waveform_image::cover::{self, Dress, Memo};
 use waveform_image::title::{title_alpha, title_card};
 use waveform_media::encode::{self, Encoder, Frames, Gpu, Job, Writer};
@@ -202,16 +202,18 @@ fn render(
     let (palette, cols) = cover::look_colors(root, &art, &look.palette, own)?;
     let tuned = own.is_some_and(Tuning::recolored);
     let discs: Vec<[f64; 3]> = std::iter::once(a.disc).chain(b.as_ref().map(|b| b.disc)).collect();
+    let wrap = a.meta.on("wrapped") || own.is_some_and(|t| t.wrap) && a.meta.on("wrap");
     let dress = Dress {
         root,
         meta: &a.meta,
         palette: &palette,
-        px: cover_px(h, &discs),
+        px: badge_px(h, &discs, &a.meta, wrap),
         colors: (tuned || palette == "cover" || palette == "emblem").then_some(cols.as_slice()), // a named palette's backdrop: as before
         badge: cfg["look"]["badge"].as_str().unwrap_or(""),
         tuned,
         disc: own.and_then(|t| t.badge.as_deref()),
         equalizer: own.is_some_and(|t| t.equalizer),
+        wrap,
         fit: eng.cover_fit,
         badge_recolor: cfg["look"]["badge_recolor"].as_bool().unwrap_or(true),
         cover_recolor: cfg["look"]["cover_recolor"].as_bool().unwrap_or(false),

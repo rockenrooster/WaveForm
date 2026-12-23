@@ -189,6 +189,10 @@ pub struct Tuning {
     /// the badge's printed equalizer plays this song's music (only a badge with the bars). Left out: off. The owner, 2026-12-14: under
     /// colours, off by default
     pub equalizer: bool,
+    /// the badge is laid round the look's own body, as on Saturn's globe, in the looks that have one (meta "wrap"): the moon of an eclipse, a
+    /// black hole. The owner, 2026-12-22: "styles/looks that have an object like Saturn should have the badge laid on the object like saturn as
+    /// a new option in appearance"
+    pub wrap: bool,
 }
 
 /// A song's own colours, checked; None when nothing changes. The error says what is wrong. names: palettes.json's.
@@ -198,10 +202,10 @@ pub fn tuning(given: &Value, names: &[String]) -> Result<Option<Tuning>, String>
         Value::Object(m) => m,
         _ => return Err("a song's colors must be a table".into()),
     };
-    const KEYS: [&str; 10] = ["from", "hue", "vivid", "stops", "badge", "equalizer", "react", "fit", "vignette", "brightness"];
+    const KEYS: [&str; 11] = ["from", "hue", "vivid", "stops", "badge", "equalizer", "wrap", "react", "fit", "vignette", "brightness"];
     let first_unknown = |m: &Map<String, Value>, known: &[&str]| m.keys().filter(|k| !known.contains(&k.as_str())).min().cloned();
     if let Some(k) = first_unknown(given, &KEYS) {
-        return Err(format!("a song's colors have no {}: from, hue, vivid, stops, badge, equalizer, react, fit, vignette or brightness", py::text(&k)));
+        return Err(format!("a song's colors have no {}: from, hue, vivid, stops, badge, equalizer, wrap, react, fit, vignette or brightness", py::text(&k)));
     }
     let set = |k: &str| given.get(k).filter(|v| !v.is_null());
     let mut out = Tuning::default();
@@ -255,11 +259,13 @@ pub fn tuning(given: &Value, names: &[String]) -> Result<Option<Tuning>, String>
             out.react.push((key, py::round_to(v, 2))); // kept even at 1: it is this song's, whatever Settings say
         }
     }
-    out.equalizer = match given.get("equalizer") {
-        None => false,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => return Err("\"equalizer\" must be true or false".into()),
-    };
+    for (key, slot) in [("equalizer", &mut out.equalizer), ("wrap", &mut out.wrap)] {
+        *slot = match given.get(key) {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(format!("\"{key}\" must be true or false")),
+        };
+    }
     Ok((out != Tuning::default()).then_some(out))
 }
 
@@ -282,10 +288,11 @@ impl Tuning {
         put("badge", self.badge.clone().map(Value::from));
         put("react", (!self.react.is_empty()).then(|| Value::Object(self.react.iter().map(|&(k, v)| (k.to_owned(), v.into())).collect())));
         put("equalizer", self.equalizer.then_some(Value::Bool(true)));
+        put("wrap", self.wrap.then_some(Value::Bool(true)));
         Value::Object(out)
     }
 
-    /// The song's own colours change its colours (not only its badge, its equalizer, how it reacts or its cover's fit,
+    /// The song's own colours change its colours (not only its badge, its equalizer, where it lies, how it reacts or its cover's fit,
     /// vignette and brightness).
     pub fn recolored(&self) -> bool {
         self.from.is_some() || self.hue.is_some() || self.vivid.is_some() || self.stops.is_some()
@@ -374,7 +381,8 @@ mod tests {
         }
         for case in f["tuning"].as_array().unwrap() {
             let got = tuning(&case[0], &names).map(|t| t.map_or(Value::Null, |t| t.json()));
-            let want = if case[1].is_string() { Err(case[1].as_str().unwrap().to_owned()) } else { Ok(case[1].clone()) };
+            // (Python had no "wrap", which came on 2026-12-22)
+            let want = if let Some(e) = case[1].as_str() { Err(e.replace("equalizer, react", "equalizer, wrap, react")) } else { Ok(case[1].clone()) };
             assert_eq!(got, want, "{}", case[0]);
         }
     }

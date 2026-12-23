@@ -1,6 +1,6 @@
 /* meta
 {"title":"Eclipse II", "family":"channel", "roles":["main"], "energy":2, "mood":[0.42,0.24],
- "demo_palette":"ember", "disc_art":"emblem", "disc_meter":true, "disc":[0.0,0.026,0.344], "rings":["none"],
+ "demo_palette":"ember", "disc_art":"emblem", "disc_meter":true, "disc":[0.0,0.026,0.344], "wrap":0.45, "rings":["none"],
  "particles":778240, "clock":[0.13,0.40,0.94], "ring_hold":3.2, "soft_rise":0.14,
  "ring_fx":{"shade":0.0,"rays":0.0,"dust":0.0,"rim":0.0,"shock":0.0},
  "post":{"bloom":0.68,"threshold":0.54,"vignette":0.42,"grain":0.40,"ca":0.13,
@@ -388,6 +388,21 @@ vec3 diamond(vec2 q,float R,Light L){
     return L.core*(g+0.35*glint)*beam;
 }
 
+#ifdef WF_WRAP
+// The moon itself, for a song that has its badge laid round it: a dark ball, its relief caught by the corona that comes round the edge
+// and by the light the sky throws back, the badge burning on it.
+vec3 moon(vec2 q,float R,float px,Light L){
+    float over=0.17+0.03*sin(0.09*u_clock+TAU*u_seed), hit=u_kick*u_big;
+    vec2 at=q/R;
+    Ball b=badge_ball(at*min(1.0,0.9999/max(length(at),0.0001)),px/R,over,over,0.05*sin(0.071*u_clock+3.0*u_seed));
+    float maria=fbm3(b.s*2.1+4.1*u_seed), relief=fbm3(b.s*8.6+1.9*maria+7.3*u_seed), edge=1.0-b.n.z;
+    vec3 rim=mix(L.fire,L.silk,0.35)*(0.30+0.70*volume())*(1.0+0.7*hit+0.9*u_impact);
+    vec3 ground=mix(unitColor(C_LOW),L.silk,0.35)*(0.008+0.034*smoothstep(0.34,0.74,maria))*(0.5+relief)*(0.55+0.55*volume());
+    ground+=rim*(0.24*pow(edge,2.1)*(0.45+relief)+0.60*pow(edge,7.0));
+    return badge_laid(b,ground,rim*0.35*edge,0.76+0.18*volume()+0.42*hit+0.5*u_impact);
+}
+#endif
+
 vec4 scene(vec2 p,vec2 uv){
     Light L=sunlight();
     float px=PX/placed();
@@ -396,6 +411,9 @@ vec4 scene(vec2 p,vec2 uv){
     // The bead burns a little way over the badge's edge.
     vec3 bead=diamond(q,R,L);
     float glare=sat(0.9*luma(bead));
+#ifdef WF_WRAP
+    if(r<R-px) return vec4(moon(q,R,px,L)+bead,0.0);
+#endif
     if(r<R-2.0*px){
         if(u_badge_light==2) return vec4(meter(q/R,1.0)+vec3(0.0,glare,glare),1.0);   // the badge's own equalizer (common.glsl)
         return vec4(bead,1.0-glare);
@@ -406,6 +424,9 @@ vec4 scene(vec2 p,vec2 uv){
     vec3 c=deepSky(p,r,wave,L)+wave*L.silk*(0.021+0.028*volume());
     vec3 corona=wind(d,h,0.0,L)+0.54*wind(d,h,1.0,L);
     c+=limb(d,h,L)+corona*(0.61+0.70*wave)+veil(d,h,wave,L);
+#ifdef WF_WRAP
+    if(r<R+px) return vec4(mix(moon(q,R,px,L),c,smoothstep(-px,px,r-R))+bead,0.0);
+#endif
     return vec4(c+bead,1.0-glare);
 }
 #endif

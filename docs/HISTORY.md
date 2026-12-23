@@ -8,6 +8,64 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## A lens and real water for the engine, five looks made with them, and the badge on seven looks' own objects (2026-12-22, the night; not released)
+
+The owner, after High drafts of the new looks on Velvet Eclipse and the list of what the engine could not do: "can you add these?" (depth of field inside a look, points
+of light that hide behind objects by themselves, smoother motion blur on very fast motion, real water or cloth simulation). "styles/looks that have an object like Saturn
+should have the badge laid on the object like saturn as a new option in appearance. Gargantua, both Eclipses, Blob, Clouds (if is changes the look enough), Ocean (if is
+changes the look enough), Orbit (just verify that new logic would work better or not)". "revolution, the badge should stay flat in the center of the record, filling up the whole
+center with the wave form spectrum data showing as the border and should start a tad farther back to show the full needle". "pull over the volcano look, I want you to FULLY
+remaster it like we did with Saturn. "generalize" it too (replace bird with volcano explosion)". "Both faultline and pressure need to be reworked. I kind of like Faultline, but it is
+so big and busy, also needs a bit more viscosity", "Pressure too". And: "once you are done with all that, commit and build, but wait for my OK for push/release".
+
+**The engine** (`docs/SCENES.md`, 1e and 1f; `lens.rs`, `sim.rs`, `shaders\post\lens.glsl`, `shaders\lib\sim.glsl`). A look asks for it in its meta; one that does not is drawn by the
+text it always was. All 39 looks there were, drawn by the engine and the shaders of before and by these: the same to the bit.
+
+- *A lens*: `scene()` and `particle()` say how far off and how far out of focus they are. Points behind what the scene shows are hidden pixel by pixel; out of focus they are discs with the
+  light they had (28,011 before, 27,990 after); surfaces are blurred by a gather at half size, behind and before the focus apart.
+- *Streaks*: a point is asked where it is as the sub-sample's share of the shutter opens and as it closes, and the way between is drawn by its exact integral. With one
+  sub-sample it is 2.7 times nearer to what 48 show than a dot is. First tried as an even band with round ends: for a disc that flies less than its own width that is farther
+  from the truth than no streak.
+- *A simulation*: a grid of cells, tick by tick from the song's start, so a still is the video's frame to the bit, however it was come to. Frame 10,200 of a song takes a second and a half.
+  Water with the short ripples ahead of the long, thick liquids, cloth in small steps. No look uses the cloth yet.
+- `u_beats`, the last twelve kicks, and `u_billow`, a cube of billows for smoke and rock.
+
+**The badge on a look's own object** (`"wrap"`, Appearance, "Lay it on the object"): round the dark sphere of Gargantua, the moon of both Eclipses, Blob, the globe behind Clouds, Ocean's moon.
+Clouds and Ocean change enough to be worth it. Orbit: laid flat on its world by the new way it was worse than what was there; the owner chose the old picture with the badge as the ground
+("this is the orbit one i liked"), so that is what the switch gives, to the bit, and with the equalizer on its bars play there. "the looks that are not off kilter should be not off kilter": the badge is
+straight in all of them; in Gargantua it follows the disk's own tilt and its middle is the sphere's.
+
+- The code for it was behind an `if` first, and that alone moved Blob by 1.4 levels on average with the switch off. It is a program of its own now (`#ifdef WF_WRAP`).
+- A test found Orbit's bars missing: the badge's inks were only sent to looks that read its picture.
+
+**Revolution**. The badge is the record's label, 1.10 in radius where the grooves begin at 1.46, upright for the camera, its border the wave's two lines and a crown of 104 bars that leans outwards. The
+cover no longer hangs over the record. Every shot has the badge or the needle in the picture once the camera is there, and says which is in focus; the first one shows the needle and the whole head it
+hangs from (`it_begins_with_the_whole_needle`). A shot over the badge took the place of the one over the lake.
+
+**Faultline and Pressure** are new pictures. Pressure: a pool of thick metal; nineteen places under it push as hard as their pitch is loud. Faultline: a seam with melt in it, 13 places above and
+under it; the drop opens it, and what the simulation does between the lips (a film that thins, tears and leaves strands) is not drawn by anyone. Notes and how late (Velvet Eclipse, 34 to 50 s; Default v4
+0.59 and 1 frame): Faultline 0.47 and 2, Pressure 0.44 and 3. Pressure's first version sank half in 0.2 s and still looked thin; it takes a second now.
+
+**Volcano**, after jaserand-1985's: the rivers that are the notes, the lava that sinks before a drop and the drop as the eruption are theirs. New: the bay, the cover as the moon, the mountain's rock, the ash (a volume
+of billows lit by the fire, the moon and its own lightning), rocks whose flight is worked out until they land, roll and go out, and the water both stand in. There was no bird in it (that is
+Phoenix Rising); nothing in it is about one song. It was beautiful and deaf at first: 0.07 by `dev response`, because nearly all that moved was thrown seconds before. Now each river burns as
+far down as its pitch is loud on that frame, the fire's light on the slopes, the ash and the water is the level and the kick of that frame, and the moon's halo is the sound wave: 0.57,
+one frame late.
+
+**Heartwood**: the lake is simulated water, dew drips into it, and its fireflies and sap have the lens.
+
+Measured, whole songs, the two hardest (Overcharge, Break The Sky), and what a frame takes at 1440p with 4 samples (RX 9070 XT):
+
+| look | flash | over | jump | drop/x | ms |
+|---|---|---|---|---|---|
+| Revolution | 1.5, 1.0 | 0 | 9.4, 13.5 | 1.36, 1.52 | 12 to 19 |
+| Heartwood | 0, 0.5 | 0 | 1.2, 3.1 | 1.35, 1.33 | 21 |
+| Faultline | 0, 0 | 0 | 1.7, 1.6 | 2.49, 2.37 | 5 to 6 |
+| Pressure | 0, 0 | 0 | 1.2, 1.4 | 1.49, 1.46 | 13 |
+| Volcano | 0, 0 | 0 | 2.9, 3.2 | 1.40, 1.38 | 14 to 21 |
+
+No video was rendered of any of this: the drafts the owner has are of the looks as they were before that night.
+
 ## Saturn made anew, and four new looks: Revolution, Heartwood, Faultline, Pressure (2026-12-22; not released)
 
 The owner: "can you pull in the new visualizations that are contained in this forked repo here" (jaserand-1985's, branch `rust-engine`, `cce9dca`), "also
@@ -69,9 +127,9 @@ Measured, whole songs, the two hardest (Overcharge, Break The Sky), and what a f
 | Pressure | 0, 0 | 0 | 3.3, 2.9 | 1.33, 1.48 | 42 to 44 |
 | Saturn, badge and bars | 0, 0 | 0 | 5.0, 7.9 | 1.45, 1.49 | 11 to 16 |
 
-**Left in the fork**: the looks Phoenix, Cathedral, Leviathan, Volcano and Phoenix Rising; its app's Sets, two looks in one video, the story of a song, and lyrics by
-whisper.cpp. **What the engine still cannot do**: a pass after a look's own (its own depth of field), points of light that hide behind a thing by themselves, motion blur from more than a
-few copies of a frame, and anything simulated over time on the card (water, cloth).
+**Left in the fork**: the looks Phoenix, Cathedral, Leviathan, Volcano and Phoenix Rising (Volcano came over the same night, made anew: the section above); its app's Sets, two looks in one
+video, the story of a song, and lyrics by whisper.cpp. **What the engine could not do** then: a pass after a look's own (its own depth of field), points of light that hide behind a thing by
+themselves, motion blur from more than a few copies of a frame, and anything simulated over time on the card (water, cloth). It can since that night.
 
 ## What a review of the whole project turned up (2026-12-22; 0.3.0.0)
 

@@ -59,25 +59,224 @@ fn point_vert() -> String {
 /// The fragment shader's main, after the scene's own code.
 const FOOT: &str = "\n#ifdef WF_PARTICLES\nflat in vec4 wfSpot;\n#endif\nout vec4 o_color;\nvoid main(){\n#ifdef WF_PARTICLES\n    if(wfSpot.w > 0.0){\n        vec2 v = (gl_PointCoord - 0.5) * wfSpot.w;\n        o_color = vec4(wfSpot.rgb * exp(-dot(v, v)) * u_weight, 0.0);\n        return;\n    }\n#endif\n    vec2 fc = gl_FragCoord.xy + u_jitter;\n    vec2 wfP = (fc - 0.5 * u_res) / (0.5 * u_res.y);\n    wf_ear = ear(wfP.x);                                 // each side of the picture hears its own channel\n    vec4 c = scene(wfP, fc / u_res);\n    if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0);   // one NaN pixel is a black square after bloom\n    o_color = clamp(c, 0.0, 64.0) * u_weight;            // cap fireflies\n}";
 
-/// What every stage of a scene begins with. solid: it has solid things (WF_SOLID: common.glsl's part for them).
-fn head(common: &str, solid: bool) -> String {
-    format!("#version 330 core\n{}{common}\n", if solid { "#define WF_SOLID\n" } else { "" })
+/// The same for a look with a lens: beside its light it says how far out of focus and how quick what a pixel shows is, and how far off it stands.
+const LENS_FOOT: &str = "
+layout(location = 0) out vec4 o_color;
+layout(location = 1) out vec4 o_guide;
+layout(location = 2) out float o_depth;
+void main(){
+    vec2 fc = gl_FragCoord.xy + u_jitter;
+    vec2 wfP = (fc - 0.5 * u_res) / (0.5 * u_res.y);
+    wf_ear = ear(wfP.x);
+    vec4 c = scene(wfP, fc / u_res);
+    if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0);
+    vec3 g = vec3(clamp(wf_blur, -WF_BLUR_MOST, WF_BLUR_MOST), clamp(wf_sweep, -200.0, 200.0));
+    if (any(isnan(g))) g = vec3(0.0);
+    o_color = clamp(c, 0.0, 64.0) * u_weight;
+    o_guide = vec4(max(g.x, 0.0), max(-g.x, 0.0), g.yz) * u_weight;   // behind the focus and before it apart: an edge between them has both
+    o_depth = wf_depth;
+}";
+
+/// The points of a look with a lens, each asked where it is as the sub-sample's share of the shutter opens and as it closes.
+const POINT_VERTEX: &str = "
+out vec4 wfPath;                       // where it is at the two moments: pixels from the frame's middle
+out vec4 wfGlow;                       // its light; its Gaussian's width in pixels, 0 for none
+out vec3 wfDeep;                       // how far off it is, over how much it fades as something comes before it, its disc's radius out of focus (pixels)
+bool wfAsk(int id, float shift, out vec2 p, out float r, out vec3 light, out vec3 deep){
+    wf_shift = shift;
+    wf_depth = 1e9; wf_soft = 0.0; wf_blur = 0.0;
+    p = vec2(0.0); r = 0.0; light = vec3(0.0);
+    particle(id, p, r, light);
+    deep = vec3(wf_depth, wf_soft > 0.0 ? wf_soft : 0.012 * abs(wf_depth), 0.0);
+#ifdef WF_FOCUS
+    deep.z = min(abs(wf_blur), WF_BLUR_MOST);
+#endif
+    return r > 0.0 && !any(isnan(p)) && !any(isinf(p)) && !any(isnan(light)) && !any(isinf(light)) && !any(isnan(deep)) && max(light.r, max(light.g, light.b)) > 1e-6;
+}
+void main(){
+    gl_Position = vec4(0.0);
+    wfPath = wfGlow = vec4(0.0);
+    wfDeep = vec3(0.0);
+    vec2 a, b;
+    float ra, rb;
+    vec3 la, lb, da, db;
+#ifdef WF_STREAKS
+    bool on = wfAsk(gl_VertexID, -0.5 * u_step, a, ra, la, da), still = wfAsk(gl_VertexID, 0.5 * u_step, b, rb, lb, db);
+    if(!on && !still) return;
+    if(!on){ a = b; ra = rb; la = lb = 0.5 * lb; da = db; }
+    else if(!still){ b = a; rb = ra; lb = la = 0.5 * la; db = da; }
+    else if(length(b - a) > 0.16) a = b;                               // it began again somewhere else between the two
+#else
+    if(!wfAsk(gl_VertexID, 0.0, a, ra, la, da)) return;
+    b = a; rb = ra; lb = la; db = da;
+#endif
+    float k = 0.5 * u_res.y, r = min(0.5 * (ra + rb) * k, 0.06 * k), w = sqrt(r * r + 0.30);   // a point smaller than a pixel keeps its flux
+    wfPath = vec4(a, b) * k - u_jitter.xyxy;
+    wfGlow = vec4(clamp(0.5 * (la + lb) * (r * r / (w * w)), 0.0, 64.0), w);
+    wfDeep = vec3(0.5 * (da.xy + db.xy), 0.5 * (da.z + db.z) * k);
+}";
+
+/// A point's path made a strip that holds all of its light.
+const POINT_GEOMETRY: &str = "#version 330 core
+layout(points) in;
+layout(triangle_strip, max_vertices = 4) out;
+uniform vec2 u_res;
+in vec4 wfPath[];
+in vec4 wfGlow[];
+in vec3 wfDeep[];
+noperspective out vec2 wfAt;           // along the path from its beginning, and across it: pixels
+flat out vec4 wfInk;                   // its light; the path's length
+flat out vec4 wfForm;                  // its width, its disc, how far off, how softly it hides
+void main(){
+    float w = wfGlow[0].w;
+    if(!(w > 0.0)) return;
+    vec2 a = wfPath[0].xy, d = wfPath[0].zw - a;
+    float len = length(d), pad = 2.3 * w + 1.12 * wfDeep[0].z + 0.5;
+    vec2 u = len > 1e-3 ? d / len : vec2(1.0, 0.0), v = vec2(-u.y, u.x);
+    vec2 low = min(a, a + d) - pad, high = max(a, a + d) + pad;
+    if(any(greaterThan(low, 0.5 * u_res)) || any(lessThan(high, -0.5 * u_res))) return;
+    for(int k = 0; k < 4; k++){
+        wfAt = vec2((k & 1) == 0 ? -pad : len + pad, (k & 2) == 0 ? -pad : pad);
+        wfInk = vec4(wfGlow[0].rgb, len);
+        wfForm = vec4(w, wfDeep[0].z, wfDeep[0].xy);
+        gl_Position = vec4((a + u * wfAt.x + v * wfAt.y) / (0.5 * u_res), 0.0, 1.0);
+        EmitVertex();
+    }
+    EndPrimitive();
+}";
+
+const POINT_FRAGMENT: &str = "#version 330 core
+uniform float u_weight;
+uniform sampler2D u_depth;             // how far off what stands there is
+noperspective in vec2 wfAt;
+flat in vec4 wfInk, wfForm;
+out vec4 o_color;
+// How long a disc that flies along is over this place, of the time it flies: its edge as soft as e.
+float over(vec2 at, float len, float r, float e){
+    float l = max(len, 1.3 * e), s = at.x + 0.5 * (l - len), sum = 0.0;
+    for(int k = -2; k <= 2; k++){
+        float q = max(r + 0.5 * float(k) * e, 0.0), h = q * q - at.y * at.y;
+        if(h > 0.0){ h = sqrt(h); sum += clamp(s + h, 0.0, l) - clamp(s - h, 0.0, l); }
+    }
+    return sum / (5.0 * l);
+}
+float erf(float x){ float q = x * x; return sign(x) * sqrt(1.0 - exp(-q * (1.2732395 + 0.147 * q) / (1.0 + 0.147 * q))); }
+void main(){
+    float w = wfForm.x, disc = wfForm.y, len = wfInk.w;
+    // sharp: a Gaussian drawn along its path. Its light is the same however far it flew
+    float across = exp(-wfAt.y * wfAt.y / (w * w));
+    float sharp = across * (len > 0.02 * w ? (erf(wfAt.x / w) - erf((wfAt.x - len) / w)) * 0.88622693 * w / len : exp(-wfAt.x * wfAt.x / (w * w)));
+    float shade = sharp;
+    if(disc > 0.25 * w){                                              // out of focus: a disc, a little brighter at its edge, as a lens makes it
+        float d = length(vec2(wfAt.x - clamp(wfAt.x, 0.0, len), wfAt.y)), e = 0.55 * w + 0.05 * disc + 0.5;
+        float flat_ = over(wfAt, len, disc, e) * mix(0.80 + 0.40 * min(d * d / (disc * disc), 1.0), 1.0, min(len / disc, 1.0));
+        flat_ *= w * w / (disc * disc + 0.5 * e * e);
+        shade = mix(sharp, flat_, smoothstep(0.25, 1.1, disc / w));
+    }
+#ifdef WF_DEPTH
+    float there = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
+    shade *= smoothstep(-0.5, 0.5, (there - wfForm.z) / max(wfForm.w, 1e-6));
+#endif
+    if(!(shade > 0.0)) discard;
+    o_color = vec4(wfInk.rgb * shade * u_weight, 0.0);
+}";
+
+/// A look's simulation: one tick of one cell.
+const SIM_FOOT: &str = "
+layout(location = 0) out vec4 o_a;
+layout(location = 1) out vec4 o_b;
+void main(){
+    vec4 a = vec4(0.0), b = vec4(0.0);
+    tick(ivec2(gl_FragCoord.xy), a, b);
+    if(any(isnan(a)) || any(isinf(a))) a = vec4(0.0);
+    if(any(isnan(b)) || any(isinf(b))) b = vec4(0.0);
+    o_a = a;
+    o_b = b;
+}";
+
+/// What a look asks of the engine beside its picture, by its meta: "particles", "solid", "lens", "sim"; laid: the song has its badge round the
+/// look's own body (meta "wrap"), which is a program of its own, so that the look without it is the same to the bit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asks {
+    pub particles: bool,
+    pub solid: bool,
+    pub laid: bool,
+    pub depth: bool,
+    pub focus: bool,
+    pub streaks: bool,
+    pub sweep: bool,
+    pub sim: bool,
 }
 
-/// (vertex, fragment) of a scene: `common` is common.glsl's text, `src` the scene's.
-pub fn scene_sources(common: &str, src: &str, particles: bool, solid: bool) -> (String, String) {
-    let mut pre = head(common, solid);
+impl Asks {
+    /// Its light goes through a lens (lens.rs): the look says more of a pixel than its colour.
+    pub fn lens(self) -> bool {
+        self.depth || self.focus || self.streaks || self.sweep
+    }
+
+    /// What every stage of the look begins with: the shared text, after the names of what it asked for.
+    fn head(self, lib: &Lib) -> String {
+        let names = [
+            (self.laid, "WRAP"),
+            (self.solid, "SOLID"),
+            (self.lens(), "LENS"),
+            (self.depth, "DEPTH"),
+            (self.focus, "FOCUS"),
+            (self.streaks, "STREAKS"),
+            (self.sweep, "SWEEP"),
+        ];
+        let said: String = names.iter().filter(|n| n.0).map(|n| format!("#define WF_{}\n", n.1)).collect();
+        format!("#version 330 core\n{said}{}\n{}", lib.common, if self.sim { format!("{}\n", lib.sim) } else { String::new() })
+    }
+}
+
+/// The text the looks share: common.glsl, and sim.glsl for those with a simulation.
+pub struct Lib {
+    pub common: String,
+    pub sim: String,
+}
+
+/// (vertex, fragment) of a scene: `src` is its file's text.
+pub fn scene_sources(lib: &Lib, src: &str, asks: Asks) -> (String, String) {
+    let mut pre = asks.head(lib);
+    if asks.lens() {
+        return (vert(), format!("{pre}#line 1\n{src}{LENS_FOOT}"));
+    }
     let mut vertex = vert();
-    if particles {
+    if asks.particles {
         pre.push_str("#define WF_PARTICLES\n");
         vertex = format!("{pre}#define WF_VERTEX\n#line 1\n{src}{}", point_vert());
     }
     (vertex, format!("{pre}#line 1\n{src}{FOOT}"))
 }
 
+/// (vertex, geometry, fragment) of the points of a look with a lens. In them u_time, u_flow and u_clock are wf_shift seconds later than the
+/// sub-sample's own moment: what flies is asked where it is twice.
+pub fn point_sources(lib: &Lib, src: &str, asks: Asks) -> [String; 3] {
+    let mut head = asks.head(lib);
+    for (name, pace) in [("u_time", "1.0"), ("u_flow", "wfFlowPace"), ("u_clock", "wfClockPace")] {
+        let (said, own) = (format!("uniform float {name};"), format!("wf{}", name));
+        assert_eq!(head.matches(&said).count(), 1, "common.glsl must say \"{said}\" once");
+        let pace_of = if pace == "1.0" { String::new() } else { format!(" uniform float {pace};") };
+        head = head.replacen(&said, &format!("uniform float {own};{pace_of}\n#define {name} ({own} + wf_shift * {pace})\n"), 1);
+    }
+    let depth = if asks.depth { "#version 330 core\n#define WF_DEPTH" } else { "#version 330 core" };
+    [
+        format!("{head}#define WF_PARTICLES\n#define WF_VERTEX\n#line 1\n{src}{POINT_VERTEX}"),
+        POINT_GEOMETRY.to_owned(),
+        POINT_FRAGMENT.replacen("#version 330 core", depth, 1),
+    ]
+}
+
+/// (vertex, fragment) of a look's simulation (sim.rs): its tick(), drawn over the grid.
+pub fn sim_sources(lib: &Lib, src: &str, asks: Asks) -> (String, String) {
+    let head = Asks { sim: true, ..asks }.head(lib).replacen("#version 330 core\n", "#version 330 core\n#define WF_SIM\n", 1);
+    (vert(), format!("{head}#line 1\n{src}{SIM_FOOT}"))
+}
+
 /// (vertex, fragment) of a scene's solid things, and of the same seen from the look's lamp, which only their depth is wanted of.
-pub fn solid_sources(common: &str, src: &str) -> [(String, String); 2] {
-    let pre = head(common, true);
+pub fn solid_sources(lib: &Lib, src: &str, asks: Asks) -> [(String, String); 2] {
+    let pre = Asks { solid: true, ..asks }.head(lib);
     let stage = |defines: &str| format!("{pre}{defines}#line 1\n{src}");
     [
         (stage("#define WF_SOLID_VERTEX\n"), stage("#define WF_SOLID_FRAGMENT\n")),

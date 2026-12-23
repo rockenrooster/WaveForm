@@ -1,7 +1,7 @@
 /* meta
 {"title": "Blob", "family": "geometry", "roles": ["main", "drop"], "energy": 3, "mood": [0.93, 0.18], "demo_palette": "vapor",
  "affinity": ["gravity"],
- "cover": "world", "disc": [0.0, 0.02, 0.23], "rings": ["none"],
+ "cover": "world", "disc": [0.0, 0.02, 0.23], "wrap": 0.70, "rings": ["none"],
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0},
  "post": {"bloom": 0.7, "threshold": 0.9}}
 */
@@ -46,6 +46,9 @@ float spikeAmp(vec3 q, float i){
     float f = abs(atan(c.x, c.y)) / PI;                             // bass on top, air at the bottom, mirrored
     float lv = pow(spec(f * 0.78 + 0.01), 1.3);
     float open = q.z > 0.0 ? 1.0 : mix(0.24, 1.0, smoothstep(0.55 * CAP, CAP + RHO + 0.22, length(q.xy)));   // where the picture is they rise too, a quarter as far
+#ifdef WF_WRAP
+    if (q.z < 0.0) open = mix(0.10, 1.0, smoothstep(0.80, 1.02, length(q.xy)));       // the badge round the ball: they stand as a mane behind it
+#endif
     return mix(0.16, 1.0, lv) * (0.8 + 0.4 * hash11(i + 3.0)) * open;
 }
 
@@ -84,6 +87,9 @@ float map(vec3 q){
     float rip = 0.012 * u_kick * (0.20 + 0.80 * u_big) * sin(14.0 * th - 9.0 * (1.0 - u_kick)) * exp(-1.2 * th);   // kick: rings run from the front to the back, as far as the moment is big
     g_h = field(vec3(rot(g_spin) * d.xy, d.z));
     float calm = d.z > 0.0 ? 1.0 : smoothstep(CAP - 0.10, CAP + 0.26, length(d.xy));   // the picture's patch of liquid moves less
+#ifdef WF_WRAP
+    if (d.z < 0.0) calm = smoothstep(0.70, 1.0, length(d.xy));
+#endif
     float body = r - 1.0 - g_h - (wob + rip) * mix(0.55, 1.0, calm);
     g_mat = 0.0;
     float dd = body * RB * g_s;
@@ -243,7 +249,23 @@ vec4 scene(vec2 p, vec2 uv){
                 vec3 skin = art_cap(art_soft(0.5 + 0.5 * dq.xy / (1.10 * CAP), 0.9) * clamp(0.20 / max(art_mean(), 0.03), 0.8, 2.6), 1.15);
                 float dif = 0.40 + 0.60 * sat(0.35 + 0.65 * dot(n, normalize(vec3(-0.45, 0.55, -0.70))));
                 vec3 painted = skin * dif * 1.10 * mix(0.60, 1.0, ao) + mirror * (0.24 + 0.62 * fres);   // darker down between the spikes, like the liquid
+#ifdef WF_WRAP
+                {
+                    // The song's badge round the whole ball: in the liquid, as the picture is, so the spikes carry it up with them and
+                    // the room is mirrored in the gloss over it. Laid on by direction from the ball's centre, not by the surface.
+                    float over = 0.15 + 0.03 * sin(0.10 * u_time + TAU * u_seed), c = cos(over), k = sin(over);
+                    vec3 s = vec3(dq.x, dq.y * c - dq.z * k, -dq.z * c - dq.y * k);
+                    vec3 at = badge_on_ball(s, over, 0.05 * sin(0.077 * u_time + 3.0 * u_seed), 1.12);
+                    vec4 art = badge_print(at.xy, 2.0 / u_res.y * DIST / FOC / Rw / max(0.25, -dq.z) / 1.12);
+                    float near = luma(badge_print(at.xy * 0.99, 0.09).rgb);
+                    float ink = art.a * smoothstep(0.012, 0.20, max(art.r, max(art.g, art.b))) * step(dq.z, 0.0);
+                    vec3 print_ = art.rgb * (0.70 + 0.55 * dif + 0.40 * u_kick * u_big + 0.4 * u_impact) * mix(0.75, 1.0, ao) + mirror * (0.10 + 0.45 * fres);
+                    float flat_ = dq.z < 0.0 ? 1.0 - smoothstep(0.66, 0.95, length(dq.xy)) : 0.0;   // the wide calm face would show the lamps whole: it is darker glass
+                    col = mix(mirror * ao * (1.0 - 0.62 * flat_) * (1.0 - 0.55 * smoothstep(0.02, 0.35, near)), print_, 0.92 * ink);
+                }
+#else
                 col = mix(mirror * ao, painted, 0.80 * patch * u_has_art);              // everywhere else, and without a cover, it is the black mirror
+#endif
                 col += C_HOT * smoothstep(0.70, 1.0, rel) * (0.30 * u_energy + 0.5 * u_drop);   // the tallest tips glow
             }
         }

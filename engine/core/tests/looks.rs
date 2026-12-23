@@ -208,11 +208,29 @@ fn every_look_gets_songs() {
 /// badge to be laid over a second time. Without "disc_meter" the bars stand still as they are printed.
 #[test]
 fn a_look_that_prints_the_badge_plays_its_bars() {
-    let prints: Vec<_> =
-        MAN.0.iter().filter(|m| std::fs::read_to_string(ROOT.join(format!("shaders/scenes/{}.glsl", m.id))).unwrap().contains("badge_print(")).collect();
+    let prints: Vec<_> = MAN.0.iter().filter(|m| !m.on("wrap") && ["badge_print(", "badge_ball("].iter().any(|f| text(&m.id).contains(f))).collect();
     assert!(prints.iter().any(|m| m.id == "saturn"));
     for m in prints {
         assert!(m.is_emblem() && m.on("disc_meter") && m.str("cover") == "world", "{}", m.id);
+    }
+}
+
+fn text(id: &str) -> String {
+    std::fs::read_to_string(ROOT.join(format!("shaders/scenes/{id}.glsl"))).unwrap()
+}
+
+/// The looks with an object of their own that a song can have its badge laid round (the owner's list, 2026-12-22), and no other, have the
+/// code for it, all of it under #ifdef WF_WRAP: the look without it is not touched.
+#[test]
+fn the_looks_that_lay_the_badge_on_their_object() {
+    let mut laying: Vec<&str> = MAN.0.iter().filter(|m| m.on("wrap") && !m.on("wrapped")).map(|m| m.id.as_str()).collect();
+    laying.sort_unstable();
+    assert_eq!(laying, ["blob", "clouds", "eclipse", "eclipse_ii", "ocean", "orbit", "periapsis"]);
+    let always: Vec<&str> = MAN.0.iter().filter(|m| m.on("wrapped")).map(|m| m.id.as_str()).collect();
+    assert_eq!(always, ["revolution"], "the record's label is the badge, whatever the song says");
+    for m in MAN.0.iter() {
+        assert_eq!(text(&m.id).contains("#ifdef WF_WRAP"), m.on("wrap") && !m.on("wrapped"), "{}", m.id);
+        assert!(!m.on("wrap") || (0.2..2.0).contains(&m.num("wrap", 0.0)), "{}: \"wrap\" is how large the badge is there at its middle", m.id);
     }
 }
 

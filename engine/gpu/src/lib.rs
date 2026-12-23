@@ -4,11 +4,13 @@ pub mod context;
 pub mod engine;
 pub mod gl;
 pub mod handover;
+mod lens;
 pub mod lyrics;
 pub mod shaders;
 pub mod sheet;
+mod sim;
 pub mod solid;
 
 pub use context::Context;
-pub use engine::{Engine, React, Scene, Shot, cover_px};
+pub use engine::{Engine, React, Scene, Shot, badge_px, cover_px};
 pub use handover::Handover;

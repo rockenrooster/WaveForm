@@ -27,10 +27,13 @@ repository, and other people use it.
 - **0.3.0.0** (2026-12-22): 23 things the owner chose from a review of the whole project; the list, with what was measured, is in
   `docs/HISTORY.md` ("What a review of the whole project turned up"). 0.2.0.0, the first with the Rust engine, went out the same morning. Neither has run on an NVIDIA
   or Intel card here.
-- **On `main` since then, not released, and the owner has not seen them move yet**: Saturn made anew, with the badge as the planet's face, and
-  four new looks under Pick: Revolution and Heartwood (both begun by jaserand-1985 in their fork), Faultline and Pressure (the flat looks,
-  calmed). The first section of `docs/HISTORY.md` has the owner's words and the numbers. `CHANGELOG.md` has them under 0.3.0.1, the
-  number `release.ps1` takes by itself.
+- **On `main` since then, not released**: Saturn made anew, with the badge as the planet's face, and five new looks under Pick: Revolution, Heartwood and
+  Volcano (begun by jaserand-1985 in their fork), Faultline and Pressure. The owner has seen drafts of the first four (2026-12-22) and had notes; all five, and an option that
+  lays a song's badge on a look's own object, were made after that, the same night, and are **committed here but not pushed: the owner's OK is wanted first, for the push and for the
+  release** ("commit and build, but wait for my OK for push/release"). The first two sections of `docs/HISTORY.md` have their words and the numbers.
+  `CHANGELOG.md` has it all under 0.3.0.1, the number `release.ps1` takes by itself.
+- **The engine can now** (`docs/SCENES.md`, 1e and 1f): give a look a lens (points hide behind things by themselves, depth of field, points drawn as their way, fast surfaces
+  filled in) and a simulation (water, thick liquids, cloth). Looks that do not ask for it are the same to the bit. No look uses the cloth yet.
 - Work goes on in `main`. The branch `rust-engine` is retired (all of it is in `main`), and so are `rust-kintsugi` and `review-fixes`.
   `flat-looks` is ported, not merged: its two looks and its tool (`dev response`) are in `main` for the Rust engine.
 - `ui\VERSION` is the version last released or about to be; `CHANGELOG.md` says what each brought. A release shows only its
@@ -38,7 +41,7 @@ repository, and other people use it.
 - **Looks.** Default: Emblem, v2, v3. "Fits each song" picks from all 23 others (since 2026-12-22 the ten newest too): Aurora, Blob,
   Bokeh, Clouds, Cubes, Eclipse, Gridrun, Mandala, Nebula, Ocean, Orbit, Saturn, Skyline, Glasswing (`default_v4`), Cymatics,
   Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II, Astrolux, Kintsugi. Only by hand (Pick): Revolution,
-  Heartwood, Faultline, Pressure. In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
+  Heartwood, Faultline, Pressure, Volcano. In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
 - **The engine is Rust.** It does what the Python one did, measured against it song by song (`docs/RUST_PORT_PLAN.md`,
   which also says which commit still holds both). Older notes name Python files: `docs/HISTORY.md`, "The engine is
   Rust", has a table of what each became.
@@ -51,7 +54,8 @@ repository, and other people use it.
 - The drop finder still misses or adds a few drops on the owner's songs: the list is in `docs/HISTORY.md`, "Audio
   timing". Soft drops it is not sure of are only suggested (about half of them are right).
 - For the owner's eye and ear, none of it judged yet: how much the voice and the notes move the pictures (`[react] voice`), the ten newest
-  looks' places on the mood map, the live preview's step with the sound on their machine, Saturn as it is now and the four looks above.
+  looks' places on the mood map, the live preview's step with the sound on their machine, Saturn as it is now, the five looks above and the badge on the seven looks' objects.
+- A look made of cloth: the engine has it, the theme is the owner's to say first.
 - A title card shows empty boxes for letters its font lacks (Japanese, Korean, Chinese, emoji). The lyrics have
   fallback fonts (`engine\image\src\text.rs`). The owner, 2026-12-21: not now.
 - Encoding on NVIDIA and Intel cards is unmeasured: `waveform-engine dev encoder-check <song>` measures any card.

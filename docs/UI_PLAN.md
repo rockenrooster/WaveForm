@@ -63,7 +63,8 @@ path or null), `videos` (every one of it: `path`, `look`), `look` (the saved loo
 there in two formats, the better file.
 `info.songs[].seconds`: the song's length (ffprobe, cached in `.cache/durations.json`). `info.estimate{quality}`:
 `mb_per_s` and `render_x` (render seconds per second of music), for the summary before a render.
-`info.visuals[]`: `id`, `title`, `kind` (`default`, `channel`, `world`, `pick`: new, shown in Pick only until approved, `legacy`), `family`, `rings`, `energy`.
+`info.visuals[]`: `id`, `title`, `kind` (`default`, `channel`, `world`, `pick`: new, shown in Pick only until approved, `legacy`), `family`, `rings`, `energy`,
+`wrap` (it can lay a song's badge on its own object).
 They come sorted: the default, the other channel looks (default_v2, default_v3), the worlds, legacy last.
 `info.problems[]`: plain sentences (ffmpeg missing, songs folder gone, no OpenGL). Not empty = nothing can render.
 
@@ -294,6 +295,10 @@ Settings' value; as in Settings until moved, then the song's own (`react` in its
 Settings' in `pipeline` and in stills); "Use Settings'" or a double-click gives one back. The picture is made smaller
 when the sheet is short (`BELOW_PICTURE`); `main.rs` `mod screen` checks it all shows at 1180x760 and clicks the
 sliders. The app says "Colors" since (the owner's spelling).
+
+"Lay it on the object" (2026-12-22, the owner: "styles/looks that have an object like Saturn should have the badge laid on the object like saturn as a new option in appearance"): a
+switch under "In the middle" of the Appearance sheet, there only for a look that has such an object (`info.visuals[].wrap`), off until switched on, saved with the song's colours
+(`"wrap": true`). With it the badge is on the object in that look and in no disc; it changes no colour.
 
 Drops timeline (2026-12-11, the owner: "its not very intuitive the select a spot to play from, instead it
 immediately places a drop when clicking on the graph"): a click sets the listening point (a dashed white line; Space

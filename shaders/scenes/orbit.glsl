@@ -1,7 +1,7 @@
 /* meta
 {"title": "Orbit", "family": "space", "roles": ["main"], "energy": 1, "mood": [0.32, 0.42], "demo_palette": "royal",
  "affinity": ["orbit", "world"],
- "cover": "world", "disc": [0.0, 0.30, 0.26], "rings": ["none"],
+ "cover": "world", "disc": [0.0, 0.30, 0.26], "wrap": 1.30, "wrap_ground": true, "rings": ["none"],
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0},
  "post": {"bloom": 1.0, "threshold": 0.8}}
 */
@@ -130,7 +130,21 @@ vec4 scene(vec2 p, vec2 uv){
     if (dl < 0.01){
         // the world's surface is the album cover
         vec2 cm = vec2(1.0 - abs(mod(cuv.x, 2.0) - 1.0), 1.0 - abs(mod(cuv.y, 2.0) - 1.0));   // past its edges it carries on, mirrored
+#ifdef WF_WRAP
+        // the song's badge is the ground (the owner, of that picture: "looks great"), and its bars stand on it, playing when they are to
+        vec3 land = art_soft(cm, log2(max(foot * 1024.0, 0.05))) * art_gain(0.13), bars = vec3(0.0);
+        if (u_badge_light == 2 && length(2.0 * cm - 1.0) < 1.0){
+            wf_meter_px = 2.0 * foot;
+            vec3 m = meter(2.0 * cm - 1.0, 1.0);                         // lights of their own: the ground's gain would bleach them. Deep at the foot of a bar, light at its top
+            float k = max(m.g + m.b, 1e-4);
+            vec3 on = pow((u_ink_left * m.g + u_ink_right * m.b) / k, vec3(2.2));
+            land *= pow(max(m.r, 0.0), 2.2);
+            bars = max(mix(vec3(luma(on)), on, mix(3.2, 1.25, smoothstep(0.55, 1.15, k))), vec3(0.0)) * pow(k, 2.2) * 1.35;
+        }
+        land = art_cap(land, 0.95) + bars;
+#else
         vec3 land = art_cap(art_soft(cm, log2(max(foot * 1024.0, 0.05))) * art_gain(0.13), 0.95);   // as sharp as the enlarged cover allows here
+#endif
         float lam = asin(clamp(v.x, -1.0, 1.0));
         vec3 surf = land * (0.62 + 0.38 * exp(-lam * lam / 0.45)) * (0.88 + 0.16 * u_level);        // the sunrise lights the ground ahead of us most
         // lights in the cover's shadows, carried round with the ground

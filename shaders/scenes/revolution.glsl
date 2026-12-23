@@ -1,16 +1,18 @@
 /* meta
 {"title": "Revolution", "family": "space", "roles": ["pick"], "energy": 2, "mood": [0.55, 0.55],
  "demo_palette": "ember", "affinity": ["revolution", "record", "vinyl"],
- "disc": [0.0, 0.0, 0.40], "rings": ["none"], "particles": 620000,
+ "cover": "world", "wrap": 0.40, "wrapped": true, "disc": [0.0, 0.0, 0.40], "rings": ["none"], "particles": 620000,
+ "lens": ["depth", "focus", "streaks", "sweep"],
  "clock": [0.5, 0.35, 1.0], "hit_soft": 0.25, "ring_soft": 0.6,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0, "pulse": 0.35},
  "post": {"bloom": 0.70, "threshold": 0.80, "vignette": 0.38, "ca": 0.16, "grain": 0.40, "punch": 0.25, "punch_impact": 0.50, "flash": 0.08}}
 */
 // Revolution. A showcase in one take: a needle as big as a tower ploughs a country of black mountains, and the mountains are the
-// grooves of a record. The cover hangs over it like an eclipse, and is its label.
+// grooves of a record. The badge lies flat in the middle of it and fills it (the owner: "the badge should stay flat in the center of the
+// record, filling up the whole center with the wave form spectrum data showing as the border"), and stays upright for whoever looks.
 //
-// By jaserand-1985 (from their fork of WaveForm): the land, the arm, the diamond, the light. The camera, the platter's edge and the
-// air are ours.
+// By jaserand-1985 (from their fork of WaveForm): the land, the arm, the diamond, the light. The camera, the label and its crown, the
+// platter's edge and the air are ours.
 //
 // What the song does here:
 //   the whole song   is cut into the record before its first note, from the rim to the label. A ridge is as high as the song is
@@ -19,25 +21,27 @@
 //   what was played  glows, white hot at the needle and cooling, in the colours of the cover, which is printed right across the
 //                    record: the song paints it
 //   the notes        lie over the land as points of light, each where it was played. When a pitch sounds again, all the places
-//                    where it ever was light up with it. The sound runs out from the cover over the ridges, and from the rim on
+//                    where it ever was light up with it. The sound runs out from the middle over the ridges, and from the rim on
 //                    as rays; the needle's nose and the dots round the platter show it as it is
-//   the sound wave   is the two lines round the label, left and right
+//   the border       of the badge is the sound now: its wave as two lines, left and right, and round them a crown of light, a bar for
+//                    each pitch, the lowest at the badge's foot. It leans outwards, so it is seen from above and from the land alike
 //   the kicks        make the light at the needle's point flare, and the bass heaves the land
 //   the camera       has a shot for every part of the song, each a slow move of its own, and shows none twice before all have been
 //                    seen: the needle comes down; the flight behind it; down between the ridges in a build; up on the drop,
-//                    until the mountains are grooves; round it; the lake inside the grooves; the needle coming on; along the arm;
-//                    the cover rising over the rim; a long lens; a planet and its ring (core/flight.rs plans it)
+//                    until the mountains are grooves; round it; over the badge to the needle; the needle coming on; along the arm;
+//                    over the rim; a long lens through the crown; the whole record leaning in the dark (core/flight.rs plans it).
+//                    It has a real lens: what each shot is about is sharp, and what is much nearer or farther is not
 //   a drop           sets the camera off, and a wave runs through the record from the label to the rim
 //   the end          lifts the needle and brings the record to rest, seen whole, with the picture on it complete and upright
 //   the seed         says which stars there are
 //
 // The land is a height (height), met by walking the ray (march). The arm and the cartridge are distances (arm), met the same way
 // (meet). The diamond is its thirty-three facets, outside (pierce, face) and inside (facet, diamond). Notes, sparks and dust are
-// particles; what a ridge or the arm hides of them is left out by hand (clear).
+// particles; the engine hides them behind the land and the arm (meta "lens").
 
 float FOC = 1.5;                       // the lens, in half pictures' heights
-// The record. The label's radius is 1, everything else is to its measure.
-const float INNER = 1.25, OUTER = 2.90, RIM = 3.0, PLATTER = 3.17;
+// The record. The badge's radius is LABEL, its border goes from there to where the grooves end.
+const float LABEL = 1.10, CROWN = 1.225, INNER = 1.46, OUTER = 2.90, RIM = 3.0, PLATTER = 3.17;
 const float LOWER = -0.045, EDGE = 0.17; // the platter's height, under the record, and how thick it is
 const float ASLEEP = 0.58;             // how high the land stands that has not been played yet
 const float PIVOT = 4.05, ARM = 4.4;   // where the arm is mounted, how long it is
@@ -45,15 +49,15 @@ const float LROWS = 8192.0, LCOLS = 32.0;
 
 float sq(float x){ return x * x; }
 float bell(float x){ return exp(-x * x); }
-float MOMENT = 0.0;                                                     // each pixel and each point of light looks at a moment of its own in it
-float within(){ return u_time - u_dt * round(u_time / u_dt) + MOMENT; } // this sub-frame, in seconds from its frame
+float within(){ return u_time - u_dt * round(u_time / u_dt); }          // this sub-frame, in seconds from its frame
 
 // ------------------------------------------------------------------------------------------------ the pose
 // Worked out once a pixel (setup) and used everywhere.
 float T, TURNS, PIT, TALL, PHN, RN;    // turns played, turns in all, a ridge's width and height, the needle's bearing and radius
 float RISE, HIGH, HEAVE, SHR, SHA, HUNG, OFF, MEAN, OVER;
 vec3 CAM, FWD, RGT, UPW, TURNING;      // the camera, and how it turns: round which axis, radians a second
-vec3 MOON; float MOONR, AWAY;          // where the cover hangs, its size there, how far in front of the camera
+vec3 MOON; float FOCUS;                // the light over the middle of the record; how far ahead is in focus
+vec2 AHEAD, ASIDE;                     // the badge lies for the camera: which way over the ground is up on it, and right
 vec3 TIP, NX, NZ, POST;                // the needle's point, outwards and towards the arm there, the arm's mount
 vec3 KA, KB, KC;                       // the arm's tube: its two ends and the corner it bends round
 vec3 LO[3], HI[3];                     // the boxes its three parts lie in: head, tube, mount
@@ -125,9 +129,10 @@ void setup(){
     TURNING = cross(FWD, u_eye[3].xyz) + FWD * dot(cross(UPW, u_eye[5].xyz), FWD);
     RISE = sat(u_eye[2].w + u_eye[3].w * w);
     HIGH = smoothstep(0.15, 0.85, RISE);
-    AWAY = u_eye[4].w;
-    MOON = CAM + (FWD + (RGT * u_disc.x + UPW * u_disc.y) / FOC) * AWAY;
-    MOONR = u_disc.z / FOC * AWAY;
+    FOCUS = u_eye[4].w + u_eye[5].w * w;
+    MOON = vec3(0.0, 0.34, 0.0);
+    AHEAD = normalize(FWD.xz - UPW.xz * FWD.y);
+    ASIDE = vec2(-AHEAD.y, AHEAD.x);
 
     HEAVE = 1.0 + 0.22 * u_bass;
     MEAN = art_mean();
@@ -220,17 +225,37 @@ vec3 sky(vec3 d){
     c += cloud * mix(0.30, 1.0, band) * sq(dust) * (0.05 + 0.16 * veil) * (0.8 + 0.5 * u_mid);
     return c + mix(vec3(1.0), dye(C_HI), 0.35) * starfield(d) * (0.55 + 0.7 * band) * (1.0 - 0.6 * band * smoothstep(0.52, 0.70, veil));
 }
-// The light round the cover: q from its middle, 1 at its edge. Each ray is as long as the pitch at its bearing is loud.
-vec3 corona(vec2 q){
-    float l = length(q), x = max(l - 1.0, 0.0);
-    if(x > 5.0) return vec3(0.0);
-    vec2 d = q / max(l, 1e-3);
-    float f = mix(0.05, 0.80, 0.5 + 0.5 * d.y), s = specSoft(f, 0.0, 2.5);
-    float a = tnoise(vec3(d * 2.6, 0.05 * u_flow + 3.0 * u_seed)), b = tnoise(vec3(d * 9.0, 9.0 - 0.09 * u_flow)), c = tnoise(vec3(d * 31.0, 0.12 * u_flow));
-    float ray = sq(0.25 + a) * (0.35 + b) * (0.55 + 0.9 * c);
-    float far = ray * (0.15 + 1.25 * s) * exp(-x * mix(3.6, 1.3, s)) * (1.0 - 0.6 * u_build) * (1.0 - 0.80 * HIGH);
-    vec3 col = moonlight() * (0.95 * exp(-9.0 * x) * (1.0 - 0.55 * HIGH) + 0.12 * exp(-2.2 * x) * (1.0 - 0.80 * HIGH)) + mix(ink(f), moonlight(), 0.35) * far;
-    return col + hot() * 1.1 * exp(-60.0 * x);
+// The crown round the badge: a bar for every pitch, the lowest at the badge's foot and the highest at its head, the left channel's on the left. They
+// stand on the glass and lean outwards. What a ray sees of them before `far`: light only, one looks through it.
+const float LEANS = 1.45, TALLBAR = 0.165, BARS = 104.0, CELLS = 11.0;
+vec3 crown(vec3 o, vec3 d, float far, float pix){
+    float c0 = CROWN + LEANS * o.y, c1 = LEANS * d.y, a = dot(d.xz, d.xz) - c1 * c1, b = dot(o.xz, d.xz) - c0 * c1, k = b * b - a * (dot(o.xz, o.xz) - c0 * c0);
+    if(k <= 0.0 || abs(a) < 1e-6) return vec3(0.0);
+    k = sqrt(k);
+    vec3 sum = vec3(0.0);
+    for(int i = 0; i < 2; i++){
+        float t = (-b + (i == 0 ? -k : k)) / a, y = o.y + d.y * t;
+        if(t < 0.02 || t > far || y < 0.0 || y > TALLBAR || c0 + c1 * t < 0.0) continue;
+        vec2 q = o.xz + d.xz * t;
+        float an = atan(dot(q, ASIDE), -dot(q, AHEAD)) / TAU * BARS, bar = floor(an) + 0.5, f = abs(bar) / (0.5 * BARS), foot = pix * t;
+        wf_ear = clamp(2.0 * sin(bar / BARS * TAU), -1.0, 1.0);
+        float s = specSoft(mix(0.035, 0.93, f), 0.0, 1.0), was = specSoft(mix(0.035, 0.93, f), 0.05, 2.0), level = 0.05 + 1.05 * pow(sat((s - 0.10) / 0.86 + 0.35 * (s - was)), 1.35);
+        vec3 n = normalize(vec3(q.x, -LEANS * (c0 + c1 * t), q.y) / (c0 + c1 * t));                                 // across the cone
+        float slant = max(abs(dot(d, n)), 0.12), row = y / TALLBAR * CELLS, wide = TAU * (c0 + c1 * t) / BARS;
+        float px = foot / wide / slant, py = foot * CELLS / (TALLBAR * sqrt(1.0 + LEANS * LEANS)) / slant;         // a pixel, in bars and in cells
+        float across = smoothstep(0.34 + px, 0.34 - px, abs(an - bar)), cell = mix(0.62, smoothstep(0.36 + py, 0.36 - py, abs(fract(row) - 0.5)), smoothstep(0.9, 0.3, py));
+        across = mix(across, 0.68, smoothstep(0.3, 0.9, px));
+        float lit = smoothstep(floor(row), floor(row) + 0.9, level * CELLS), h = (floor(row) + 0.5) / CELLS;
+        sum += mix(ink(0.08 + 0.80 * f), hot(), 0.15 + 0.55 * h * h) * across * cell * (0.035 + 1.55 * lit * (0.45 + 0.75 * h)) * smoothstep(0.02, 0.25, t);
+    }
+    wf_ear = 0.0;
+    return sum * (0.80 + 0.45 * u_energy + 0.25 * u_kick * u_big);
+}
+// The light that stands over the middle of the record.
+float dawn(vec3 d, float reach){
+    vec3 w = vec3(0.0, 0.05, 0.0) - CAM;
+    float b = dot(w, d), c = sqrt(max(dot(w, w) - b * b, 0.0) + 0.05);
+    return (atan((reach - b) / c) + atan(b / c)) / c;
 }
 // From high up the whole record is the eclipse, and this its light: rays from its rim in its own plane, coloured by the picture on
 // it, each as long as its pitch is loud. The sound runs outwards along them.
@@ -240,9 +265,9 @@ vec3 rays(vec2 q, float r){
     vec2 d = q / r;
     float an = abs(fract((atan(q.y, q.x) - PHN) / TAU + 0.5) * 2.0 - 1.0), f = mix(0.06, 0.86, an);
     float y = 0.10 * u_flow, a = tnoise(vec3(d * 3.3, y + 3.0 * u_seed)), b = tnoise(vec3(d * 11.0, 9.0 - 1.3 * y)), c = tnoise(vec3(d * 37.0, 2.0 * y));
-    float s = specSoft(f, min(0.30 * x * (0.50 + 0.35 * b + 0.80 * c), 2.0) / 4.267, 3.2);                     // each at a pace of its own: no two end together
+    float s = specSoft(f, min(0.30 * x * (0.62 + 0.80 * a), 2.0) / 4.267, 4.4);                                 // broad sheaves of them each at a pace of their own, and softly: a note's end is no edge
     float ray = sq(0.22 + a) * (0.30 + b) * (0.35 + 1.2 * c) * (0.08 + 1.9 * s * s) * exp(-x * mix(2.4, 0.62, s));
-    return (mix(paint(d * 2.8, f), ink(f), 0.40) * ray * 1.5 + moonlight() * 0.30 * exp(-9.0 * x) * (0.25 + s)) * (0.10 + 0.90 * u_drop + 0.25 * OVER) * (1.0 + 0.35 * u_kick * u_big);
+    return (mix(paint(d * 2.8, f), ink(f), 0.40) * ray * 1.5 + moonlight() * 0.30 * exp(-9.0 * x) * (0.25 + s)) * (0.10 + 0.90 * u_drop + 0.25 * OVER) * (1.0 + 0.20 * u_kick * u_big);
 }
 
 // ------------------------------------------------------------------------------------------------ the needle and its arm
@@ -539,10 +564,11 @@ vec3 land(vec3 P, vec3 d, float t){
     float valley = cutland ? sat(h / (TALL * 0.55)) : 1.0, ao = mix(0.22, 1.0, valley);
     float fres = pow(1.0 - clamp(dot(n, V), 0.14, 1.0), 5.0);           // not to the last: where a slope lies along the look it would break into dots
     vec3 col = vec3(0.0);
-    // The moon's path over the ridges, as over water.
+    // The path the light from the middle lays over the ridges, as the moon does over water.
     float path = groove(et, toMoon, V, 60.0) * sat(0.35 + dot(n, toMoon)) * ao;
-    col += key * path * (0.10 + 0.55 * fres) * mix(1.6, 0.12, HIGH) * (0.6 + 0.8 * fine);
-    col += key * 0.030 * sat(dot(n, toMoon)) * ao * (1.0 - 0.7 * HIGH);
+    float lamp1 = (0.55 + 0.55 * u_level + 0.5 * u_kick * u_big) / (0.45 + 0.30 * dm * dm);                       // it falls off: the ridges nearest the middle stand in it
+    col += key * path * (0.10 + 0.55 * fres) * mix(1.5, 0.12, HIGH) * (0.6 + 0.8 * fine) * lamp1;
+    col += key * 0.045 * sat(dot(n, toMoon)) * ao * (1.0 - 0.6 * HIGH) * lamp1;
     // The needle's light on the land about it.
     float fall = burning() / (sq(dt) + 0.0035);
     col += glow(dt) * fall * (0.0028 * sat(0.15 + dot(n, toTip)) * (0.35 + 1.3 * fine) + 0.0050 * groove(et, toTip, V, 24.0) * sat(0.2 + dot(n, toTip)) * (0.25 + 1.4 * fine));
@@ -555,7 +581,7 @@ vec3 land(vec3 P, vec3 d, float t){
         // What was played glows where it was loud, white hot under the needle and cooling as it turns away. When a pitch sounds
         // again, every place on the record where it was ever played lights up with it.
         vec3 dyed = paint(q, f);
-        float loud = c.r * c.r * c.r, was = specSoft(f, 0.10 / 4.267, 1.8), is = specSoft(f, 0.0, 1.2), now = 0.35 * sq(is) + 1.5 * max(is - was, 0.0);
+        float loud = c.r * c.r * c.r, was = specSoft(f, 0.10 / 4.267, 1.8), is = specSoft(f, 0.0, 1.2), now = 0.35 * sq(is) + 1.1 * max(is - was, 0.0);
         float fresh = exp(-age / 0.16), warm = exp(-age / 1.3), old = exp(-age / 9.0);
         float body = loud * mix(0.10 + 2.6 * fine * fine, 0.25 + 1.25 * fine, HIGH);
         body = mix(body, (0.30 + 0.70 * loud) * (0.45 + 0.9 * fine), 0.8 * OVER);
@@ -569,13 +595,14 @@ vec3 land(vec3 P, vec3 d, float t){
         float wave = specSoft(g, late / 4.267, 2.0);
         col += on * mix(ink(g), key, 0.2) * wave * wave * wave * bell((f - 0.1) / 0.32) * exp(-0.55 * late) * (0.10 + 0.22 * u_drop) * mix(1.4, 1.0, HIGH) * (0.3 + fine);
     } else if(r < INNER){
-        // The label's paper, the smooth ring round it, and in that the sound itself as two lines, left and right.
-        float th = atan(q.y, q.x) - PHN, w = 0.0028 + 0.6 * foot, thin = min(1.0, 0.0057 / w);                    // edge on a line gets fainter, not thicker
-        float swing = 0.060 * smoothstep(0.030, 0.006, foot);                                                     // and calm, where a pixel covers more than its waves
+        // The badge, and in the smooth ring round it the sound itself as two lines, left and right.
+        vec2 lies = vec2(dot(q, ASIDE), dot(q, AHEAD));
+        float slope = 1.0 / max(-d.y, 0.06), th = atan(lies.x, -lies.y), w = 0.0030 + 0.6 * foot, thin = min(1.0, 0.0062 / w);        // edge on a line gets fainter, not thicker
+        float swing = 0.052 * smoothstep(0.030, 0.006, foot);                                                     // and calm, where a pixel covers more than its waves
         vec2 live = vec2(1.0), was = vec2(0.0);
-        if(r > 1.0) for(int i = -3; i <= 3; i++){                                                                 // the nearest of the pieces it is made of
+        if(r > LABEL) for(int i = -3; i <= 3; i++){                                                               // the nearest of the pieces it is made of
             float step_ = max(0.005, 1.3 * foot / r), at = float(i) * step_;
-            vec2 is = vec2(1.105, 1.150) + swing * wave(0.02 + 0.96 * abs(fract((th + at) / TAU) * 2.0 - 1.0)) - r;
+            vec2 is = vec2(1.143, 1.178) + swing * wave(0.02 + 0.96 * abs(fract((th + at) / TAU) * 2.0 - 1.0)) - r;
             if(i > -3){
                 float a0 = (at - step_) * r, a1 = step_ * r;
                 vec2 k = sat2(-(a0 * a1 + was * (is - was)) / (a1 * a1 + sq2(is - was))), y = was + (is - was) * k;
@@ -583,17 +610,23 @@ vec3 land(vec3 P, vec3 d, float t){
             }
             was = is;
         }
-        if(r > 1.0) col += (mix(dye(C_HI), hot(), 0.3) * (0.9 * bell(live.x / w) + 0.07 * bell(live.x / 0.022)) + mix(dye(C_MID), dye(C_HI), 0.3) * (0.6 * bell(live.y / w) + 0.06 * bell(live.y / 0.022))) * (0.2 + 0.8 * u_level) * thin;
-        else col = col * 0.25 + dye(mix(C_BG, C_LOW, 0.5)) * 0.010 * (1.0 + 2.0 * HIGH) + key * 0.05 * bell((r - 0.985) / 0.008);
-        // It is black glass, a lake among the mountains: the sky stands in it, and the cover.
-        float ring = 0.0016 * sin(TAU * 26.0 * r - 5.0 * u_time) * u_bass * smoothstep(0.25, 0.06, 26.0 * t / (FOC * 0.5 * u_res.y) / max(-d.y, 0.02));   // calm where a pixel holds a whole ripple
-        vec3 R = reflect(d, normalize(vec3(0.0, 1.0, 0.0) + er * ring)), to = MOON - P;
-        float g = dot(to, FWD) / max(dot(R, FWD), 0.02), mirror = 0.05 + 0.75 * pow(1.0 - sat(-d.y), 5.0);
-        vec3 seen = sky(R), Q = P + R * g - MOON;
-        vec2 o = vec2(dot(Q, RGT), dot(Q, UPW)) / MOONR;
-        float ol = length(o), rim = 2.5 / (u_res.y * u_disc.z);
-        if(g > 0.0) seen = mix(seen, mix(disc_art(u_disc.xy + o * min(1.0, 0.99 / max(ol, 0.01)) * u_disc.z), seen + corona(o * max(1.0, 1.0 / max(ol, 0.01))), smoothstep(1.0 - rim, 1.0 + rim, ol)), smoothstep(0.02, 0.30, dot(R, FWD)));
-        col += seen * mirror * (1.0 - 0.85 * HIGH);
+        vec3 R = reflect(d, vec3(0.0, 1.0, 0.0));
+        float mirror = 0.045 + 0.80 * pow(1.0 - sat(-d.y), 5.0), edge = smoothstep(LABEL + 0.5 * foot, LABEL - 0.5 * foot, r);
+        col *= 0.35;
+        vec3 seen = sky(R) + crown(P + R * 0.002, R, 9.0, foot / max(t, 1e-3)) * 0.55;
+        if(r > LABEL){
+            col += (mix(dye(C_HI), hot(), 0.3) * (1.1 * bell(live.x / w) + 0.08 * bell(live.x / 0.020)) + mix(dye(C_MID), dye(C_HI), 0.3) * (0.8 * bell(live.y / w) + 0.07 * bell(live.y / 0.020))) * (0.3 + 0.9 * u_level) * thin;
+            col += seen * (mirror + 0.10) + key * 0.10 * bell((r - LABEL - 0.012) / (0.004 + 0.5 * foot)) * thin;
+        }
+        if(edge > 0.0){                                                 // printed, under a coat of clear lacquer, and lit from below as a sign is
+            float px = foot * mix(1.0, slope, 0.35) / LABEL;
+            wf_meter_px = px;
+            vec4 b = badge_print(lies / LABEL, px);
+            if(u_sprite_k <= 0.0) b = vec4(pow(textureLod(u_art, 0.5 + 0.5 * vec2(lies.x, -lies.y) / LABEL, max(0.0, log2(0.5 * px * float(textureSize(u_art, 0).x)))).rgb, vec3(2.2)), 1.0);
+            vec3 print_ = b.rgb * (0.80 + 0.30 * u_energy + 0.20 * u_kick * u_big + 0.35 * OVER) + dye(mix(C_BG, C_LOW, 0.5)) * 0.006;
+            print_ += 0.10 * shine(P, vec3(0.0, 1.0, 0.0), V, er, et, 0.0, r) * (0.3 + 0.7 * HIGH) + seen * mirror * 0.75;
+            col = mix(col, print_, edge);
+        }
     }
     // The drop itself: a wave that lifts the land and sets light to it as it goes by.
     float x = r - SHR;
@@ -708,28 +741,11 @@ vec3 look(vec3 P){                                                      // where
     float z = dot(d, FWD);
     return vec3(vec2(dot(d, RGT), dot(d, UPW)) / max(z, 1e-3) * FOC, z);
 }
-float clear(vec3 P){                                                    // 0 behind a ridge or the arm
-    vec3 d = CAM - P;
-    float far = length(d), s = 1.0;
-    d /= far;
-    if(HIGH < 1.0) for(int i = 1; i <= 6; i++){
-        vec3 q = P + d * min(float(i) * 0.06, far);
-        s = min(s, smoothstep(-0.012, 0.004, q.y - height(q.xz)));
-    }
-    return s > 0.0 && meet(P, d, far, 14).y > 0.5 ? 0.0 : s;
-}
-// A quick one is as wide as its way in a sub-frame, and as much fainter, so it is drawn as a streak and not as a row of dots.
-void quick(vec3 P, vec3 v, vec3 s, inout float radius, inout vec3 light){
-    float way = 0.55 * length(look(P + v * u_dt * 0.5 * u_weight).xy - s.xy), wide = max(radius, way);
-    light *= sq(radius / wide);
-    radius = wide;
-}
 void particle(int id, out vec2 p, out float radius, out vec3 light){
-    MOMENT = (hash31(vec3(id < NOTES ? id : NOTES + (id - NOTES) / 4, floor(u_time * 1000.0), 5.0)) - 0.5) * 0.5 * u_dt * u_weight;
     setup();
     p = vec2(0.0); radius = 0.0; light = vec3(0.0);
     vec3 h = hash33(vec3(float(id), 7.0, 3.0)), g = hash33(vec3(float(id), 19.0, 5.0));
-    float up = smoothstep(0.0, 1.0, RISE), rate = TAU * u_spin.y;
+    float up = smoothstep(0.0, 1.0, RISE), open = 0.0045 * FOC * FOC * FOC;
     if(id < NOTES){
         // Every loud place on the strip has a note over it. A drop lifts them off the record, the high ones highest.
         float u = TURNS * h.x, f = h.y, x = (h.z < 0.5 ? -0.5 : 0.5) * f;
@@ -739,7 +755,7 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         float since = T - u, age = since * u_spin.w, turn = fract(since), r = OUTER - PIT * (u + x + 0.5), a = PHN + TAU * turn;
         vec2 q = r * vec2(cos(a), sin(a));
 
-        float is = specSoft(f, 0.0, 1.2), now = 0.35 * sq(is) + 1.5 * max(is - specSoft(f, 0.10 / 4.267, 1.8), 0.0);
+        float is = specSoft(f, 0.0, 1.2), now = 0.35 * sq(is) + 1.1 * max(is - specSoft(f, 0.10 / 4.267, 1.8), 0.0);
         float lift = TALL * (0.06 + 0.9 * g.x * g.x) * (0.4 + c.r);
         lift += up * sq(g.x) * loud * (0.10 + 0.75 * f) * (0.35 + 0.8 * is + 0.4 * u_bass) * smoothstep(0.0, 0.08, since);
         lift += 0.55 * SHA * bell((r - SHR) / 0.22) * g.y;
@@ -754,8 +770,8 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         if(max(abs(p.x) * u_res.y / u_res.x, abs(p.y)) > 1.05) return;
         vec3 l = local(P);                                                                                      // the arm sweeps the air clear
         light *= 1.0 - up * smoothstep(0.24, 0.18, abs(l.x)) * smoothstep(0.02, 0.08, l.z) * smoothstep(1.12, 1.0, l.z);
-        quick(P, vec3(-P.z, 0.0, P.x) * rate, s, radius, light);
-        light *= clear(P);
+        wf_depth = s.z; wf_soft = 0.006 + 0.006 * s.z;
+        wf_blur = defocus(s.z, FOCUS, open / FOCUS);
     } else if(id < NOTES + SPARKS){
         // What flies off where the needle meets the land.
         // Four points in a row are one spark, hot at its head, so it is a thread and not a dot.
@@ -771,7 +787,8 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         p = s.xy;
         radius = (0.00034 + 0.00046 * h.z * h.z) * (1.0 - 0.14 * part) * FOC / max(s.z, 0.35);
         light = mix(hot(), dye(vivid(C_HI, 2.2)), sat(2.2 * a / life)) * 1.35 * loud * loud * touching() * sq(1.0 - a / life) * sq(1.0 - part / 4.6) * smoothstep(0.12, 0.45, s.z);
-        light *= clear(P);
+        wf_depth = s.z; wf_soft = 0.01;
+        wf_blur = defocus(s.z, FOCUS, open / FOCUS);
     } else {
         // Dust in the air, close by, out of focus the nearer it is, bright where it stands before the light: it says how deep the air is.
         float j = float(id - NOTES - SPARKS);
@@ -783,18 +800,25 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         float d = length(P - CAM);
         if(P.y < 0.0 || s.z < 0.06 || RISE > 0.6 || h.z > 0.45) return;
         p = s.xy;
-        radius = 0.00055 * FOC / s.z + 0.0068 * sq(smoothstep(0.62, 0.10, d)) * (0.5 + g.x);
-        light = moonlight() * (0.012 + 0.10 * exp(-2.6 * distance(p, u_disc.xy))) * smoothstep(0.08, 0.2, d) * smoothstep(0.75, 0.5, d) * (1.0 - smoothstep(0.1, 0.6, RISE));
-        light *= sq(0.0019 / max(radius, 0.0019)) * 1.6 * (0.6 + 0.4 * sin(0.9 * u_time + TAU * g.y)) * smoothstep(2.6 * TALL, 1.2 * TALL, P.y);
-        quick(P, vec3(-P.z, 0.0, P.x) * rate, s, radius, light);
-        light *= clear(P);
+        radius = (0.0009 + 0.0011 * g.x) * FOC / max(s.z, 0.25);
+        vec3 toMoon = normalize(MOON - CAM);
+        light = moonlight() * (0.035 + 0.30 * pow(sat(dot(normalize(P - CAM), toMoon)), 6.0)) * smoothstep(0.08, 0.2, d) * smoothstep(0.75, 0.5, d) * (1.0 - smoothstep(0.1, 0.6, RISE));
+        light *= 1.6 * (0.6 + 0.4 * sin(0.9 * u_time + TAU * g.y)) * smoothstep(2.6 * TALL, 1.2 * TALL, P.y);
+        wf_depth = s.z; wf_soft = 0.01;
+        wf_blur = defocus(s.z, FOCUS, open / FOCUS);
     }
 }
 #else
-vec4 view(vec2 p){
+// How fast what stands at P, going by at v, moves over the picture.
+vec2 passes(vec3 P, vec3 v){
+    vec3 d = P - CAM, w = v - u_eye[1].xyz - cross(TURNING, d);
+    float z = max(dot(d, FWD), 0.05), dz = dot(w, FWD);
+    return FOC * (vec2(dot(w, RGT), dot(w, UPW)) - vec2(dot(d, RGT), dot(d, UPW)) * dz / z) / z;
+}
+vec4 scene(vec2 p, vec2 uv){
     setup();
     vec3 d = normalize(p.x * RGT + p.y * UPW + FOC * FWD);
-    float ahead = dot(d, FWD);
+    float ahead = dot(d, FWD), pix = 1.0 / (FOC * 0.5 * u_res.y);
 
     float t = march(CAM, d);
     bool onLand = t > 0.0;
@@ -817,36 +841,23 @@ vec4 view(vec2 p){
     // Mist lies in the valleys: the nearer ridges stand dark before the farther ones.
     float deep = 0.75 * TALL, end = min(reach, 3.4), y0 = CAM.y, y1 = max(y0 + d.y * end, 0.0), dy = (y1 - y0) / deep;
     float thick = end * 1.15 * exp(-y0 / deep) * (abs(dy) > 1e-3 ? (1.0 - exp(-dy)) / dy : 1.0);
-    if(onLand && !onArm) thick *= mix(1.0, 0.22, smoothstep(INNER + 0.03, INNER - 0.06, length(P.xz)));         // it keeps to the land: the lake is clear
+    if(onLand && !onArm) thick *= mix(1.0, 0.12, smoothstep(INNER + 0.03, INNER - 0.06, length(P.xz)));         // it keeps to the land: over the badge it is clear
     float mist = (1.0 - exp(-thick)) * (1.0 - HIGH);
     float toMoon = max(dot(d, normalize(MOON - CAM)), 0.0);
-    vec3 fog = dye(mix(C_LOW, C_MID, 0.45)) * (0.026 + 0.04 * u_mid) + moonlight() * (0.04 * pow(toMoon, 6.0) + 0.15 * pow(toMoon, 60.0)) * (0.7 + 0.5 * u_level);
+    vec3 fog = dye(mix(C_LOW, C_MID, 0.45)) * (0.026 + 0.04 * u_mid) + moonlight() * (0.04 * pow(toMoon, 6.0) + 0.10 * pow(toMoon, 40.0)) * (0.7 + 0.5 * u_level);
     col = mix(col, fog, mist);
 
-    // The needle's light in the air.
+    // The needle's light in the air, and the light that stands over the badge.
     vec3 w = TIP + vec3(0.0, 0.02, 0.0) - CAM;
     float b = dot(w, d), c = sqrt(max(dot(w, w) - b * b, 0.0) + 2e-5);
     float air = (atan((reach - b) / c) + atan(b / c)) / c;
     col += glow(2.0 * c) * burning() * air * mix(0.0014, 0.0009, HIGH);
+    col += moonlight() * dawn(d, reach) * mix(0.0075, 0.003, HIGH) * (0.45 + 0.55 * u_level + 0.45 * u_kick * u_big) * (1.0 - 0.5 * u_build);
+    col += crown(CAM, d, reach, pix);
 
-    // The cover hangs in front of what is farther away than it. High over the record its light lies on the grooves.
-    vec2 q = (p - u_disc.xy) / u_disc.z;
-    float front = onArm || onLand ? step(reach * ahead, AWAY) : 0.0;
-    float near = onArm ? front : onLand ? smoothstep(0.0, 0.35, AWAY - reach * ahead) * (1.0 - HIGH) : 0.0;     // its light, softly
-    col += corona(q) * (1.0 - near) * mix(1.0, smoothstep(0.92, 1.10, length(q)), front);                       // none of it on what stands before the cover itself
-    return vec4(col, 1.0 - front);
-}
-// What is quick is blurred and not drawn a few times side by side: every pixel looks at its own moment, and in a leap at several.
-vec4 scene(vec2 p, vec2 uv){
-    float v = 0.0;                                                      // noise with nothing coarse in it
-    for(int i = 0; i < 9; i++) v += hash31(vec3(gl_FragCoord.xy + vec2(i % 3, i / 3) - 1.0, round(u_time / u_dt))) * (i == 4 ? 1.0 : (i & 1) == 1 ? -1.0 / 6.0 : -1.0 / 12.0);
-    v = 1.0 / (1.0 + exp(-5.5 * v));
-    int looks = 1 + int(min(5.0 * length(u_eye[3].xyz), 2.0));
-    vec4 sum = vec4(0.0);
-    for(int i = 0; i < looks; i++){
-        MOMENT = ((float(i) + v) / float(looks) - 0.5) * 0.5 * u_dt * u_weight;
-        sum += view(p);
-    }
-    return sum / float(looks);
+    wf_depth = reach * ahead;
+    wf_blur = defocus(wf_depth, FOCUS, 0.0045 * FOC * FOC * FOC / FOCUS);
+    wf_sweep = passes(P, onLand && !onArm && length(P.xz) > INNER ? vec3(-P.z, 0.0, P.x) * TAU * u_spin.y : vec3(0.0));
+    return vec4(col, 0.0);
 }
 #endif

@@ -125,6 +125,8 @@ pub struct Sprite {
     pub badge_light: u8,
     /// for 2: the ink of its left and right bars
     pub meter: Option<([f64; 3], [f64; 3])>,
+    /// the look lays it round its own body (Dress::wrap): it is not drawn in the disc
+    pub wrap: bool,
 }
 
 /// RGBA, premultiplied, (diameter + 2) square: the picture's centre square as a round disc of that diameter with one
@@ -456,6 +458,9 @@ pub struct Dress<'a> {
     /// bars, and its scene draws the meter (common.glsl) under the disc; without it, or for another badge, Glasswing lights the badge
     /// its own way (1) and the others not at all
     pub equalizer: bool,
+    /// the badge is laid round the look's own body (a song's own choice, in a look whose meta has "wrap"): the song's pick for its middle, else
+    /// Settings' badge, in a world too, and its equalizer plays there. A world keeps the cover as its picture
+    pub wrap: bool,
     /// how much of the cover the channel look's backdrop shows. A world gets it as u_cover_fit instead: its picture here is the cover's
     /// square whatever it is
     pub fit: f64,
@@ -512,11 +517,23 @@ impl Dress<'_> {
     /// What a world gets of a song's cover: (the picture behind u_art, the disc's sprite). Every world but one: the cover's
     /// square, enlarged, and the cover in the disc. The channel look: the cover as backdrop() and the badge in the disc.
     pub fn dress(&self, art: &Arc<Img>, memo: &mut Memo) -> Result<(Arc<Img>, Arc<Sprite>), String> {
-        let plain = |img: Img| Sprite { img, badge_light: 0, meter: None };
+        let wrap = self.wrap;
+        let plain = |img: Img| Sprite { img, badge_light: 0, meter: None, wrap };
         let px = self.px;
-        let cover_sprite = |memo: &mut Memo, key: &str, pic: &Img| kept(&mut memo.sprites, format!("sprite {px} {key}"), || Ok(plain(sprite(pic, px, 0.3))));
+        let cover_sprite =
+            |memo: &mut Memo, key: &str, pic: &Img| kept(&mut memo.sprites, format!("sprite {px} {wrap} {key}"), || Ok(plain(sprite(pic, px, 0.3))));
         if !self.meta.is_emblem() {
             let big = |memo: &mut Memo, key: &str, pic: &Img| kept(&mut memo.pictures, format!("big {key}"), || Ok(enlarge(&square(pic))));
+            if wrap && self.disc != Some("cover") {
+                let badge = self.disc.unwrap_or(self.badge);
+                // (Orbit: the badge is the ground, in the cover's place. Every other look keeps the cover as its picture)
+                let (key, pic) = if self.meta.on("wrap_ground") {
+                    self.the_badge(art, if badge == "waveform" { "" } else { badge }, memo)?
+                } else {
+                    self.the_cover(art, memo)?
+                };
+                return Ok((big(memo, &key, &pic)?, self.the_mark(art, badge, memo)?));
+            }
             let Some(disc) = self.disc.filter(|d| *d != "cover") else {
                 let (key, pic) = self.the_cover(art, memo)?;
                 return Ok((big(memo, &key, &pic)?, cover_sprite(memo, &key, &pic)?));
@@ -536,23 +553,23 @@ impl Dress<'_> {
             let cols = self.colors.map_or_else(|| if own { made() } else { palette(art) }, <[String]>::to_vec);
             Ok(backdrop(art, &cols, if own { 0.75 } else { 0.25 }, self.fit))
         })?;
-        let badge = match self.disc {
-            Some("cover") => {
-                let (key, pic) = self.the_cover(art, memo)?;
-                return Ok((back, cover_sprite(memo, &key, &pic)?));
-            }
-            Some("waveform") => "",
-            Some(path) => path,
-            None => self.badge,
-        };
-        let (key, mark) = self.the_badge(art, badge, memo)?;
-        let lit = self.meta.on("disc_light");
-        let play = (lit || self.meta.on("disc_meter")) && self.equalizer;
-        let sprite = kept(&mut memo.sprites, format!("sprite of {key} {px} {lit} {play}"), || {
+        if self.disc == Some("cover") {
+            let (key, pic) = self.the_cover(art, memo)?;
+            return Ok((back, cover_sprite(memo, &key, &pic)?));
+        }
+        Ok((back, self.the_mark(art, self.disc.unwrap_or(self.badge), memo)?))
+    }
+
+    /// The badge as a look with one gets it, its equalizer playing when it is to. badge: "waveform" WaveForm's, or a picture's path.
+    fn the_mark(&self, art: &Img, badge: &str, memo: &mut Memo) -> Result<Arc<Sprite>, String> {
+        let (px, wrap) = (self.px, self.wrap);
+        let (key, mark) = self.the_badge(art, if badge == "waveform" { "" } else { badge }, memo)?;
+        let lit = self.meta.on("disc_light") && !wrap;
+        let play = (lit || wrap || self.meta.on("disc_meter")) && self.equalizer;
+        kept(&mut memo.sprites, format!("sprite of {key} {px} {lit} {play} {wrap}"), || {
             let img = sprite(&mark, px, 0.0);
             let bars = play && stacked_bars(&mark);
-            Ok(Sprite { img, badge_light: if bars { 2 } else { u8::from(lit) }, meter: bars.then(|| meter_colors(&mark)) })
-        })?;
-        Ok((back, sprite))
+            Ok(Sprite { img, badge_light: if bars { 2 } else { u8::from(lit) }, meter: bars.then(|| meter_colors(&mark)), wrap })
+        })
     }
 }

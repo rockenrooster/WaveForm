@@ -10,6 +10,8 @@ use crate::np;
 
 /// Rings the shaders can be handed each frame (u_hits).
 pub const HITS: usize = 8;
+/// Kicks they can be handed (u_beats); the array's size in common.glsl must agree.
+pub const BEATS: usize = 12;
 /// A kick closer than this to the next one is drawn quicker (hit_table).
 pub const RUN_GAP: f64 = 0.25;
 /// The badge's wind-up before a beat kick in a groove or a drop: this share of that kick's swell ...
@@ -297,6 +299,17 @@ pub fn kick_push(tab: &[Row], f: &Features, song: f64) -> Vec<f32> {
             (sum / fps) as f32
         })
         .collect()
+}
+
+/// The last kicks at frame i, newest first, for a look in which each of them sets something going that takes its time (u_beats): seconds since it, how
+/// heavy it is (the camera's weight, 0..1), its number in the song, how much of its light the look has at that moment. No kick: 99 seconds.
+pub fn beats_at(tab: &[Row], i: usize, fps: usize) -> [[f32; 4]; BEATS] {
+    let mut out = [[99.0, 0.0, 0.0, 0.0]; BEATS];
+    let until = tab.partition_point(|r| r[0] <= i as f32);
+    for (row, (k, r)) in out.iter_mut().zip((0..until).rev().map(|k| (k, tab[k])).filter(|(_, r)| r[5] > 0.02)) {
+        *row = [(i as f32 - r[0]) / fps as f32, r[5], k as f32, r[1]];
+    }
+    out
 }
 
 /// What the drum hits amount to at frame i: the kick impulse (u_kick), the rows of u_hits ([HITS, 4]: seconds since the hit, its

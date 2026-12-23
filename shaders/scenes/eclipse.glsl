@@ -1,7 +1,7 @@
 /* meta
 {"title": "Eclipse", "family": "space", "roles": ["main", "drop"], "energy": 2, "mood": [0.65, 0.15], "demo_palette": "ember",
  "affinity": ["eclipse"],
- "disc": [0.0, 0.04, 0.29], "rings": ["none"], "ring_soft": 0.75,
+ "disc": [0.0, 0.04, 0.29], "wrap": 0.42, "rings": ["none"], "ring_soft": 0.75,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.42, "rim": 0.0},
  "post": {"bloom": 0.75, "threshold": 0.9}}
 */
@@ -81,6 +81,22 @@ vec4 scene(vec2 p, vec2 uv){
     // the moon: everything above is behind it
     col = mix(C_BG * 0.03, col, smoothstep(0.0, 1.5 * px, r - R));
 
+#ifdef WF_WRAP
+    // a song can have its badge laid round the moon itself: a ball then, dark but for the badge, what the sky throws back at it and the
+    // corona's light that comes round its edge
+    if (r < R + 1.5 * px){
+        float over = 0.17 + 0.03 * sin(0.11 * u_time + TAU * u_seed), beat = u_kick * u_big;
+        vec2 q = d / R;
+        Ball b = badge_ball(q * min(1.0, 0.9999 / max(length(q), 1e-4)), px / R, over, over, 0.05 * sin(0.083 * u_time + 3.0 * u_seed));
+        float maria = fbm3(b.s * 2.3 + 3.0 * u_seed), relief = fbm3(b.s * 9.0 + 1.7 * maria + 5.0 * u_seed), edge = 1.0 - b.n.z;
+        vec3 round_ = mix(C_HI, C_HOT, 0.4) * (0.35 + 0.65 * amp) * (0.4 + 0.6 * min(vol, 1.4)) * (1.0 + 0.8 * beat + 0.8 * u_impact);
+        vec3 moon = mix(C_LOW, C_HI, 0.4) * (0.010 + 0.040 * smoothstep(0.35, 0.75, maria)) * (0.55 + 0.9 * relief) * (0.5 + 0.5 * vol);
+        moon += round_ * (0.20 * pow(edge, 2.2) * (0.5 + relief) + 0.55 * pow(edge, 7.0));
+        vec3 ball = badge_laid(b, moon, round_ * 0.35 * edge, 0.78 + 0.16 * vol + 0.45 * beat + 0.5 * u_impact);
+        col = mix(ball, col, smoothstep(0.0, 1.5 * px, r - R));
+    }
+#endif
+
     // diamond ring: one bead of raw sunlight on the rim
     float ba = 0.5 * PI - TAU * progress();                      // it is the song's clock: once round the limb, clockwise from the top
     float bl = length(d - R * vec2(cos(ba), sin(ba))), bpow = 1.0 + 1.2 * u_kick * u_big + 2.5 * u_drop + 4.0 * u_impact;
@@ -91,5 +107,8 @@ vec4 scene(vec2 p, vec2 uv){
     // inside the disc the cover fades out toward its edge (the black border); outside it the alpha
     // stays 1, or the ring layer's drum rings would be hidden with it
     float art = r < u_disc.z ? smoothstep(1.0, 0.92, r / u_disc.z) : 1.0;
+#ifdef WF_WRAP
+    art = step(R + 1.5 * px, r);                                 // the badge is on the moon: nothing is laid over it
+#endif
     return vec4(col, (1.0 - 0.85 * sat(glow(bl, 0.014) * 0.45 * bpow)) * art);
 }

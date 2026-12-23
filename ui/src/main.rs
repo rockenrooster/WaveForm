@@ -1622,6 +1622,34 @@ mod screen {
         }
     }
 
+    /// The switch that lays the badge on the look's own object: only in a look that has one, off until it is switched on, the song's own, and with
+    /// it everything still fits the smallest window.
+    #[test]
+    fn the_badge_is_laid_on_the_object_only_in_looks_that_have_one() {
+        let size = Vec2::new(1180.0, 760.0);
+        let mut s = Screen::sized(app(), size);
+        s.app.info.as_mut().unwrap().visuals.iter_mut().find(|v| v.id == "ocean").unwrap().wrap = true;
+        s.app.open_colors();
+        s.settle();
+        let shown = |s: &Screen| s.named.iter().any(|(n, _, _)| n == "Lay it on the object");
+        assert!(!shown(&s), "the Default look has no object of its own");
+        (s.app.mode, s.app.picked) = (LookMode::Pick, "ocean".into());
+        s.app.colors.own.react = [Some(0.5); 4];
+        s.settle();
+        assert!(shown(&s), "Ocean has its moon");
+        for name in ["Lay it on the object", "Camera movement", "Kick brightness", "Drop flash", "Use Settings'"] {
+            let r = s.rect(name);
+            assert!(r.bottom() <= size.y - 16.0 && r.right() <= size.x - 16.0, "{name} at {r:?} is cut off in a {size:?} window");
+        }
+        s.app.colors.own.react = [None; 4];
+        s.click("Lay it on the object");
+        assert!(s.app.colors.own.wrap);
+        assert_eq!(s.app.colors.own.to_value(), Some(serde_json::json!({"wrap": true})), "saved with the song's colours");
+        assert!(!s.app.colors.own.recolors(), "it changes no colour");
+        s.click("Lay it on the object");
+        assert!(s.app.colors.own.to_value().is_none());
+    }
+
     /// The owner: the box lyrics are pasted in "is not layout responsive". It fills the Lyrics sheet down to Save and
     /// Cancel at any window size and scrolls inside, so long lyrics never push them out of the sheet.
     #[test]

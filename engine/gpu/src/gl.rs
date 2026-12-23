@@ -274,8 +274,13 @@ impl Layers {
 
     /// Two pictures drawn at once.
     pub fn pair(ctx: &Rc<Context>, w: usize, h: usize) -> Result<Layers, String> {
-        let tex = [(); 2].map(|_| Texture::new(ctx, w, h, 4, Kind::Half, None));
-        let mut l = Layers::new(ctx, w, h, 2)?;
+        Layers::of(ctx, (w, h), &[(4, Kind::Half); 2])
+    }
+
+    /// Pictures drawn at once, each of so many channels of a kind.
+    pub fn of(ctx: &Rc<Context>, (w, h): (usize, usize), kinds: &[(usize, Kind)]) -> Result<Layers, String> {
+        let tex: Vec<_> = kinds.iter().map(|&(channels, kind)| Texture::new(ctx, w, h, channels, kind, None)).collect();
+        let mut l = Layers::new(ctx, w, h, kinds.len() as u32)?;
         for (k, t) in tex.into_iter().enumerate() {
             let t = t?;
             t.clamp();
@@ -331,7 +336,16 @@ impl Layers {
         }
     }
 
-    /// What is drawn next goes here, over all of it: every channel 0, every depth the farthest.
+    /// What is drawn next goes here, over all of it.
+    pub fn draw_into(&self) {
+        // SAFETY: a complete framebuffer of this context.
+        unsafe {
+            self.ctx.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+            self.ctx.gl.viewport(0, 0, self.size.0, self.size.1);
+        }
+    }
+
+    /// The same, emptied first: every channel 0, every depth the farthest.
     pub fn clear(&self) {
         let gl = &self.ctx.gl;
         // SAFETY: binds and clears a complete framebuffer of this context.
@@ -349,7 +363,7 @@ impl Layers {
         light_of(&self.ctx.gl, self.fbo, self.size.0 as usize, self.size.1 as usize)
     }
 
-    /// Every pixel's looks averaged into `to`.
+    /// Every pixel's looks averaged into `to`; of pictures with one look a pixel, a copy.
     pub fn resolve(&self, to: &Layers) {
         let ((w, h), gl) = (self.size, &self.ctx.gl);
         // SAFETY: two complete framebuffers of one size with the same colours; `to` is only ever drawn into here.
@@ -360,6 +374,11 @@ impl Layers {
                 gl.read_buffer(k);
                 gl.draw_buffer(k);
                 gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST);
+            }
+            if self.looks.is_empty() {
+                // both are drawn into again
+                let all: Vec<u32> = (0..self.colors).map(|k| glow::COLOR_ATTACHMENT0 + k).collect();
+                gl.draw_buffers(&all);
             }
         }
     }
@@ -471,6 +490,16 @@ pub struct Program {
 impl Program {
     pub fn new(ctx: &Rc<Context>, vertex: &str, fragment: &str) -> Result<Program, String> {
         Program::built(ctx, &[(glow::VERTEX_SHADER, "vertex_shader", vertex), (glow::FRAGMENT_SHADER, "fragment_shader", fragment)], &[])
+    }
+
+    /// With a stage between the two that makes of each point what is drawn.
+    pub fn expanding(ctx: &Rc<Context>, vertex: &str, geometry: &str, fragment: &str) -> Result<Program, String> {
+        let stages = [
+            (glow::VERTEX_SHADER, "vertex_shader", vertex),
+            (glow::GEOMETRY_SHADER, "geometry_shader", geometry),
+            (glow::FRAGMENT_SHADER, "fragment_shader", fragment),
+        ];
+        Program::built(ctx, &stages, &[])
     }
 
     /// A vertex stage alone, which draws nothing: Mesh::ask has what it says in the outputs `said`.

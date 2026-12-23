@@ -1,7 +1,7 @@
 /* meta
 {"title": "Ocean", "family": "nature", "roles": ["main"], "energy": 1, "mood": [0.10, 0.30], "demo_palette": "deepsea",
  "affinity": ["sea", "ocean", "tidal", "undertow"],
- "disc": [0.0, 0.212, 0.27], "rings": ["spikes"],
+ "disc": [0.0, 0.212, 0.27], "wrap": 0.35, "rings": ["spikes"],
  "ring_fx": {"shade": 0.0, "rays": 0.6, "dust": 0.0, "shock": 0.3},
  "post": {"bloom": 0.9, "threshold": 0.75}}
 */
@@ -188,6 +188,31 @@ vec3 sky(vec3 d, bool direct, float mr){
     return c;
 }
 
+#ifdef WF_WRAP
+// The moon itself, for a song that has its badge laid round it: a ball, lit from one side, its seas and its craters under the badge.
+// q: from its middle, its radius 1.
+vec3 moonBall(vec2 q, float px){
+    float over = 0.17 + 0.03 * sin(0.10 * u_time + TAU * u_seed), hit = u_kick * u_big;
+    Ball b = badge_ball(q * min(1.0, 0.9999 / max(length(q), 1e-4)), px, over, over, 0.05 * sin(0.079 * u_time + 3.0 * u_seed));
+    vec3 l = normalize(vec3(-0.62, 0.52, 0.30));
+    float seas = smoothstep(0.40, 0.58, fbm3(b.s * 1.5 + 4.0 * u_seed)), rough = fbm3(b.s * 7.0 + 2.0);
+    // craters: bowls of three sizes, each with a lit far wall and a rim
+    float bowl = 0.0;
+    for (int i = 0; i < 3; i++){
+        vec3 g = b.s * (4.2 + 5.3 * float(i)) + 17.0 * float(i) + 9.0 * u_seed, id = floor(g), f = fract(g) - 0.5;
+        vec3 h = vec3(hash31(id), hash31(id + 31.7), hash31(id + 71.3));
+        vec3 v = f - 0.42 * (h - 0.5);
+        float rr = length(v) / (0.13 + 0.22 * h.x * h.x), in_ = smoothstep(1.15, 0.85, rr) * step(0.35, h.y);
+        bowl += in_ * (dot(v / max(length(v), 1e-3), l) * -0.55 * smoothstep(0.1, 0.9, rr) - 0.06) * (1.0 - 0.18 * float(i));
+    }
+    float day = pow(sat(0.16 + 0.95 * dot(b.n, l) + bowl * smoothstep(0.02, 0.4, dot(b.n, l) + 0.3)), 1.25), edge = 1.0 - b.n.z;
+    vec3 rock = mix(mix(C_HI, vec3(1.0), 0.40), C_MID, 0.30);
+    vec3 body = rock * mix(0.30, 0.13, seas) * (0.85 + 0.3 * rough) * (0.030 + 1.15 * day);
+    body += C_HI * (0.05 * pow(edge, 2.0) + 0.34 * pow(edge, 6.0)) * (0.7 + 0.3 * u_energy);
+    return badge_laid(b, body, mix(C_HI, vec3(1.0), 0.6) * 0.35 * day, 0.80 + 0.16 * u_energy + 0.35 * hit + 0.3 * u_impact);
+}
+#endif
+
 vec4 scene(vec2 p, vec2 uv){
     WT = 0.55 * u_flow + 100.0 * u_seed;
     float amp = (0.40 + 0.30 * u_energy + 0.12 * u_bass + 0.25 * u_drop) * (1.0 - 0.5 * u_build);   // build: the sea holds its breath
@@ -241,6 +266,13 @@ vec4 scene(vec2 p, vec2 uv){
         float house = max(abs(sh.x + 0.004) - 0.0055, max(0.0060 - sh.y, sh.y - 0.0125));       // the wheelhouse
         float mast = max(abs(sh.x + 0.004) - 0.0009, max(0.0120 - sh.y, sh.y - 0.0190));
         float boat = smoothstep(pxl, -pxl, min(hull, min(house, mast)));
+#ifdef WF_WRAP
+        float off = length(p - u_disc.xy) - u_disc.z;
+        if (off < pxl){                                                  // the badge is on the moon: no disc is laid over it
+            sk = mix(sk, moonBall((p - u_disc.xy) / u_disc.z, pxl / u_disc.z), smoothstep(pxl, -pxl, off));
+            return vec4(mix(sk, C_BG * 0.03, boat) + lamp, 0.0);
+        }
+#endif
         sk = mix(sk, C_BG * 0.03, boat);
         // The boat and its light are in front of the moon's ring: the ring is hidden where they are (alpha is
         // the ring's and the disc's visibility). It was drawn over them ("should draw in front of it").

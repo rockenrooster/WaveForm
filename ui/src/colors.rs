@@ -33,6 +33,9 @@ pub struct Own {
     /// The badge's printed equalizer plays this song's music in the Default looks (only a badge with the bars: the
     /// engine says so). Off unless turned on here: the layout is one badge's.
     pub equalizer: bool,
+    /// The badge is laid round the look's own object (the moon of an eclipse, a black hole), as on Saturn, in the looks that have one
+    /// (`Visual::wrap`).
+    pub wrap: bool,
     /// How this song's picture reacts, in REACTIONS' order, 0..2 each, in place of Settings'. None: Settings'.
     pub react: [Option<f64>; 4],
     /// How much of the cover the looks that spread it behind them show, 0..1: 0 it fills the frame (its top and bottom
@@ -53,6 +56,7 @@ impl Default for Own {
             stops: Default::default(),
             badge: None,
             equalizer: false,
+            wrap: false,
             react: [None; 4],
             fit: 0.0,
             vignette: 1.0,
@@ -71,6 +75,7 @@ impl Own {
         own.vivid = map.get("vivid").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 2.0);
         own.badge = map.get("badge").and_then(Value::as_str).map(str::trim).filter(|b| !b.is_empty()).map(str::to_string);
         own.equalizer = map.get("equalizer").and_then(Value::as_bool).unwrap_or(false);
+        own.wrap = map.get("wrap").and_then(Value::as_bool).unwrap_or(false);
         own.fit = map.get("fit").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 1.0);
         own.vignette = map.get("vignette").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 2.0);
         own.brightness = map.get("brightness").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 2.0);
@@ -87,10 +92,10 @@ impl Own {
         own
     }
 
-    /// The song has colours of its own (or its own badge): not only its own reactions, its badge's equalizer, or its
-    /// cover's fit, vignette and brightness.
+    /// The song has colours of its own (or its own badge): not only its own reactions, its badge's equalizer or where that lies, or
+    /// its cover's fit, vignette and brightness.
     pub fn recolors(&self) -> bool {
-        Own { react: [None; 4], equalizer: false, fit: 0.0, vignette: 1.0, brightness: 1.0, ..self.clone() } != Own::default()
+        Own { react: [None; 4], equalizer: false, wrap: false, fit: 0.0, vignette: 1.0, brightness: 1.0, ..self.clone() } != Own::default()
     }
 
     /// The song's cover fills the picture its own way or has its own brightness, or its vignette is its own.
@@ -120,6 +125,9 @@ impl Own {
         }
         if self.equalizer {
             map.insert("equalizer".into(), json!(true));
+        }
+        if self.wrap {
+            map.insert("wrap".into(), json!(true));
         }
         let react: Map<String, Value> = REACTIONS.iter().zip(self.react).filter_map(|((key, ..), v)| Some((key.to_string(), json!(round2(v?))))).collect();
         if !react.is_empty() {

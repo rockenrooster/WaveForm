@@ -13,7 +13,7 @@ use waveform_core::analysis::{frame_at, ms_of};
 use waveform_core::colors::{self, Tuning};
 use waveform_core::scenes::Meta;
 use waveform_core::{cache, config, difflib, mood, motion, np};
-use waveform_gpu::{Engine, React, Scene, Shot, cover_px};
+use waveform_gpu::{Engine, React, Scene, Shot, badge_px};
 use waveform_image::cover::{self, Dress, Memo, Sprite};
 use waveform_image::file;
 use waveform_image::pil::Img;
@@ -153,16 +153,18 @@ impl Song {
             let (name, cols) = self.colors(root, world, ask)?;
             (name, Some(cols))
         };
+        let wrap = world.on("wrapped") || own.is_some_and(|t| t.wrap) && world.on("wrap");
         let dress = Dress {
             root,
             meta: world,
             palette: &name,
-            px: cover_px(h, discs),
+            px: badge_px(h, discs, world, wrap),
             colors: cols.as_deref(),
             badge: cfg["look"]["badge"].as_str().unwrap_or(""),
             tuned,
             disc: own.and_then(|t| t.badge.as_deref()),
-            equalizer: own.is_some_and(|t| t.equalizer) && world.is_emblem(),
+            equalizer: own.is_some_and(|t| t.equalizer) && (world.is_emblem() || wrap),
+            wrap,
             fit: if world.is_emblem() { colors::framing(own).0 } else { 0.0 },
             badge_recolor: cfg["look"]["badge_recolor"].as_bool().unwrap_or(true),
             cover_recolor: cfg["look"]["cover_recolor"].as_bool().unwrap_or(false),

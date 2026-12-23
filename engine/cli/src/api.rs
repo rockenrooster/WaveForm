@@ -280,7 +280,8 @@ fn info(root: &Path) -> Result<i32, String> {
             order,
             &m.id,
             json!({"id": m.id, "title": m.str("title"), "kind": kind, "family": m.str("family"), "rings": scenes::disc_spec(root, m)?.1, "energy": m.get("energy"),
-                   "emblem": m.is_emblem(), "backdrop": m.on("backdrop")}), // backdrop: spreads the cover behind it, so a song's own fit shows
+                   "emblem": m.is_emblem(), "backdrop": m.on("backdrop"), // backdrop: spreads the cover behind it, so a song's own fit shows
+                   "wrap": m.on("wrap") && !m.on("wrapped")}), // it can lay the badge round its own body (a song's own "wrap")
         ));
     }
     visuals.sort_by_key(|v| (v.0, v.1));

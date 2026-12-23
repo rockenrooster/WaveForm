@@ -1,6 +1,6 @@
 /* meta
 {"title":"Gargantua","family":"space","roles":["main"],"energy":2,"mood":[0.12,0.10],
- "cover":"world","rings":["none"],"demo_palette":"ember",
+ "cover":"world","wrap":0.62,"rings":["none"],"demo_palette":"ember",
  "clock":[0.48,0.065,0.61],"ring_hold":3.6,"soft_rise":0.18,
  "ring_fx":{"shade":0.0,"rays":0.0,"dust":0.0,"shock":0.0,"rim":0.0},
  "post":{"bloom":0.44,"threshold":0.77,"vignette":0.29,"ca":0.095,"grain":0.42,
@@ -372,6 +372,25 @@ float hum(float turn){
     return (pair.x+pair.y)/16.0;
 }
 
+#ifdef WF_WRAP
+// The horizon as a ball, for a song that has its badge laid round it, its middle on the ball's middle (the owner: the gas "can obscure the
+// middle of the badge a bit that is fine"). It leans with the disk, and thin red veils of infalling light still slide over it.
+vec3 horizon(vec2 q, float tilt, float px, Light L){
+    const float R=0.945;
+    float over=atan(tilt), turn=0.05*sin(0.067*u_clock+2.0*u_seed);
+    vec2 at=q/R;
+    float r=length(at);
+    if(r>1.0+px) return vec3(0.0);
+    Ball b=badge_ball(at*min(1.0,0.9999/max(r,0.0001)),px/R,over,over,turn);
+    float edge=1.0-b.n.z;
+    float veil=fbm3(vec3(b.s.xy*vec2(1.7,6.5),0.05*u_clock)+2.6*u_seed+0.8*b.s.z);
+    vec3 ground=L.flame*(0.030*sq(sq(veil))+0.26*pow(edge,3.6)*(0.4+0.9*veil));
+    float strong=0.62+0.20*u_energy+0.42*drum()+0.55*u_impact;
+    vec3 c=badge_laid(b,ground,L.flame*0.30*edge,strong*(0.80+0.34*veil));
+    return c*(1.0-smoothstep(1.0-px,1.0+px,r));
+}
+#endif
+
 vec3 lens(vec2 p, View eye, Light L){
     vec2 center=eye.center;
     float scale=eye.scale, roll=eye.roll, tilt=eye.tilt;
@@ -394,6 +413,9 @@ vec3 lens(vec2 p, View eye, Light L){
     az/=max(length(az),1e-6);
     float f1=fwidth(r1)/max(0.60,r1), f2=fwidth(r2)/max(0.60,r2);
     vec3 c=sky(p,p-center,b,L);
+#ifdef WF_WRAP
+    if(b<0.96) c=horizon(q/scale,tilt,px,L);
+#endif
     vec4 second=plasma(r2,-az,dir,b,f2,px,true,L);
     c=c*(1.0-second.a)+second.rgb;
     // Near-critical light winds all the way around the shadow.

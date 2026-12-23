@@ -841,6 +841,24 @@ What it was until then, the cover's disc as the planet:
   - Two or three small moons orbit, each pulsing with a band.
 - Quiet: a still, elegant planet. Drop: the rims shake, waves chase each other.
 
+**pressure** and **faultline**, since the night of 2026-12-22 (the owner of the drafts before: "Both faultline and pressure need to be reworked. I kind of like
+Faultline, but it is so big and busy, also needs a bit more viscosity", then "Pressure too"). What they were went from edge to edge, in needles, hairlines and lightning.
+- One thing in a dark picture, with room round it. Pressure: a pool. Faultline: a seam that ends well inside the frame. No crack, spark or needle beside it.
+- What moves is thick: a simulated liquid (`syrup()`), up within three frames of the sound, a second to sink. Round tops, no points. The exact answer to the sound is
+  one thin bright line in each: the wave itself.
+- The build and the drop are what the stuff does: the pool draws together into a bead and is let go; the seam is a taut hair and is pulled open, and the
+  film between its lips stretches, tears and leaves a few strands. The strands keep to the sides, the cover stays free.
+- The cover is a thing in the room (a picture on the wall and in the metal; what lies behind the glass), whole and readable, not a backdrop as wide as the frame.
+
+**revolution** (the owner: "the badge should stay flat in the center of the record, filling up the whole center with the wave form spectrum data showing as the
+border and should start a tad farther back to show the full needle"). The badge is the label: flat, upright for whoever looks, its border the wave's two lines and a crown
+of bars that leans outwards, so it reads from above and from the land. Every shot has the badge or the needle in it; which of them is in focus is part of the shot.
+
+**volcano** (the owner: "pull over the volcano look, I want you to FULLY remaster it like we did with Saturn", "replace bird with volcano explosion", "too specific to
+wings/bird songs"). A mountain and its moon, the cover, on either side of the middle, a bay before them that mirrors both. The mountain is black rock; all light is the lava's, the
+fountain's and the moon's. Ash is grey: half the colour is taken out of what falls on it, or a gold cover's fire under a blue cover's moon makes it pink. Sparks are drawn as long as
+a photograph by night has them. The drop's ring of light in the air is a breath, not a line.
+
 **stage**, **abyss**, **ferris** (retired in round 3). Files kept as `_stage.glsl`, `_abyss.glsl`
 and `_ferris.glsl`.
 

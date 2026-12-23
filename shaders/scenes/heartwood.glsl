@@ -2,6 +2,7 @@
 {"title": "Heartwood", "family": "nature", "roles": ["pick"], "energy": 2, "mood": [0.48, 0.52],
  "demo_palette": "royal", "affinity": ["tree"],
  "disc": [0.0, -0.20, 0.28], "rings": ["none"], "solid": "heartwood", "particles": 22724,
+ "lens": ["depth", "focus", "streaks"], "sim": {"size": [320, 320], "rate": 240},
  "clock": [0.30, 0.45, 1.0], "hit_soft": 0.3, "ring_soft": 0.6, "soft_rise": 0.16,
  "ring_fx": {"shade": 0.0, "rays": 0.0, "dust": 0.0, "shock": 0.0, "rim": 0.0, "pulse": 0.8},
  "post": {"bloom": 0.66, "threshold": 0.70, "vignette": 0.42, "ca": 0.16, "grain": 0.45, "punch": 0.30, "punch_impact": 0.45, "flash": 0.07}}
@@ -14,7 +15,8 @@
 //   notes        light in the cracks of the bark: it leaves the seed when a note is played and runs out along the wood of its own pitch, and
 //                the boughs lift with it
 //   the wave     goes out from the seed over the water as rings, the left channel to the left, the right one to the right
-//   kicks        the seed's glow, and a swell that runs out over the lake and shakes all that is mirrored in it
+//   kicks        the seed's glow, and it dips in the water: a swell runs out over the lake and shakes all that is mirrored in it. The lake is real
+//                water (sim.glsl): its rings meet, go through each other and come back from the seed; dew falls into it from the boughs
 //   memory       every blossom is a note that was played: it opens then, at that pitch and as large as it was loud, and lights up again
 //                whenever its pitch sounds. So each song grows its own tree, and no other song's
 //   the song     how big the tree is, a loud minute more than a quiet one; one small light climbs from the seed to the crown's top, there at
@@ -26,7 +28,8 @@
 //
 // The tree is grown once a seed and what the song does to it worked out once a song (core/heartwood.rs; meta "solid", docs/SCENES.md 1d).
 // Here: how it stands and moves at any moment (living), bark and petals (the WF_SOLID_FRAGMENT stage), the night, the lake and what is
-// mirrored in it (scene), and the lights too small to be things: sap, the blossoms' hearts, fireflies (the WF_VERTEX stage).
+// mirrored in it (scene), and the lights too small to be things: sap, the blossoms' hearts, fireflies (the WF_VERTEX stage), which the wood
+// hides by itself and a lens makes discs of near us (meta "lens").
 
 float sq(float x){ return x * x; }
 float bell(float x){ return exp(-x * x); }
@@ -84,6 +87,35 @@ float homeward(float along, float dice){                                       /
     float x = fract(1.5 * along + 0.85 * u_time + dice);
     return 0.65 * sqrt(u_build) * u_build * sq(sq(sq(x))) * smoothstep(1.0, 0.93, x);
 }
+
+// ------------------------------------------------------------------------------------------------ the water
+const vec2 POND = vec2(4.8, 4.8), AMID = vec2(0.0, 0.8);  // what the simulation covers of the lake (x, z), and its middle
+#ifdef WF_SIM
+void tick(ivec2 c, out vec4 a, out vec4 b){
+    b = vec4(0.0);
+    vec2 u = (vec2(c) + 0.5) * u_sim_size.zw - 0.5, w = u * POND + AMID, d = w - vec2(0.0, NEAR);
+    float r = length(d), push = 0.0, age = u_drop_age + u_late;
+    if(r < SEED * 0.80){ a = vec4(0.0); return; }
+    float rim = bell((r - SEED * 0.98) / 0.045);
+    for(int k = 0; k < 3; k++){                           // a kick: the seed dips, and what it pushes aside runs out
+        float t = u_beats[k].x + u_late;
+        if(t >= 0.0 && t < 0.13) push += 7.5 * u_beats[k].y * (0.25 + 0.75 * u_big) * rim * sin(TAU * t / 0.13);
+    }
+    if(age >= 0.0 && age < 0.20) push += 20.0 * rim * sin(TAU * age / 0.20);
+    wf_ear = d.x < 0.0 ? -1.0 : 1.0;                      // the bass moves it too, the left channel's on the left
+    push += 2.2 * rim * (specSoft(0.09, 0.0, 1.0) - specSoft(0.09, 0.035, 1.5)) * smoothstep(0.02, 0.10, abs(d.x));
+    for(int k = 0; k < 5; k++){                           // dew from the boughs, a drop now and then, each place in its own time
+        float every = 2.3 + 0.9 * float(k), t = u_time + 1.7 * float(k), n = floor(t / every);
+        vec3 h = hash33(vec3(k, n, 71.0));
+        vec2 to = w - vec2(0.0, NEAR) - (0.38 + 0.75 * h.y) * vec2(cos(TAU * h.x), sin(TAU * h.x));
+        t -= n * every;
+        if(h.z < 0.55 && t < 0.035) push -= 85.0 * bell(length(to) / 0.024);
+    }
+    push += 3.0 * sq(u_build) * sin(TAU * 8.0 * u_time) * sin(19.0 * w.x + 2.0 * sin(5.0 * w.y)) * sin(21.0 * w.y + 1.7 * sin(4.0 * w.x));     // before a drop it trembles
+    vec2 e = abs(u), h = water(c, 58.0, 26.0, 0.50 + 9.0 * smoothstep(0.40, 0.5, max(e.x, e.y)), push);
+    a = vec4(h, 0.0, 0.0);
+}
+#endif
 
 // ------------------------------------------------------------------------------------------------ how it stands
 // Where a place of the tree is now: it grows out of the seed's upper rim, its boughs lift with their own notes, the wind goes through it, and
@@ -268,7 +300,7 @@ void main(){
 }
 #endif
 
-#if !defined(WF_SOLID_VERTEX) && !defined(WF_SOLID_FRAGMENT) && !defined(WF_VERTEX)
+#if !defined(WF_SOLID_VERTEX) && !defined(WF_SOLID_FRAGMENT) && !defined(WF_VERTEX) && !defined(WF_SIM)
 // ------------------------------------------------------------------------------------------------ the night
 // The sky takes the cover's own light, far out of focus, brightest over the water behind the crown. A song's own fit and brightness of the
 // cover hold here too. Without a cover the look's colours stand in for it.
@@ -320,18 +352,15 @@ float smoothWave(float at, bool right){                                        /
 }
 // How the water stands at w (x, z), `fine`: how much of it a pixel holds along z. A kick's swell runs out from the seed, the sound wave
 // itself rides on it as rings, and there is always a little wind.
-float swell(float r){
-    float age = max(r - SEED, 0.0) / 0.62;
-    return sat(specSoft(0.07, age / 4.267, 1.6) - specSoft(0.07, (age + 0.11) / 4.267, 1.6)) * exp(-0.75 * age) * (0.35 + 0.65 * u_big);
-}
 float rings(float r, bool right){ return smoothWave(0.5 + 0.40 * (r - SEED) / 1.1, right) * smoothstep(0.0, 0.10, r - SEED) * exp(-2.6 * max(r - SEED, 0.0)) * (0.35 + 0.65 * sat(u_loud)); }
 vec2 slopes(vec2 w, float fine, out float crest){
     vec2 d = w - vec2(0.0, NEAR), dir = d / max(length(d), 1e-3);
     float r = length(d), e = 0.012 + 0.5 * fine;
     bool right = d.x > 0.0;
-    float big = (swell(r + e) - swell(r - e)) / (2.0 * e), small = (rings(r + e, right) - rings(r - e, right)) / (2.0 * e);
-    crest = swell(r) + 0.6 * abs(rings(r, right));
-    vec2 s = dir * (0.020 * big + 0.017 * small * smoothstep(0.10, 0.02, fine));
+    float small = (rings(r + e, right) - rings(r - e, right)) / (2.0 * e);
+    vec4 deep = swell((w - AMID) / POND + 0.5);           // the water itself (sim.glsl)
+    crest = 7.0 * max(deep.x, 0.0) + 0.6 * abs(rings(r, right));
+    vec2 s = clamp(0.55 * deep.yz / POND, -0.16, 0.16) * smoothstep(0.16, 0.03, fine) + dir * 0.017 * small * smoothstep(0.10, 0.02, fine);
     float t = 0.22 * u_clock, blow = 0.35 + 0.65 * BLOWS;
     vec3 a = vec3(w * vec2(2.1, 3.4) + t, 0.4 * t), b = vec3(w * vec2(6.0, 10.0) - 1.7 * t, 1.1 * t);
     s += blow * 0.020 * (vec2(tnoise(a), tnoise(a + 5.3)) - 0.5) * smoothstep(0.5, 0.1, 1.2 * fine);
@@ -414,6 +443,10 @@ vec4 scene(vec2 p, vec2 uv){
     float r = length(q), R = u_disc.z, away = max(r - R, 0.0) / ZOOM, b = beating();
     float before = s.a * over * smoothstep(0.0, 0.012, (EYE - NEAR) / EYE - (z.a > 0.0 ? z.x / z.a : 9.0));               // what stands before it: the roots that hold it
     col += warm() * (0.40 * exp(-away / 0.014) + 0.070 * exp(-away / 0.070) + 0.028 * exp(-away / 0.26)) * b * mix(1.0, 0.20, before) * smoothstep(-0.02, 0.02, p.y - WATER + 0.10);
+    // how far off what stands here is, and how sharp: the tree is in focus, the near water and the far shore are not quite
+    float wood = z.a > 0.5 ? z.x / z.a : 1e3, k = h < 0.0 ? ZOOM * HIGH / max(-h, 1e-4) : 1e3;
+    wf_depth = over > 0.5 ? min(wood, k) : k;
+    wf_blur = s.a * over > 0.5 ? 0.0 : clamp(defocus(min(k, 60.0), 1.0, 0.0065), -0.018, 0.0045);
     return vec4(max(col, 0.0), 1.0 - before);
 }
 #endif
@@ -435,9 +468,10 @@ bool hidden(vec2 p, float W){                              // does wood or a pet
 }
 // How the swell throws what is mirrored at a place of the water, in the picture.
 vec2 shaken(vec2 w){
-    float r = length(w - vec2(0.0, NEAR)), age = max(r - SEED, 0.0) / 0.62, t = 0.22 * u_clock;
-    float s = sat(specSoft(0.07, age / 4.267, 1.6) - specSoft(0.07, (age + 0.11) / 4.267, 1.6)) * exp(-0.75 * age) * (0.35 + 0.65 * u_big);
-    return ZOOM * vec2(0.010 * (tnoise(vec3(w * vec2(2.1, 3.4) + t, 0.4 * t)) - 0.5), 0.05 * s + 0.05 * (tnoise(vec3(w * vec2(6.0, 10.0) - 1.7 * t, 1.1 * t)) - 0.5));
+    float t = 0.22 * u_clock;
+    vec2 at = (w - AMID) / POND + 0.5, e = vec2(0.0, 1.5 * u_sim_size.w);
+    float s = clamp((held(at + e).x - held(at - e).x) / (2.0 * e.y * POND.y), -0.08, 0.08);
+    return ZOOM * vec2(0.010 * (tnoise(vec3(w * vec2(2.1, 3.4) + t, 0.4 * t)) - 0.5), 1.1 * s + 0.05 * (tnoise(vec3(w * vec2(6.0, 10.0) - 1.7 * t, 1.1 * t)) - 0.5));
 }
 bool behindSeed(vec2 p, float W){ return length(p - u_disc.xy) < u_disc.z && W > (EYE - NEAR) / EYE; }
 
@@ -453,7 +487,8 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         float f = pitch(q.y), s = sap(f, q.w) + 0.9 * climbing(q.w);
         vec3 P = living(q.xyz + 0.012 * (hash33(vec3(id, 9, 18)) - 0.5), f, q.w);
         p = lens(P, W);
-        if(s < 0.02 || hidden(p, W) || behindSeed(p, W)) return;
+        wf_depth = W - 0.006; wf_soft = 0.004;
+        if(s < 0.02 || behindSeed(p, W)) return;
         radius = ZOOM * (0.0011 + 0.0011 * h.y) / W;
         light = mix(ink(f), vec3(1.0), 0.45) * 1.25 * s * (0.4 + 0.6 * h.z) * (1.0 - 0.7 * u_build);
     } else if(id < HEARTS){
@@ -493,9 +528,10 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         vec3 h = hash33(vec3(id, 3, 23));
         float t = u_time * (0.5 + 0.7 * h.z) + h.x * 9.0, a = TAU * h.x + 0.05 * floor(t), r = SEED * 0.9 + 1.7 * h.y * h.y;
         vec2 w = vec2(0.0, NEAR) + r * vec2(cos(a), sin(a));
-        float age = max(r - SEED, 0.0) / 0.62, on = sat(specSoft(0.07, age / 4.267, 1.6) - specSoft(0.07, (age + 0.11) / 4.267, 1.6));
+        float age = max(r - SEED, 0.0) / 0.62, on = sat(9.0 * held((w - AMID) / POND + 0.5).x);
         p = lens(vec3(w.x, 0.001, w.y), W);
-        if(hidden(p, W) || length(p - u_disc.xy) < u_disc.z) return;
+        wf_depth = W - 0.006; wf_soft = 0.004;
+        if(length(p - u_disc.xy) < u_disc.z) return;
         radius = ZOOM * 0.0012 / W;
         light = warm() * (0.10 * beating() + 1.6 * on * u_big) * sq(sq(sin(PI * fract(t)))) * exp(-1.5 * r) * smoothstep(-0.35, 0.5, cos(a - 0.5 * PI) + 0.5);
     } else {
@@ -505,9 +541,11 @@ void particle(int id, out vec2 p, out float radius, out vec3 light){
         vec3 q = vec3((h.x * 2.0 - 1.0) * 1.9, 0.03 + 1.05 * h.y * h.y, (h.z * 2.0 - 1.0) * 1.5);
         q += 0.10 * vec3(sin(t * (5.0 + 7.0 * g.x) + TAU * g.y), 0.6 * sin(t * (4.0 + 6.0 * g.y) + TAU * g.z), cos(t * (5.0 + 5.0 * g.z) + TAU * g.x));
         p = lens(q, W);
-        if(hidden(p, W) || behindSeed(p, W)) return;
+        wf_depth = W - 0.006; wf_soft = 0.004;
+        wf_blur = defocus(W, 1.0, 0.026);
+        if(behindSeed(p, W)) return;
         float blink = sq(sq(sat(0.35 + 0.75 * sin(u_time * (0.5 + 0.8 * g.z) + TAU * g.x))));
-        radius = ZOOM * 0.0013 / W + 0.0016 * smoothstep(0.86, 0.72, W);
+        radius = ZOOM * 0.0017 / W;
         light = mix(warm(), dye(C_HOT), 0.4) * blink * (0.05 + 0.16 * u_energy + 0.3 * sq(specSoft(0.55 + 0.4 * g.y, 0.3 * h.x / 4.267, 2.0))) * (1.0 - 0.5 * u_build);
     }
 }

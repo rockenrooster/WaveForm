@@ -11,7 +11,7 @@ use waveform_core::analysis::{N_BANDS, synth_song};
 use waveform_core::colors::{self, hex_to_linear};
 use waveform_core::rng::Pcg64;
 use waveform_core::{scenes, voltage};
-use waveform_gpu::{Engine, React, Scene, Shot, cover_px};
+use waveform_gpu::{Engine, React, Scene, Shot, badge_px, cover_px};
 use waveform_image::cover::{self, Dress, Memo, Sprite};
 use waveform_image::file;
 use waveform_image::pil::Img;
@@ -146,7 +146,7 @@ fn the_cover_sits_in_the_disc_and_nowhere_else() {
     let (mut t, mut ring) = (eng.load("_disctest").unwrap(), eng.load("circle_bars").unwrap());
     let red = flat([255, 0, 0], 64);
     eng.set_art(&red).unwrap();
-    eng.set_cover(Some(&Sprite { img: cover::sprite(&red, cover_px(360, &[t.disc]), 0.3), badge_light: 0, meter: None })).unwrap();
+    eng.set_cover(Some(&Sprite { img: cover::sprite(&red, cover_px(360, &[t.disc]), 0.3), badge_light: 0, meter: None, wrap: false })).unwrap();
     let px = frame(&mut eng, &f, 21 * 30, &mut t, Some(&mut ring), &pal, 0.5);
     let red_at = |x, y| matches!(px.at(x, y), [r, g, b] if r > 150.0 && g < 90.0 && b < 90.0);
     assert!(red_at(0.40, 0.20) && red_at(0.45, 0.30), "the cover must sit at the disc: {:?}", px.at(0.40, 0.20));
@@ -173,17 +173,23 @@ fn printed(ground: u8, bank: u8) -> Img {
 
 /// The sprite a look gets with this badge picture in its middle.
 fn with_badge(scene: &Scene, picture: &Path, h: usize, equalizer: bool) -> Arc<Sprite> {
+    laid(scene, picture, h, equalizer, false)
+}
+
+/// The same, laid round the look's own body when `wrap` says so.
+fn laid(scene: &Scene, picture: &Path, h: usize, equalizer: bool, wrap: bool) -> Arc<Sprite> {
     let path = picture.to_string_lossy();
     let dress = Dress {
         root: &ROOT,
         meta: &scene.meta,
         palette: "emblem",
-        px: cover_px(h, &[scene.disc]),
+        px: badge_px(h, &[scene.disc], &scene.meta, wrap),
         colors: None,
         badge: "",
         tuned: false,
         disc: Some(&path),
         equalizer,
+        wrap,
         fit: 0.0,
         badge_recolor: true,
         cover_recolor: false,
@@ -521,6 +527,50 @@ fn saturns_badge_lies_on_the_globe_and_plays() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A song's badge laid round the look's own object (the owner: "the badge laid on the object like saturn as a new option in appearance"): it is on it,
+/// nothing is laid over it a second time, and its bars play there. Without the choice the look is the look it was, to the bit.
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_badge_is_laid_on_the_looks_own_object() {
+    let _card = alone();
+    let (w, h, pal) = (640usize, 360usize, palette("static"));
+    let dir = std::env::temp_dir().join(format!("waveform-laid-{}", std::process::id()));
+    let badge = dir.join("badge.png");
+    file::save(&badge, &printed(0, 200)).unwrap();
+    let mut eng = engine(w, h, 1);
+    eng.react = React { camera: 0.0, voice: 0.0, ..React::default() };
+    let man = scenes::manifest(&ROOT).unwrap();
+    let mut f = song(30);
+    for m in man.0.iter().filter(|m| m.on("wrap")) {
+        let id = m.id.as_str();
+        let (mut look, mut ring) = (eng.load(id).unwrap(), eng.load("circle_none").unwrap());
+        let mut shot = |eng: &mut Engine, level: f32| {
+            let heard = Arc::make_mut(&mut f.heard);
+            heard.spec = vec![level; N_BANDS * heard.n_out];
+            f.id += 1 << 40;
+            let shown = frame(eng, &f, 21 * 30, &mut look, Some(&mut ring), &pal, 0.37);
+            (shown, look.light(), eng.disc)
+        };
+        let (flat_, round) = (with_badge(&eng.load(id).unwrap(), &badge, h, true), laid(&eng.load(id).unwrap(), &badge, h, true, true));
+        assert!(round.wrap && round.badge_light == 2 && !flat_.wrap, "{id}");
+        eng.set_cover(Some(&flat_)).unwrap();
+        let before = shot(&mut eng, 0.0).0;
+        eng.set_cover(Some(&round)).unwrap();
+        let ((dark, seen, [x0, y0, r]), (lit, ..)) = (shot(&mut eng, 0.0), shot(&mut eng, 1.0));
+        let left = (0..seen.len()).filter(|&k| (dark.place(k).0 - x0).hypot(dark.place(k).1 - y0) < 0.9 * r && seen[k][3] > 0.02).count();
+        assert_eq!(left, 0, "{id}: a disc would be laid over the badge");
+        // The bars: over the middle of the object. (Orbit's ground has them low in the picture.)
+        let (from, to) = if id == "orbit" { (-1.0, -0.35) } else { (y0 + 0.02, y0 + 0.5) };
+        let bank = |p: &Picture| p.mean(|x, y| (x - x0).abs() < 0.30 && (from..to).contains(&y));
+        let plays = bank(&lit) - bank(&dark);
+        println!("{id}: the bars add {plays:.1}");
+        assert!(plays > 8.0, "{id}: the badge's bars do not play on it: {plays:.1}");
+        eng.set_cover(Some(&flat_)).unwrap();
+        assert!(before.px == shot(&mut eng, 0.0).0.px, "{id}: without the choice it must be the look it was");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Heartwood's tree stands in more and more of the picture as the song goes on, and what it is on a frame does not depend on the frame drawn
 /// before it: a still and a video show the same tree.
 #[test]
@@ -568,6 +618,7 @@ fn the_channel_look_shows_the_badge() {
         tuned: false,
         disc: None,
         equalizer: false,
+        wrap: false,
         fit: colors::framing(None).0,
         badge_recolor: true,
         cover_recolor: false,

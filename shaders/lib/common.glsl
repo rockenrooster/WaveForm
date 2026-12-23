@@ -13,6 +13,20 @@
 //
 // Tone mapping, bloom, vignette, grain, fades and the title overlay are NOT a scene's job.
 
+#ifdef WF_LENS                          // looks with a lens (meta "lens", docs/SCENES.md section 1e). scene() says these of the pixel it is asked
+                                       // about, particle() of its point; what is left alone stays as it is here:
+const float WF_BLUR_MOST = 0.12;
+float wf_depth = 1e9;                  // "depth": how far off it is, in any measure as long as it is one. A point behind what scene() shows is hidden
+float wf_soft = 0.0;                   // ... over this much of that measure (0: a little of its distance)
+float wf_blur = 0.0;                   // "focus": how far out of focus it is, the radius of its blur in p units (at most WF_BLUR_MOST); < 0 before the
+                                       // focus. defocus() has a lens' own
+vec2  wf_sweep = vec2(0.0);            // "sweep": how fast it goes over the picture, p units a second. What lies between two sub-samples is filled in
+float wf_shift = 0.0;                  // ("streaks": the engine asks particle() twice, this many seconds off the sub-sample's moment, and draws its way)
+uniform float u_step;                  // the seconds of the shutter a sub-sample stands for. wf_shift / u_step is -0.5, then 0.5: for a way as long as a look wants it
+// Out of focus as a lens has it: nothing at focus, strength for what is endlessly far, more and more the nearer it comes before it.
+float defocus(float far_, float focus, float strength){ return clamp(strength * (1.0 - focus / max(far_, 1e-4)), -WF_BLUR_MOST, WF_BLUR_MOST); }
+#endif
+
 uniform vec2  u_res;
 uniform float u_time;      // seconds since song start (sub-frame accurate under motion blur)
 uniform float u_dt;        // seconds per frame
@@ -58,6 +72,8 @@ uniform float u_soft;                  // the song: 0 punchy .. 1 calm (gl.song_
 uniform vec4 u_discharge[43];          // Voltage only: what the music does to its arcs, its sky and its notes, worked out a song ahead (stviz/voltage.py timeline)
 uniform vec4 u_struck[2];              // the last kick, and the last snare, clap or stab: its number, its age in seconds, how hard it was, the volume it landed
                                        // in, 0..1 (rows 2 and 3 of core/voltage.rs)
+uniform vec4 u_beats[12];              // the last kicks, newest first: x seconds since it, y how heavy it is (0..1), z its number in the song, w how much of its
+                                       // light there is (motion::beats_at). For what a kick sets going and that takes its time
 uniform float u_drop_age;              // seconds since the last drop began, a soft one too; 99 before the first
 // The whole song, for a look that remembers it or knows what comes: worked out once a song when a look reads the texture.
 uniform sampler2D u_memory;            // x: pitch, as spec()'s; y: how far the song had grown. r: the loudest that pitch was there (core/growth.rs; Heartwood)
@@ -66,7 +82,7 @@ uniform sampler2D u_land;              // the song as a strip: x the pitch, y th
                                        // channel, a how intense (core/record.rs; Revolution)
 uniform vec4  u_spin;                  // turns played, their pace a second, the turns the song has, seconds a turn takes
 uniform vec4  u_eye[7];                // a camera flown by a plan of the whole song (core/flight.rs): 0 where it is, w its focal length; 2 the way it looks,
-                                       // w how high it is, 0..1; 4 what is up, w how far ahead the cover hangs; each followed by its pace a second;
+                                       // w how high it is, 0..1; 4 what is up, w how far ahead is in focus; each followed by its pace a second;
                                        // 6 what is up when the song is over (x, z)
 uniform sampler2D u_spec;              // x: 30 Hz..16 kHz log, y: age, 0 = now .. 1 = 4.27 s ago. r: how loud, both channels; g: how much louder the
                                        // right one is than the left, 128 of 255: the same. Read it with spec(), specAt(), specSoft() or specTex()
@@ -75,6 +91,8 @@ uniform sampler2D u_prev;              // feedback scenes only: this scene's pre
 uniform sampler2D u_art;               // the album cover's centre square (sRGB); use disc_art()
 uniform float     u_has_art;           // 0 when no art was supplied
 uniform sampler3D u_noise;             // 64^3 random rgba, tiling
+uniform sampler3D u_billow;            // 128^3, tiling, mipmapped: what smoke and clouds are made of (core/billow.rs). r soft masses with round heads, g heads
+                                       // on heads, b the same twice as fine, a soft noise
 uniform sampler2D u_ring;              // worlds only: this frame's ring layer (rgb light, a cover); use ring_light()
 uniform float u_cover_fit;             // the song's own: how much of the cover a look that spreads it behind shows, 0 it fills the
                                        // frame's width (as the looks were made) .. 1 the whole cover (cover.framing); cover_stage reads it
@@ -483,6 +501,9 @@ float meterHeight(float col, float lower){
 // The red channel retains the original badge. Green and blue add light
 // in the badge's two ink colours. The backplate covers the old print even
 // with every LED off, without changing the wordmark or the outer artwork.
+#if defined(WF_WRAP) || defined(WF_LENS)
+float wf_meter_px = 0.0;                 // a pixel's size in the badge's own space, where it is not laid at u_disc
+#endif
 vec3 meter(vec2 q, float gain){
     float lower = step(q.y, 0.0);
     float x = abs(q.x), y = abs(q.y);
@@ -543,6 +564,9 @@ vec3 meter(vec2 q, float gain){
     // the level stands in comes on as a whole, so a bar grows smoothly.
     float fill = smoothstep(0.0, 1.0, height - row);
     float px = 2.0 / (u_res.y * u_disc.z);
+#if defined(WF_WRAP) || defined(WF_LENS)
+    if(wf_meter_px > 0.0) px = wf_meter_px;
+#endif
     vec2 edge = (M_LED - abs(cell)) * vec2(M_PITCH, M_STEP);
     vec2 coverage = sat(edge / px + 0.5);
     // In a small picture a row is a pixel or two. Draw the column whole
@@ -571,4 +595,49 @@ vec4 badge_print(vec2 q, float px){
     vec4 c = textureLod(u_sprite, 0.5 + 0.5 * u_sprite_k * vec2(q.x, -q.y), max(0.0, log2(0.5 * u_sprite_k * px * float(textureSize(u_sprite, 0).x))));
     if(u_badge_light == 2){ vec3 m = meter(q, 1.0); c.rgb = c.rgb * m.r + u_ink_left * m.g + u_ink_right * m.b; }
     return vec4(pow(max(c.rgb, vec3(0.0)), vec3(2.2)), c.a);
+}
+
+// ---------------------------------------------------------------- the badge laid round a ball
+// For a look whose meta says how large a badge would be on a body of its own ("wrap"): what is under #ifdef WF_WRAP is compiled for a song that
+// has its badge laid there. The look draws it then and returns alpha 0 over that body; the disc stays empty.
+// As a map is laid on a globe (Saturn; the owner, 2026-12-22: "a part of the surface", "only allow a slight border showing"). How far a point is from
+// the badge's middle is the angle between them, so it bulges toward us and closes up toward its edge; and a level line in it is a line
+// of latitude, so its wordmark bends as the ball does.
+const float WRAP = 1.22;                                     // its half width on the ball, radians: 94 % of the disc we see, a slight border left
+
+// s: a point of the ball in the ball's own frame, a unit vector (x right, y along its axis, z toward us); lat, lon: where the badge's middle
+// is on it. Gives the badge's own space there: x right and y up (its radius is 1), z how far from its middle.
+vec3 badge_on_ball(vec3 s, float lat, float lon, float wide){
+    vec3 up = vec3(sin(lon) * cos(lat), sin(lat), cos(lon) * cos(lat));
+    float r = atan(length(cross(s, up)), dot(s, up)) / wide, y = (asin(clamp(s.y, -1.0, 1.0)) - lat) / wide;
+    return vec3(sign(s.x * cos(lon) - s.z * sin(lon)) * sqrt(max(0.0, r * r - y * y)), y, r);
+}
+
+struct Ball {
+    vec3 n;                              // the surface as we see it: z toward us
+    vec3 s;                              // the same point in the ball's own frame, for what lies on it or turns with it
+    vec3 at;                             // where that is in the badge (badge_on_ball)
+    vec4 art;                            // the badge there: linear light and coverage
+    float near;                          // how much print stands close about it: the shade the ball lies in
+    float ink;                           // how much of the pixel is print
+};
+// A ball of radius 1 at q, seen from straight ahead (px: a pixel there). mid: how far over its equator we look, radians; lat, lon: the badge's middle.
+Ball badge_ball(vec2 q, float px, float mid, float lat, float lon){
+    Ball b;
+    float z = sqrt(max(0.0, 1.0 - dot(q, q))), c = cos(mid), k = sin(mid), w = px / (0.38 + 0.69 * z) / WRAP;
+    b.n = vec3(q, z);
+    b.s = vec3(q.x, q.y * c + z * k, z * c - q.y * k);
+    b.at = badge_on_ball(b.s, lat, lon, WRAP);
+#if defined(WF_WRAP) || defined(WF_LENS)
+    wf_meter_px = w;
+#endif
+    b.art = badge_print(b.at.xy, w);
+    b.near = luma(badge_print(b.at.xy * 0.995, 0.045).rgb) + 0.8 * luma(badge_print(b.at.xy * 0.99, 0.11).rgb);
+    b.ink = b.art.a * smoothstep(0.012, 0.20, max(b.art.r, max(b.art.g, b.art.b)));
+    return b;
+}
+// The ball with the badge on it. body: the ball's own surface, lit; day: the light that falls on the print; own: how much the print burns by itself.
+vec3 badge_laid(Ball b, vec3 body, vec3 day, float own){
+    vec3 c = body * (1.0 - 0.74 * smoothstep(0.03, 0.42, b.near) * (1.0 - smoothstep(0.93, 1.04, b.at.z)));
+    return mix(c, b.art.rgb * (day + own) * (0.55 + 0.45 * sqrt(sat(1.15 * b.n.z))), b.ink);
 }

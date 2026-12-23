@@ -1,405 +1,223 @@
 /* meta
-{"title": "Pressure", "family": "abstract", "roles": ["pick"], "energy": 3, "mood": [0.8, 0.4], "demo_palette": "static",
- "cover": "world", "disc": [0, 0, 0.3], "rings": ["none"],
+{"title": "Pressure", "family": "abstract", "roles": ["pick"], "energy": 2, "mood": [0.6, 0.4], "demo_palette": "static",
+ "cover": "world", "disc": [0, 0, 0.3], "rings": ["none"], "lens": ["focus"],
+ "sim": {"size": [320, 232], "rate": 240},
  "ring_fx": {"shade": 0, "rays": 0, "dust": 0, "shock": 0, "rim": 0, "pulse": 0},
- "post": {"bloom": 0.7, "threshold": 0.9, "punch": 0.4, "flash": 0.05, "ca": 0.12}}
+ "post": {"bloom": 0.6, "threshold": 0.9, "vignette": 0.45, "punch": 0.3, "punch_impact": 0.5, "flash": 0.05, "ca": 0.1}}
 */
-// Pressure. A sheet of liquid metal on black glass, right across the frame, seen nearly edge-on in a dark studio,
-// with sound pressing on it from below. The metal is a true mirror: near black, with razor lines where it catches the
-// studio's strip lights, and the cover, which hangs as a lit panel behind the eye and dim on the far wall.
-//   the waveform  is the sheet's front edge, 43 ms of it from side to side (waveAt).
-//   the notes     stand up behind it in rows of peaks, bass in the middle and wide, highs at both sides and fine. A peak is
-//                 its band's level now (levelAt); the rows behind have it a little later, so a note runs back over the sheet.
-//   a hit         (HIT, THUD: read from the sound, see hear()) makes every light and peak jump on its frame, heaves up the
-//                 middle, and sends a ridge out to both sides that glows as it goes. Beads fly off the crests.
-//   a build-up    pulls the sheet flat, thin and taut, with a fine standing tremble in it.
-//   a drop        turns the short peaks into rows of tall needles, up at once, for as long as it lasts.
-//   the clock     one small hot bead on the glass in front of the edge, from the left at the start to the right at the end.
-// The seed places the peaks and sets how many there are across.
+// Pressure. A pool of thick liquid metal on black glass, and the song presses on it from below. (Made anew after the owner's "so big and busy,
+// needs a bit more viscosity": one pool in the middle of a dark room, and the metal is a real liquid, a simulation, see sim.glsl's syrup().)
+//   the notes     lift it: nineteen places under the pool, the low ones in the middle and wide, the high ones round them and small. Each pushes as
+//                 hard as its pitch is loud on this very frame; what it lifted leans into its neighbours and sinks back like honey.
+//   a kick        heaves up the middle and lets the light on the metal swell. Only a drop sends a ring through the pool.
+//   the waveform  is the lamp: a wire of light along the foot of the wall, 43 ms of the sound from side to side, and the metal mirrors it.
+//   a build-up    draws the pool together into one tight bead that trembles; the drop lets go of it and it spreads out, wider than it was.
+//   the cover     hangs on the wall behind, out of focus, and lies in the metal as its reflection.
+// The seed turns the places and the pool's outline.
 //
-// How it is drawn: one height field (height), met by each ray row by row (trace), with the normal from its slope and the
-// mirrored ray traced once more against the metal. What a pixel cannot hold (the edge of a far needle) shows its mean.
-const float D = 4.2, E = 0.56, Y0 = -0.36;       // the eye: distance from the front edge, height over the glass; where the glass's edge line sits
-const float Z0 = 0.42, DZ = 0.34;                // first row of peaks behind the edge, and the rows' spacing
-const float ZEND = 2.9;
-const float COLA = 2.4, COLB = 0.92;             // columns: wide in the middle, narrow at the sides
+// The simulation holds, a cell: x how high the metal stands over the pool's own shape, y how fast it rises, z how much of a note's heat is left in
+// it, w how far the pool is spread (the same number in every cell). Its lowest row keeps how hard each place pushes.
+const vec2 SPAN = vec2(4.6, 3.335);                                  // what the grid covers, the pool in its middle
+const float WALL = 3.1;                                              // how far behind the pool's middle the wall stands
+const int PLACES = 19;
+
 float sq(float x){ return x * x; }
-float cube(float x){ return x * x * x; }
-float gauss(float x){ return exp(-x * x); }
+float bell(float x){ return exp(-x * x); }
 
-float HIT, THUD, N, AMP, THICK, WAVE, KICK, HMAX, WIDE;             // set once a pixel in setup()
-
-float colOf(float x){ x *= WIDE; return x * (COLA + COLB * abs(x)); }
-float xOf(float s){ return 1.0 / WIDE * sign(s) * (sqrt(COLA * COLA + 4.0 * COLB * abs(s)) - COLA) / (2.0 * COLB); }
-float bandAt(float x, float z){ return 0.045 + 0.86 * pow(sat(abs(x) * D / (D + z) / 1.78), 0.92); }
-
-// The low end s seconds ago, smooth along s (cubic B-spline over the history's rows, two at a time).
-float lowAt(float s){
-    float r = s * 30.0 + 0.5, i = floor(r - 0.5), f = r - 0.5 - i;
-    float a = textureLod(u_spec, vec2(0.13, (i - 0.5) / 128.0), 1.0).r;
-    float b = textureLod(u_spec, vec2(0.13, (i + 0.5) / 128.0), 1.0).r;
-    float c = textureLod(u_spec, vec2(0.13, (i + 1.5) / 128.0), 1.0).r;
-    float d = textureLod(u_spec, vec2(0.13, (i + 2.5) / 128.0), 1.0).r;
-    float g = 1.0 - f;
-    return (g * g * g * a + (3.0 * f * f * f - 6.0 * f * f + 4.0) * b + (3.0 * g * g * g - 6.0 * g * g + 4.0) * c + f * f * f * d) / 6.0;
+// How far inside the pool's outline a place is, about; s: how far it is spread.
+float inside(vec2 q, float s){
+    vec2 e = q / vec2(1.52, 1.08);
+    float k = length(e) + 1e-4, a = atan(e.y, e.x);
+    float lobes = 0.075 * sin(2.0 * a + TAU * u_seed + 0.05 * u_time) + 0.055 * sin(3.0 * a + 17.0 * u_seed - 0.071 * u_time) + 0.03 * sin(5.0 * a + 5.0 * u_seed + 0.09 * u_time);
+    return (s * (1.0 + lobes * smoothstep(0.62, 1.0, s)) - k) * length(q) / k;
 }
-// The ridge a kick sends out from the middle: where the low end jumped, that long ago. It is a crest, never a table: the
-// harder the jump the higher, with no ceiling to flatten it.
-const float RUN = 6.2;
-float crest(float jump){ jump = max(jump - 0.03, 0.0); return 2.4 * jump * sqrt(jump); }
-float ridgeAt(float r){ float s = r / RUN; return crest(lowAt(s) - lowAt(s + 0.045)) * exp(-0.40 * r); }
-float ridgeOf(float r){                          // the same for a whole peak: two looks at the history will do
-    float s = r / RUN;
-    return crest(specSoft(0.13, s / 4.267, 1.0) - specSoft(0.13, (s + 0.045) / 4.267, 1.0)) * exp(-0.40 * r);
+// Place k: xy where, z how wide it lifts, w its pitch.
+vec4 place(int k, float s){
+    float ring_ = k == 0 ? 0.0 : k < 7 ? 1.0 : 2.0, n = ring_ == 1.0 ? float(k - 1) : float(k - 7);
+    float a = ring_ == 1.0 ? TAU * n / 6.0 : TAU * n / 12.0 + 0.26;
+    a += 2.4 * u_seed + 0.18 * (hash11(float(k) + 31.0 * u_seed) - 0.5);
+    float r = ring_ * (ring_ == 1.0 ? 0.52 : 0.44) * (1.0 + 0.10 * (hash11(float(k) + 57.0) - 0.5));
+    // neighbours are never neighbours in pitch: a melody walks about the pool
+    float pitch = k == 0 ? 0.07 : ring_ == 1.0 ? 0.16 + 0.27 * fract(n * 5.0 / 6.0 + 0.09) : 0.44 + 0.46 * fract(n * 5.0 / 12.0 + 0.04);
+    return vec4(vec2(cos(a), sin(a)) * r * vec2(1.42, 1.0) * s, k == 0 ? 0.36 : ring_ == 1.0 ? 0.245 : 0.185, pitch);
 }
 
-// The live waveform, 43 ms from edge to edge: a cubic B-spline through means of 9 samples, 11 samples apart, so that the
-// metal it shapes has no crease for a reflection to break on. g_far is the same with only its longer waves (spans of 43
-// samples): what is left of it a little way back in the sheet. Their numbers are kept while a ray stays between them.
-// What is slower than a swing and a half across the frame is nearly all taken out (slow, in setup): it would lift the
-// whole edge off the glass.
-const float WG = 93.0, WF = 24.0;                // spans across
-int g_wkey = -99999, g_fkey = -99999;
-vec4 g_w, g_far, slow;
-float mean(float u, float wide){
-    float s = 0.0;
-    for(int i = 0; i < 5; i++){ vec2 w = wave(u + (float(i) - 2.0) * wide); s += w.x + w.y; }
-    return 0.1 * s;
+#ifdef WF_SIM
+// How loud a pitch is, against what is round it and against its own last moments, so that a loud part is not one level mass.
+float level(float f){
+    float now = max(specSoft(f, 0.0, 1.0), 0.94 * specSoft(f, 0.0075, 1.4)), about = specSoft(f, 0.03, 4.0);
+    return pow(sat((now - 0.13) / 0.84 + 0.80 * (now - about)), 1.7);
 }
-void unslow(){
-    slow = vec4(0.0);
-    for(int i = 0; i < 40; i++){
-        float u = (float(i) + 0.5) / 40.0;
-        vec2 w = wave(u);
-        slow += (w.x + w.y) * vec4(0.5, cos(PI * u), cos(TAU * u), cos(3.0 * PI * u));
+void tick(ivec2 c, out vec4 a, out vec4 b){
+    b = vec4(0.0);
+    vec4 was = cell(c);
+    // the pool's width: drawn together slowly by a build-up, let go at once by the drop, wider for as long as it lasts
+    float s = u_tick < 1.0 ? 1.0 : was.w, aim = (1.0 + 0.10 * u_drop + 0.10 * u_impact) * (1.0 - 0.40 * smoothstep(0.0, 1.0, u_build));
+    s += (aim - s) * u_tick_dt * (aim > s ? 7.5 : 2.6);
+    if(c.y == 0){                                                    // how hard the places push: at once up, and it lets go in a third of a second
+        a = vec4(0.0, 0.0, 0.0, s);
+        if(c.x >= PLACES) return;
+        float l = level(place(c.x, 1.0).w) * (0.55 + 0.45 * smoothstep(0.05, 0.55, u_energy));
+        if(c.x == 0) l = max(l, u_kick * (0.35 + 0.65 * u_big));
+        a.x = max(l * (1.0 - 0.85 * u_build), was.x * exp(-u_tick_dt / 0.34));
+        return;
     }
-    slow *= vec4(1.0, 0.92, 0.80, 0.55) / 40.0;
+    vec2 q = ((vec2(c) + 0.5) * u_sim_size.zw - 0.5) * SPAN;
+    float in_ = inside(q, s), room = smoothstep(0.03, 0.34, in_);
+    if(in_ < -0.12){ a = vec4(0.0, 0.0, 0.0, s); return; }
+    float want = 0.0, loud = 0.0, tall = mix(0.60, 0.92, max(u_drop, 0.8 * u_impact)) * (0.80 + 0.20 * u_energy);
+    for(int k = 0; k < PLACES; k++){
+        vec4 p = place(k, s);
+        float d = length(q - p.xy) / p.z;
+        if(d > 2.0) continue;
+        float l = cell(ivec2(k, 0)).x, lift = l * exp(-pow(d, 2.8)) * (k == 0 ? 0.62 : k < 7 ? 0.86 : 0.70);          // a finger's round tip from below
+        want = max(want, lift * tall);
+        loud = max(loud, lift * l);
+    }
+    // the drop: one ring, from the middle to the rim
+    float r = length(q / vec2(1.42, 1.0)), age = u_drop_age + u_late;
+    if(age < 1.4) want = max(want, 0.46 * exp(-1.9 * age) * bell((r - 0.10 - 1.25 * age) / 0.17));
+    want *= room;
+    float push = 640.0 * max(want - was.x, 0.0) - 60.0 * was.x * (1.0 - room);
+    push += 26.0 * u_build * u_build * sin(41.0 * u_time + 9.0 * r) * room * bell(r / 0.6);          // the bead trembles
+    vec2 h = syrup(c, 50.0, 70.0, 2.6, 25.0, push);                    // honey: a hill is there within three frames and takes a second to go
+    a = vec4(h, max(was.z * exp(-u_tick_dt / 0.7), loud * smoothstep(0.30, 0.85, loud)), s);
 }
-vec4 spline(float f){ float g = 1.0 - f; return vec4(g * g * g, 3.0 * f * f * f - 6.0 * f * f + 4.0, 3.0 * g * g * g - 6.0 * g * g + 4.0, f * f * f) / 6.0; }
-float waveAt(float x, float back){               // back: 0 at the edge, 1 where only the long waves are left
-    float u = 0.5 + x / 3.62, s = 0.0;
-    if(back < 1.0){
-        float r = u * WG, i = floor(r);
-        if(int(i) != g_wkey){ g_wkey = int(i); for(int k = 0; k < 4; k++) g_w[k] = mean((i - 1.0 + float(k)) / WG, 2.0 / 1024.0); }
-        s = dot(g_w, spline(r - i)) * (1.0 - back);
-    }
-    if(back > 0.0){
-        float r = u * WF, i = floor(r);
-        if(int(i) != g_fkey){ g_fkey = int(i); for(int k = 0; k < 4; k++) g_far[k] = mean((i - 1.0 + float(k)) / WF, 8.0 / 1024.0); }
-        s += dot(g_far, spline(r - i)) * back;
-    }
-    s -= dot(slow, vec4(1.0, cos(PI * u), cos(TAU * u), cos(3.0 * PI * u)));
-    return s * smoothstep(-0.01, 0.03, u) * smoothstep(1.01, 0.97, u);
+#else
+
+const float FOC = 2.75;
+float S, T;                                                          // how far it is spread, and how thick it lies: it is always as much metal
+vec3 GLOW;                                                           // the cover's light on the wall round it
+
+float lies(float d){ float e = 0.55 * T + 0.09, k = clamp(d / e, 0.0, 1.0); return T * sqrt(k * (2.0 - k)); }     // the pool at rest: a round rim, level inside
+float height(vec2 q){                                                // for the ray's way
+    float d = inside(q, S);
+    if(d <= 0.0) return 0.0;
+    vec2 h = held(q / SPAN + 0.5).xy;
+    return max(lies(d) + (h.x + h.y * u_ahead) * smoothstep(0.0, 0.12, d), 0.0);
+}
+vec3 normal(vec2 q){                                                 // for the light: no cell of the grid shows
+    vec4 w = swell(q / SPAN + 0.5);
+    const float e = 0.006;
+    float d = inside(q, S), m = smoothstep(0.0, 0.12, d);
+    vec2 g = vec2(lies(inside(q + vec2(e, 0.0), S)) - lies(inside(q - vec2(e, 0.0), S)), lies(inside(q + vec2(0.0, e), S)) - lies(inside(q - vec2(0.0, e), S))) / (2.0 * e);
+    return normalize(vec3(-(g.x + m * w.y / SPAN.x), 1.0, -(g.y + m * w.z / SPAN.y)));
 }
 
-// A band's own level, on its frame. It is set against its neighbours of the last quarter second, so that what is loud
-// stands up out of what is not, and a loud part is never one level mass.
-// It starts up on its frame, is there two frames later and sinks back as metal would, over a third of a second (the owner, of the first
-// draft: "a little too responsive").
-float levelAt(float f, float age){
-    float a = max(max(0.62 * specSoft(f, age, 1.2), 0.92 * specSoft(f, age + 0.0070, 1.4)), 0.74 * specSoft(f, age + 0.036, 2.1));
-    float m = specSoft(f, age, 4.0);
-    return pow(sat((a - 0.12) / 0.86 + 0.95 * (a - m)), 2.05);
-}
-
-// Four peaks round a point, kept while a ray stays among them.
-ivec2 g_key = ivec2(-99999);
-vec4 g_a[4];                                     // column, row, height, level
-void peaks(int j, int m){
-    g_key = ivec2(j, m);
-    for(int k = 0; k < 4; k++){
-        int row = j + k / 2;
-        float odd = float(row & 1), c = floor((float(m) * 0.5) - 0.5 * odd + 0.01) + float(k & 1) + 0.5 * odd;
-        vec3 h = hash33(vec3(c * 2.0, row, floor(u_seed * 97.0)));
-        float z = Z0 + float(row) * DZ, x = xOf(c), xs = abs(x);
-        float lv = 0.0, hi = 0.0;
-        if(row >= 0 && z < ZEND){
-            float age = (z - Z0) * 0.13 / 4.267, f = bandAt(x, z);
-            lv = levelAt(f, age);
-            float back = mix(exp(-1.05 * (z - Z0)), exp(-0.30 * (z - Z0)), N) * exp(-1.1 * (z - Z0) * smoothstep(0.7, 1.7, xs));
-            hi = AMP * lv * back * (0.86 + 0.28 * h.z);
-            hi += (0.34 + 0.12 * N) * ridgeOf(length(vec2(x, 1.3 * (z - Z0)))) * AMP * mix(exp(-z), 1.0, N);
-            hi += KICK * gauss(x / 0.42) * gauss((z - Z0) / 0.7);
-            hi += 0.42 * N * sq(u_impact) * (0.1 + 1.5 * h.x) * exp(-0.6 * (z - Z0));                // the drop: up at once, all along
-            hi = 1.25 * (1.0 - exp(-hi / 1.25));
-        }
-        g_a[k] = vec4(c + 0.16 * (h.x - 0.5), float(row), hi, lv);
-    }
-}
-float shape(float r2, float tall){               // a short one is slim too: a blunt hill shows a light as a ring, a slim one as a streak
-    float r = sqrt(r2) / (0.92 * mix(0.62, 1.0, max(N, sat(tall / 0.75))));
-    if(r >= 1.0) return 0.0;
-    float dome = cube(1.0 - r * r);
-    float e = 0.05, t = 1.0 - (sqrt(r * r + e * e) - e) / (sqrt(1.0 + e * e) - e);
-    return mix(dome, t * t * t, 0.88 + 0.12 * N);
-}
-
-float g_heat, g_lit;                             // at the last height(): how hot the metal is there; how much light its band gives it
-float height(float x, float z){
-    g_heat = 0.0; g_lit = mix(1.35, 0.34, smoothstep(0.10, 0.22, z));     // the edge is lit, the sheet behind it lies dark
-    if(z <= 0.0) return 0.0;
-    float e = z < 0.13 ? sqrt(max(1.0 - sq(1.0 - z / 0.13), 0.0)) : 1.0;
-    float h = THICK;
-    if(z < 0.48){
-        float f = 1.0 - smoothstep(0.08, 0.47, z);                   // the edge's height runs out into the sheet
-        float rg = ridgeAt(sqrt(x * x + 0.02)), v = WAVE * waveAt(x, smoothstep(0.06, 0.24, z));
-        v /= sqrt(1.0 + sq(v / (v > 0.0 ? 0.42 : 0.20)));           // soft limits: no shoulders over, and it never leaves the glass
-        h += v * f + 0.34 * AMP * rg * gauss(max(z - 0.10, 0.0) / 0.16);
-        g_heat = 0.75 * rg * gauss((z - 0.09) / 0.045) * (0.3 + 0.7 * u_big);
-    }
-    h *= e;
-    float s = colOf(x), zr = (z - Z0) / DZ;
-    ivec2 key = ivec2(int(floor(zr)), int(floor(2.0 * s)));
-    if(key != g_key) peaks(key.x, key.y);
-    for(int k = 0; k < 4; k++){
-        float w = shape(sq(g_a[k].x - s) + sq(g_a[k].y - zr), g_a[k].z);
-        h += g_a[k].z * w;
-        g_lit = mix(g_lit, 0.35 + 1.9 * g_a[k].w, sat(3.0 * w));
-        g_heat = max(g_heat, cube(w) * cube(w) * g_a[k].w);
-    }
-    return h;
-}
-vec3 normalAt(float x, float z, float e){
-    float a = height(x + e, z), b = height(x - e, z), c = height(x, z + e), d = height(x, max(z - e, 0.0));
-    return normalize(vec3(b - a, 2.0 * e, (d - c) * 2.0 * e / (e + z - max(z - e, 0.0))));
-}
-
-// Every hard hit, told from the sound itself, since u_kick is all but nothing for most of them: a rise of the whole
-// spectrum within three frames (HIT), or of the low end alone (THUD). Full on its frame, all but gone in a sixth of a second.
-void hear(){
-    float T[15], L[15];
-    for(int k = 0; k < 15; k++){
-        float a = float(k) / 255.0, s = 0.0;
-        for(int i = 0; i < 6; i++) s += specAt((float(i) + 0.5) / 6.0, a);
-        T[k] = s / 6.0;
-        L[k] = 0.5 * (specAt(0.10, a) + specAt(0.15, a));
-    }
-    HIT = THUD = 0.0;
-    for(int k = 0; k < 12; k++){
-        float w = exp(-float(k) / 5.5);
-        HIT = max(HIT, w * smoothstep(0.045, 0.17, T[k] - T[k + 3]));
-        THUD = max(THUD, w * smoothstep(0.13, 0.42, L[k] - L[k + 3]));
-    }
-    HIT = max(HIT, u_kick);
-    THUD = max(THUD, u_kick);
-}
-void setup(){
-    hear();
-    unslow();
-    N = max(u_drop, smoothstep(0.0, 0.6, u_impact)); WIDE = mix(0.88, 1.16, u_seed);
-    float loud = 0.45 + 0.55 * smoothstep(0.1, 0.9, u_energy);
-    AMP = mix(1.4 * loud, 1.55 + 0.35 * sq(u_impact), N) * (1.0 - 0.80 * u_build);
-    THICK = 0.20 - 0.05 * u_build;
-    WAVE = mix(0.62, 0.27 + 0.05 * N, smoothstep(0.15, 0.60, u_energy)) * (0.62 + 0.42 * HIT) * (1.0 - 0.6 * u_build);
-    AMP *= 1.0 + 0.24 * HIT;
-    KICK = THUD * (0.15 + 0.30 * u_big) * (1.0 - 0.7 * u_build);
-    HMAX = 1.45 * min(AMP + KICK, 1.0) + THICK + 0.24;
-}
-
-// ---- the studio
+// ---- the room
 vec3 even(vec3 c){ return c / max(0.04, 0.75 * max(c.r, max(c.g, c.b)) + 0.4 * luma(c)); }
-float bar(float u, float w, float b){ return (1.0 - smoothstep(max(w - b, 0.0), w + b, abs(u))) * w / (w + 0.5 * b); }
+float pane(vec2 q, vec2 half_, float soft){ vec2 e = smoothstep(half_ + soft, half_ - soft, abs(q)); return e.x * e.y; }
+const vec2 HUNG = vec2(0.0, 1.98);                                   // the cover's middle on the wall
+const float WIDE = 1.22;
 
-vec3 backWall(vec2 w, float lod){                // the cover on the far wall, as wide as the frame there
-    vec2 q = 0.5 + vec2(w.x, w.y - 1.1) / 10.3;
-    vec3 c = art_cap(art_soft(q, lod) * art_gain(0.022), 0.09);
-    vec2 e = abs(q - 0.5);
-    return c * smoothstep(0.52, 0.30, e.x) * smoothstep(0.1, 3.3, w.y) * 1.15 * (0.45 + 0.35 * u_energy + 0.6 * u_drop) * (1.0 - 0.3 * u_build);
+// The live waveform at u (0..1, 43 ms from side to side), both channels: x its swing, y how steep it is there (per 1 of u). Every sample of it under one smooth
+// bell, so that the line is a curve and has no teeth however large it is drawn.
+vec2 thread(float u){
+    float at = u * 1024.0 - 0.5, i = floor(at);
+    vec2 s = vec2(0.0);
+    for(float k = -9.0; k <= 10.0; k++){
+        float d = (at - i - k) * PI / 10.5;
+        s += dot(texelFetch(u_wave, ivec2(clamp(i + k, 0.0, 1023.0), 0), 0).rg, vec2(0.5)) * vec2(0.5 + 0.5 * cos(d), -0.5 * sin(d) * PI / 10.5 * 1024.0) * step(abs(d), PI);
+    }
+    return s / 10.5;
 }
-vec3 studio(vec3 P, vec3 r, float b){
-    float beat = mix(1.00, 0.62, smoothstep(0.15, 0.60, u_energy)) + 2.6 * HIT * (0.35 + 0.65 * u_big);          // the lights jump with a kick: thin lines, not the room
-    vec3 key = mix(even(C_HOT), vec3(1.0), 0.45) * beat, la = even(C_MID) * beat, lb = even(C_HI) * beat;
-    vec3 c = C_BG * 0.05;
-    vec3 inv = 1.0 / (abs(r) + 1e-5) ;
-    float tx = (7.0 - P.x * sign(r.x)) * inv.x, ty = r.y > 0.0 ? (5.0 - P.y) * inv.y : 1e5;
-    float tz = (8.0 - P.z * sign(r.z)) * inv.z, t = min(tx, min(ty, tz));
-    vec3 H = P + r * t;
-    float w = b * t + 0.02;
-    float gain = 1.0;
-    if(r.y < 0.0 && P.y * inv.y < t){            // down onto the glass, which gives the room back, dimmer
-        P += r * (P.y * inv.y); r.y = -r.y; gain = 0.45;
-        ty = (5.0 - P.y) * inv.y; tx = (7.0 - P.x * sign(r.x)) * inv.x; tz = (8.0 - P.z * sign(r.z)) * inv.z;
-        t = min(tx, min(ty, tz)); H = P + r * t;
-    }
-    if(t == ty){
-        float len = 1.0 - smoothstep(5.0, 6.4, abs(H.x)), glide = 0.55 * sin(0.093 * u_time + 1.0) + 0.22 * sin(0.21 * u_time);     // the lights go slowly to and fro over it
-        c += key * 6.0 * bar(H.z + 5.6 + glide, 0.10, w) * len;
-        c += la * 2.2 * bar(H.z + 2.2 - 0.7 * glide, 0.35, w) * len * (0.35 + 0.65 * smoothstep(-0.5, 0.5, sin(H.x * 2.1 + 1.0 + 0.07 * u_time)));
-        c += lb * 3.0 * bar(H.z - 1.6 + 0.8 * glide, 0.08, w) * len;
-        c += key * 1.2 * bar(H.z - 5.0, 0.30, w) * len;
-    } else if(t == tz){
-        if(r.z > 0.0){
-            c += backWall(H.xy, 1.6 + log2(1.0 + 60.0 * w)) * 2.6;
-            c += key * 3.0 * bar(H.y - 3.9, 0.06, w) * (1.0 - smoothstep(3.5, 5.0, abs(H.x)));
-        } else {
-            vec2 q = 0.5 + vec2(H.x, H.y - 2.3) / vec2(13.0, 5.2);
-            vec2 e = smoothstep(vec2(0.0), vec2(0.06), q) * smoothstep(vec2(1.0), vec2(0.94), q);
-            c += art_cap(art_soft(q, 1.0 + log2(1.0 + 60.0 * w)) * art_gain(0.08), 0.5) * e.x * e.y;
-        }
-    } else {
-        vec3 tint = r.x > 0.0 ? lb : la;
-        float up = smoothstep(0.2, 0.9, H.y) * (1.0 - smoothstep(3.9, 4.8, H.y));
-        c += tint * 3.2 * bar(H.z + 3.0, 0.22, w) * up;
-        c += mix(tint, key, 0.6) * 3.5 * bar(H.z - 2.0, 0.07, w) * up;
-    }
-    return c * gain;
+vec3 wall(vec2 w, float blur){                                       // blur: how much of the wall one look takes in
+    vec2 q = (w - HUNG) / WIDE;
+    float in_ = pane(q, vec2(1.0), 0.02 + blur / WIDE);
+    vec3 art = art_cap(art_soft(0.5 + 0.482 * clamp(q, -1.0, 1.0), clamp(log2(1.0 + 1024.0 * 0.5 * blur / WIDE), 0.6, 8.0)) * art_gain(0.11), 0.95);
+    vec3 c = C_BG * 0.012 + art * in_ * (0.55 + 0.30 * u_energy + 0.62 * u_drop + 0.30 * u_kick * u_big) * (1.0 - 0.45 * u_build);
+    c += GLOW * (1.0 + 1.6 * u_drop) * exp(-1.6 * length(max(abs(w - HUNG) - WIDE, 0.0))) * (1.0 - in_);                                           // its light on the wall
+    float u = 0.5 + w.x / 7.2, end = smoothstep(3.5, 1.4, abs(w.x));
+    vec2 wv = thread(u) * 0.30 * (0.45 + 0.55 * u_energy) * (1.0 - 0.5 * u_build) * smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.86, u);
+    float dy = (w.y - 0.30 - wv.x) / sqrt(1.0 + sq(wv.y / 7.2)), thin = 0.011 + 0.75 * blur;
+    vec3 tint = mix(even(C_MID), even(C_HI), smoothstep(-1.6, 1.6, w.x));
+    return c + end * (mix(tint, even(C_HOT), 0.55) * 5.5 * bell(dy / thin) * 0.011 / thin + tint * 0.16 * glow(w.y - 0.30, 0.11 + blur)) * (0.50 + 0.45 * u_level + 0.55 * u_drop + 0.7 * u_kick * u_big);
+}
+// The lamps a ray from P sees beside the wall: two tall soft ones at our sides, a broad one overhead.
+vec3 lamps(vec3 P, vec3 r, float blur){
+    float beat = 0.55 + 0.30 * u_energy + 0.45 * u_drop + 0.55 * u_kick * (0.3 + 0.7 * u_big);
+    vec3 q = P + r * ((4.6 - P.x * sign(r.x)) / max(abs(r.x), 1e-3));
+    float side = pane(vec2(q.z + 0.4, abs(q.y) - 2.1), vec2(1.15, 1.35), 0.55 + 2.0 * blur) * (q.y < 0.0 ? 0.25 : 1.0);
+    vec3 c = (r.x < 0.0 ? even(C_MID) : even(C_HI)) * 0.95 * beat * side * smoothstep(0.02, 0.2, abs(r.x));
+    q = P + r * ((4.4 - P.y) / max(r.y, 1e-3));
+    return c + mix(even(C_HOT), vec3(1.0), 0.35) * 0.95 * beat * pane(q.xz - vec2(0.0, -2.3), vec2(1.7, 0.62), 0.5 + 2.0 * blur) * smoothstep(0.02, 0.05, r.y);
 }
 
-// ---- tracing. A ray runs back over the sheet, near level; it is looked at row by row, on each row's own crest line,
-// so an outline is exact, and the crossing is then closed in on.
-const float FR[5] = float[5](0.0, 0.16, 0.40, 0.64, 0.86);
-const float LP[8] = float[8](0.002, 0.012, 0.03, 0.055, 0.085, 0.12, 0.18, 0.26);
-float trace(vec3 o, vec3 d){                     // d.z = 1: returns the z it meets the metal at, or -1
-    float zp = 0.0;
-    int n = 8 + 5 * int((ZEND - Z0) / DZ);
-    for(int i = 0; i < n; i++){
-        float z = i < 8 ? LP[i] : Z0 + DZ * (float((i - 8) / 5) + FR[(i - 8) % 5]);
-        float y = o.y + d.y * (z - o.z);
-        if(y > HMAX){
-            if(d.y >= 0.0) return -1.0;
-            zp = z; continue;
-        }
-        if(y < height(o.x + d.x * (z - o.z), z)){
-            float a = zp, b = z;
-            for(int k = 0; k < 7; k++){
-                float m = 0.5 * (a + b);
-                if(o.y + d.y * (m - o.z) < height(o.x + d.x * (m - o.z), m)) b = m; else a = m;
-            }
+// Where a ray meets the metal, or -1.
+float meets(vec3 o, vec3 d, float top){
+    float t0 = d.y < 0.0 ? max((top - o.y) / d.y, 0.0) : 0.0, t1 = d.y < 0.0 ? -o.y / d.y : (top - o.y) / max(d.y, 1e-4);
+    float t = t0, was = t0;
+    for(int k = 0; k < 90 && t < t1; k++){
+        vec3 p = o + d * t;
+        float h = height(p.xz), gap = p.y - h;
+        if(h > 0.0 && gap < 0.0){
+            float a = was, b = t;
+            for(int j = 0; j < 9; j++){ float m = 0.5 * (a + b); vec3 q = o + d * m; if(q.y < height(q.xz)) b = m; else a = m; }
             return b;
         }
-        zp = z;
+        was = t;
+        t += clamp(0.30 * gap, 0.006, 0.16);
     }
     return -1.0;
 }
 
-vec3 heatOf(float h){ return mix(even(C_MID), even(C_HOT), smoothstep(0.55, 1.0, h)) * h; }
-
-// What the metal at P shows in direction r: the metal itself where that is in the way, else the room.
-vec3 mirrored(vec3 P, vec3 n, vec3 r, float b, vec3 mean, float coarse){
-    vec3 o = P + n * 0.004;
-    float t = 0.012, clear_ = 1.0;                                   // clear_: how far the ray keeps off the metal, for a soft edge
-    vec3 near = vec3(0.0);                                           // coarse: a pixel holds too many places of the metal it would show: their mean
-    if(r.y < 0.9) for(int i = 0; i < 18; i++){
-        vec3 q = o + r * t;
-        if(q.y > HMAX || q.z < 0.0 || q.z > ZEND) break;
-        float gap = q.y - height(q.x, q.z);
-        if(gap < 0.0){
-            float hot = g_heat;
-            vec3 n2 = normalAt(q.x, q.z, 0.006);
-            vec3 r2 = reflect(r, n2);
-            if(r2.y < 0.0) r2.y = -0.3 * r2.y;
-            near = mix(studio(q, normalize(r2), 0.10 + 2.0 * b) * 0.55 + heatOf(hot) * 0.5, mean, coarse);
-            clear_ = 0.0;
-            break;
-        }
-        clear_ = min(clear_, 6.0 * gap / (t + 0.02));
-        t += max(0.45 * gap, 0.014);
-    }
-    return near + (clear_ > 0.0 ? studio(P, r, b) * smoothstep(0.0, 1.0, clear_) : vec3(0.0));
-}
-
-// ---- loose metal: beads thrown off the crests, and the song's clock. o + d * (z - o.z) meets a ball at c: its z, or 1e5.
-float ball(vec3 o, vec3 d, vec3 c, float r){
-    vec3 q = o + d * (c.z - o.z) - c;
-    float a = dot(d, d), b = dot(q, d), k = b * b - a * (dot(q, q) - r * r);
-    return k > 0.0 ? c.z + (-b - sqrt(k)) / a : 1e5;
-}
-// They stand still within a frame: sub-samples of a small quick bead are copies side by side, not a blur.
-float frameTime(){ return floor(u_time / u_dt + 0.5) * u_dt; }
-const float LIFE = 0.75, SLOTS = 7.0;
-// Every column of the first two rows has seven places for a bead, let go in turn. One that is let go as its band jumps, or as a
-// kick's ridge goes by, is a bead of metal and flies; the others are nothing. It falls back in and is gone.
-void beads(vec3 o, vec3 d, inout float z, inout vec3 n, inout float glows){
-    for(int row = 0; row < 2; row++){
-        float zc = Z0 + DZ * float(row), odd = 0.5 * float(row), X = o.x + d.x * (zc - o.z), Y = o.y + d.y * (zc - o.z);
-        if(Y < 0.0 || Y > 2.2) continue;
-        float c0 = floor(colOf(X) - odd + 0.5) + odd;
-        for(int k = 0; k < 3; k++) for(float j = 0.0; j < SLOTS; j++){
-            float c = c0 + float(k - 1);
-            float turn = frameTime() / LIFE + j / SLOTS + hash21(vec2(c * 2.0, row)), a = fract(turn) * LIFE;
-            vec3 h = hash33(vec3(c * 2.0, floor(turn), j + 20.0 * float(row)));
-            float x0 = xOf(c), x = x0 + (h.x - 0.5) * 0.65 * a, r = 0.009 + 0.021 * h.y * h.y * h.y;
-            if(abs(x - X) > 1.5 * r) continue;
-            float f = bandAt(x0, zc), lv = specAt(f, a / 4.267), was = specAt(f, (a + 0.06) / 4.267);
-            float low = specAt(0.13, (a + abs(x0) / RUN) / 4.267) - specAt(0.13, (a + abs(x0) / RUN + 0.055) / 4.267);
-            float on = max(smoothstep(0.10, 0.28, lv - was) * smoothstep(0.40, 0.75, lv), 0.8 * smoothstep(0.15, 0.40, low)) * (0.35 + 0.65 * max(u_big, N));
-            on *= 1.0 - u_build;
-            r *= smoothstep(0.10, 0.45, on) * (1.0 - smoothstep(0.62, LIFE, a));
-            if(r < 0.002) continue;
-            float y = THICK + AMP * 0.55 * lv * lv + (1.1 + 2.3 * h.z * on) * a - 4.6 * a * a;
-            vec3 C = vec3(x, y, zc + (h.y - 0.5) * 0.2);
-            float zz = ball(o, d, C, r);
-            if(zz < z){ z = zz; n = (o + d * (zz - o.z) - C) / r; glows = 1.0 - a / LIFE; }
-        }
-    }
-}
-vec4 clockBall(){ return vec4(mix(-1.52, 1.52, progress()), 0.028, -0.34, 0.028); }
-
 vec4 scene(vec2 p, vec2 uv){
-    setup();
-    float yp = p.y - Y0, px = 2.0 / u_res.y;
-    float sway = 0.34 * sin(0.105 * u_time + TAU * u_seed) * smoothstep(0.0, 6.0, u_time);   // the eye drifts from side to side; the front edge stays where it is
-    vec3 eye = vec3(sway, E, -D), d = vec3(p.x - sway, yp - E, D) / D;  // d.z = 1
-    float below = 0.0, z0 = -D;
-    vec3 o = eye;
-    vec4 cb = clockBall();
-    float zc = ball(eye, d, cb.xyz, cb.w);                           // the clock, on the glass in front of the edge
-    if(yp < 0.0 && zc > 1e4){                                                    // under the edge: the glass, and what it mirrors
-        float tg = -E / d.y;
-        o = eye + d * tg;
-        below = 1.0; d.y = -d.y;
+    S = held(vec2(0.5)).w;
+    if(S < 0.1) S = 1.0;
+    T = min(0.125 / (S * S), 0.42);
+    GLOW = 0.10 * art_soft(vec2(0.5), 7.5) * art_gain(0.11);
+    // we stand before it, low, and lean a little from side to side
+    float lean_ = sin(0.081 * u_time + TAU * u_seed) * smoothstep(0.0, 8.0, u_time);
+    vec3 eye = vec3(0.62 * lean_, 1.62 + 0.14 * sin(0.057 * u_time + 2.0), -5.5), to = vec3(0.0, 0.86, 0.0);
+    vec3 rd = ray(p, eye, to, 0.0, FOC), P = eye, back = vec3(0.0);
+    float px = 1.0 / (FOC * u_res.y * 0.5), top = T + 1.15, focus = length(eye - vec3(0.0, 0.2, -0.45)), foot = -eye.y / min(rd.y, -1e-4), end = (WALL - eye.z) / rd.z;
+    // One way, whatever it meets: the metal, or first the glass, which mirrors the metal and the room; and in the metal the room.
+    float gain = 1.0, blur = 0.0, way = 0.0, t = meets(eye, rd, top), far_ = t;
+    bool glass = t < 0.0 && foot < end;
+    if(glass){
+        P = eye + rd * foot;
+        far_ = way = foot;
+        rd.y = -rd.y;
+        gain = 2.2 * (0.045 + 0.70 * pow(1.0 - rd.y, 5.0)) * (1.0 - 0.75 * exp(-max(-inside(P.xz, S), 0.0) / 0.05));
+        blur = 0.03;
+        t = meets(P + rd * 0.004, rd, top);
+    } else if(t < 0.0) far_ = end;
+    vec3 col = vec3(0.0);
+    if(t > 0.0){
+        P += rd * t;
+        way += t;
+        vec3 n = normal(P.xz);
+        if(dot(n, rd) > -0.02) n = normalize(n - rd * (dot(n, rd) + 0.02));
+        float facing = sat(-dot(rd, n));
+        // a loud note's heat, deep in the hill it made
+        float hot = held(P.xz / SPAN + 0.5).z;
+        col = gain * mix(even(C_MID), even(C_HI), smoothstep(-0.8, 0.8, P.x)) * hot * hot * (0.05 + 1.7 * pow(facing, 3.0)) * (0.5 + 0.6 * u_drop);
+        // how much of the room a pixel holds: by how much the metal turns within it
+        vec2 step_ = rd.xz * (px * way / max(facing, 0.12));
+        blur = 0.012 + min(1.1 * length(normal(P.xz + 0.5 * step_) - normal(P.xz - 0.5 * step_)), 0.35);
+        rd = reflect(rd, n);
+        // where the metal itself stands higher that way it hides the room, and is as dark as it is
+        float clear_ = 1.0, s = 0.02;
+        for(int k = 0; k < 12; k++){
+            vec3 q = P + rd * s;
+            if(q.y > top || q.y < 0.0) break;
+            clear_ = min(clear_, 0.5 + 5.0 * (q.y - height(q.xz)) / s);
+            s *= 1.45;
+        }
+        clear_ = smoothstep(0.0, 1.0, clear_);
+        vec3 skin = mix(vec3(1.0), even(C_MID), 0.10) * (0.66 + 0.34 * pow(1.0 - facing, 5.0));
+        col += gain * skin * (1.0 - clear_) * 0.05 * even(C_MID);
+        gain *= clear_;
+        col += gain * skin * lamps(P, rd, blur);
+        P += n * 0.003;
     }
-    float z = 1e5;
-    vec3 n = vec3(0.0, 1.0, 0.0);
-    float hot = 0.0, lit = 1.0;
-    int what = 0;                                                    // 1 the sheet, 2 a bead, 3 the clock
-    if(zc > 1e4){
-        z = trace(o, d);
-        if(z < 0.0) z = 1e5; else what = 1;
-        float was = z;
-        beads(o, d, z, n, hot);
-        if(z < was) what = 2;
-        if(below > 0.5) zc = ball(o, d, cb.xyz, cb.w);
+    if(rd.z > 0.02){                                                 // the wall, straight or in what mirrors it
+        float s = (WALL - P.z) / rd.z;
+        vec2 w = P.xy + rd.xy * s;
+        if(w.y < 0.0) gain *= 0.22;                                  // the glass gives it back, dimmer
+        if(abs(w.y) < 6.0) col += gain * wall(vec2(w.x, abs(w.y)), blur * s + px * (way + s));
     }
-    if(zc < 1e4){ z = zc; what = 3; n = (o + d * (z - o.z) - cb.xyz) / cb.w; }
-    vec2 far_ = (o + d * (8.0 - o.z)).xy;
-    vec3 bg = C_BG * 0.02 + backWall(far_, 2.9);
-    // light low behind the sheet, broken by haze: the peaks stand dark before it
-    float low_ = exp(-max(far_.y, 0.0) / 0.95), drift = fbm(vec2(0.42 * far_.x + 0.022 * u_time, 0.9 * far_.y - 0.012 * u_time) + 5.0 * u_seed);
-    bg += mix(even(C_MID), even(C_HI), sat(0.5 + 0.13 * far_.x)) * low_ * (0.25 + 1.5 * drift * drift) * (0.020 + 0.030 * u_energy + 0.030 * u_drop) * (1.0 - 0.6 * u_build) * smoothstep(5.8, 1.5, abs(far_.x));
-    vec3 col = bg;
-    bool hit = what > 0;
-    vec3 P = o + d * ((hit ? z : 0.0) - o.z), rd = normalize(d);
-    if(what == 1){
-        float foot = px * (D + z) / D;
-        height(P.x, z); hot = g_heat; lit = g_lit * (1.0 + 1.4 * ridgeAt(length(vec2(P.x, 0.1))) * (0.3 + 0.7 * u_big));
-        n = normalAt(P.x, z, max(0.002, 0.8 * foot));
-        // a tremble too fine for the shape: hats run over the metal, and a build-up stands in it
-        float kx = 64.0, fine = exp(-sq(kx * foot * 0.8)) * (0.010 * u_high + 0.06 * u_build) * (1.0 - smoothstep(0.1, 0.5, hot));
-        n.x += fine * sin(kx * P.x) * cos(44.0 * u_time) * cos(9.0 * P.z);
-        n = normalize(n);
-        if(dot(n, rd) > -0.01) n = normalize(n - rd * (dot(n, rd) + 0.01));
-    }
-    vec3 r = reflect(rd, n);
-    float blurMin = 0.0;
-    if(what > 1) blurMin = 0.02;
-    float bend = max(length(dFdx(r)), length(dFdy(r))), blur = blurMin + min(0.30 * bend, 0.20);   // how much of the room one pixel holds
-    if(hit){
-        float cosv = sat(-dot(rd, n)), F = 0.55 + 0.45 * pow(1.0 - cosv, 5.0);
-        // where that is a good part of it, as down the edge of a needle, no line in it can be told: its mean is shown
-        float all = smoothstep(0.18, 0.75, bend);
-        vec3 mean = (0.045 * even(C_MID) + 0.03 * even(C_HI)) * (0.7 + 0.5 * HIT) + (bend > 0.008 ? 0.7 * studio(P, r, 0.40) : vec3(0.0));
-        vec3 c = mix(all < 1.0 ? mirrored(P, n, r, blur, 0.6 * mean, smoothstep(0.008, 0.06, bend)) : mean, mean, all) * F * lit * mix(vec3(1.0), even(C_MID), 0.12);
-        if(what == 1) c += heatOf(sq(hot)) * (0.9 + 0.5 * N);
-        if(what == 2) c = c * 1.6 + even(C_MID) * sq(hot) * (0.15 + 1.6 * sq(sq(cosv)));
-        if(what == 3) c += even(C_MID) * (0.03 + 1.3 * sq(sq(sq(cosv))));
-        c *= exp(-max(z, 0.0) * (0.34 + 0.9 * smoothstep(0.8, 1.9, abs(P.x))));
-        col = mix(bg, c, 1.0 - smoothstep(2.0, 2.8, z));
-    }
-    if(below > 0.5){
-        float dist = -o.z;
-        col *= (hit ? 0.42 : 0.12) * exp(-0.35 * max(dist, 0.0) - 0.6 * max(hit ? P.y : 0.6, 0.0));
-        col += even(C_MID) * 0.05 * glow(length((o.xz - cb.xz) * vec2(1.0, 0.8)), 0.05);
-    }
+    wf_blur = defocus(far_, focus, 0.026);
     return vec4(max(col, 0.0), 0.0);
 }
+#endif

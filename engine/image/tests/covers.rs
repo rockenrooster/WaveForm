@@ -112,6 +112,7 @@ fn dress(id: &str, art: &Arc<Img>, ask: Ask) -> (Arc<Img>, Arc<Sprite>) {
         tuned: ask.own.is_some(),
         disc: ask.disc,
         equalizer: false,
+        wrap: false,
         fit: ask.fit,
         badge_recolor: ask.badge_recolor,
         cover_recolor: ask.cover_recolor,
@@ -199,6 +200,48 @@ fn a_backdrop_shows_as_much_of_the_cover_as_the_song_wants() {
     assert!(dress("emblem", &art, Ask { fit: 1.0, ..PLAIN }).0.px == whole.px, "the song's fit in the channel look");
     let spreads = |id: &str| scene_meta(&ROOT, id).unwrap().on("backdrop");
     assert_eq!((spreads("emblem"), spreads("crystal"), spreads("ocean")), (true, true, false));
+}
+
+/// A song can have its badge laid round a look's own object: the look gets the badge, the song's own or Settings', with its bars when they play,
+/// and keeps the cover as its picture; Orbit's ground is the badge. With the cover in the middle, that is laid there.
+#[test]
+fn a_badge_for_the_looks_own_object() {
+    let art = red();
+    let laid = |id: &str, disc: Option<&str>| {
+        let meta: Meta = scene_meta(&ROOT, id).unwrap();
+        let named = cover::look_colors(&ROOT, &art, "cover", None).unwrap().1;
+        let dress = Dress {
+            root: &ROOT,
+            meta: &meta,
+            palette: "cover",
+            px: 100,
+            colors: Some(&named),
+            badge: "",
+            tuned: false,
+            disc,
+            equalizer: true,
+            wrap: true,
+            fit: 0.0,
+            badge_recolor: false,
+            cover_recolor: false,
+        };
+        dress.dress(&art, &mut Memo::default()).unwrap()
+    };
+    let mark = cover::emblem(&ROOT, "").unwrap();
+    for id in ["ocean", "periapsis", "eclipse"] {
+        let (back, sprite) = laid(id, None);
+        assert!(sprite.wrap && same(&sprite, &mark, 0.0) && sprite.badge_light == 0, "{id}: WaveForm's badge, which has no bars");
+        assert!(*back == cover::enlarge(&cover::square(&art)), "{id}: the cover stays its picture");
+        let (_, sprite) = laid(id, Some("cover"));
+        assert!(sprite.wrap && same(&sprite, &art, 0.3), "{id}: the cover on it");
+    }
+    let (back, sprite) = laid("orbit", None);
+    assert!(sprite.wrap && *back == cover::enlarge(&mark), "Orbit's ground is the badge");
+    let choice = |v| tuning(&v, &[]);
+    assert_eq!(choice(json!({"wrap": true})).unwrap().unwrap().json(), json!({"wrap": true}));
+    assert!(
+        !choice(json!({"wrap": true})).unwrap().unwrap().recolored() && choice(json!({"wrap": "yes"})).is_err() && choice(json!({"wrap": false})) == Ok(None)
+    );
 }
 
 /// A song's equalizer is on or off, and changes no colour.

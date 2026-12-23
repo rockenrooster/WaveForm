@@ -123,6 +123,16 @@ light it as the thing is lit, let the thing's own detail run on where it is dark
 everywhere, so that no second badge is laid over it. Its `disc` is where the badge is and how large it is at its middle: the picture of the badge is made for
 that size, so a badge that bulges needs a larger one than its outline, or its letters are soft. A song that has its cover in the middle has it there instead.
 
+**A badge on the look's own object, when a song wants it** (meta `"wrap"`; Appearance, "Lay it on the object"; `[colors]` "wrap"). A look with
+an object of its own can have the song's badge laid on that instead of in its disc. `"wrap": 0.42` says that it can, and how large (p units) the badge is
+there at its middle, which is what its picture is made for. All the code for it stands under `#ifdef WF_WRAP`: the engine compiles the look a second time for
+such a song, so without it the look stays the same to the bit (`the_looks_that_lay_the_badge_on_their_object` holds a look to that). There the look
+draws the badge and returns alpha 0 over the object. For a ball, `badge_ball(q, px, mid, lat, lon)` (`common.glsl`) gives the surface, the badge on it as
+a map lies on a globe, and how much print is near; `badge_laid(ball, body, day, own)` puts it on the body. `u_art` stays the cover; with
+`"wrap_ground": true` it is the badge (Orbit: the ground is the badge). `"wrapped": true` beside it: always, with no switch (Revolution's
+label). Where the badge is not laid at `u_disc`, say how large a pixel is in its space in `wf_meter_px`, or its LEDs are drawn as coarse as there.
+Straight, unless the thing it lies on leans (the owner: "the looks that are not off kilter should be not off kilter").
+
 Look-dev, in PowerShell, in this folder (`waveform-engine` below is `.\engine\target\release\waveform-engine.exe`;
 `.\build.ps1 -ExeOnly` builds it, once: a changed scene needs no build). Every command shows world + ring +
 cover, colours from the song's cover:
@@ -172,6 +182,8 @@ vec4 scene(vec2 p, vec2 uv){ return vec4(C_BG, 1.0); }
 - The pass adds linear RGB before bloom and leaves visibility unchanged. It has no depth buffer.
   Account for perspective, foreground occlusion and the badge's light map in your scene. A point
   whose center leaves the screen is clipped, so soften large, bright points near the edge.
+- With `"lens"` (section 1e) none of that is your work: points hide behind things, are drawn as the way they fly, are discs
+  out of focus, may be large and are not clipped at the edge. Use it for a new look.
 
 **Magnetar** (`magnetar.glsl`) uses this for six twisted sheets of luminous dust. Dense samples on
 selected curves form continuous filaments. The spectrum at the badge releases sparks, while older
@@ -227,9 +239,11 @@ What a look can know of the song without anything of its own, each worked out on
 
 | uniform | what |
 |---|---|
-| `u_struck[2]` | the last kick and the last snare, clap or stab: its number, its age in seconds, how hard it was, the volume it landed in. For what starts on a hit and lives on (Faultline's cracks) |
+| `u_struck[2]` | the last kick and the last snare, clap or stab: its number, its age in seconds, how hard it was, the volume it landed in. For what starts on a hit and lives on; for more than the last one, `u_beats` |
 | `u_drop_age` | seconds since the last drop began, a soft one too; 99 before the first |
 | `u_memory`, `u_grown` | the song so far, by pitch, written down by growth and not by seconds (`growth.rs`; Heartwood's blossoms light up where they were played) |
+| `u_beats[12]` | the last kicks, newest first: seconds since each, how heavy it is, its number in the song (hash with it), how much of its light there is (`motion::beats_at`). For what a kick sets going and that takes its time: Volcano's rocks, Heartwood's swell |
+| `u_billow` | not of the song: a cube of billows, round heads and sharp creases, for smoke, ash and rock (`core\billow.rs`) |
 | `u_land`, `u_spin` | the whole song as one strip, what is still to come too (`record.rs`; Revolution's record) |
 | `u_eye[7]` | a camera flown by a plan of the whole song (`flight.rs`) |
 
@@ -238,8 +252,9 @@ part of the song (its opening, quiet stretches, builds, the moment a drop lands,
 flies the one with the fewest shots that look like the one before, that come twice or that go on for long. What makes it calm: at most 25
 degrees a second (the way from one shot to the next takes as long as it is far), every move eases in and out, one that sets out before the last is over goes on from
 where that is, and nothing ever stops dead (`held`). `waveform-engine dev flight [--seed 0.37] <songs>` prints every song's shots, the fastest turn and the
-biggest jolt. **The cover moves with the camera**: a look flown by `u_eye`, or whose solid things say where the cover is (`place`, 1d), has its disc there on
-every frame, so `u_disc`, the ring layer and the sprite follow.
+biggest jolt. Its tests hold every shot to having the badge or the needle in it, and say which of the two is in focus (`Pose::focus`, `u_eye[4].w`).
+**The cover moves with the camera** in a look whose solid things say where it is (`place`, 1d): its disc is there on every frame, so `u_disc`, the ring
+layer and the sprite follow.
 
 ## 1d. Optional solid things
 
@@ -297,6 +312,60 @@ The scene's file holds the shaders beside `scene()`, whole, with their own `main
   (flicker), and the biggest step in how much of it changes (a jolt). Kintsugi's return went from 14 % and 21 to 3 % and 2.
 - Hold a shadow look-up against the surface's own slope (`shaded` in `kintsugi.glsl`), not one fixed bias: a leaning piece
   shades itself otherwise.
+
+## 1e. Optional: a lens
+
+`"lens": ["depth", "focus", "streaks", "sweep"]`, any of them (`engine\gpu\src\lens.rs`, `shaders\post\lens.glsl`; the card that shows them all is
+`_lens.glsl`). A look without it is drawn by the program it always was. With it `scene()` says more of its pixel than its light, and `particle()` of its
+point, by setting these globals (`common.glsl`) before it returns; what is left alone is as if it were not there:
+
+| | word | what it is |
+|---|---|---|
+| `wf_depth` | depth | how far off it is, in any measure as long as `scene()` and `particle()` use the same one. A point farther than what `scene()` shows is hidden, pixel by pixel, so half a glow can stand out from behind an edge |
+| `wf_soft` | depth | over how much of that measure it fades (0: about 1 % of its distance). A little more for sparks that lie on a slope |
+| `wf_blur` | focus | how far out of focus: the radius of its blur in p units, at most 0.12, less than 0 in front of the focus. `defocus(distance, focus, strength)` is a lens' own |
+| `wf_sweep` | sweep | how fast what the pixel shows goes over the picture, p units a second. What lies between two sub-samples is filled in along it. For a surface that runs along itself: a record, a road, water |
+
+- **"streaks"** needs nothing said. The engine asks `particle()` twice, for the moments the sub-sample's share of the shutter opens and closes, and draws the
+  way between them with the light the point has. In `particle()` `u_time`, `u_flow` and `u_clock` are those moments; ages the engine hands out once a frame
+  (`u_beats`, `u_drop_age`) are not, so add `u_time - u_dt * round(u_time / u_dt)` to them. For a longer way than the shutter's, as a photograph
+  by night has it, add `0.045 * wf_shift / u_step` seconds to a point's age (Volcano).
+- Out of focus a point is a disc with the light it had, a little brighter at its edge. A few near ones say how deep a picture is; many are dirt on the glass.
+- The blur of surfaces is a gather at half size, behind and before the focus apart: what is sharp does not bleed into what is blurred behind it, and what
+  is near and blurred covers what is behind it softly. About 2 ms at 1440p.
+- Alpha (disc visibility) goes through the lens as it is. The ring layer and the badge's disc have no lens: a look whose picture is deep should be
+  `"cover": "world"` or keep the disc's surroundings in focus.
+- Say `wf_blur` by one distance for things and points alike, and keep it small: Revolution's macro shots have 0.02, Heartwood 0.006.
+
+## 1f. Optional: a simulation
+
+`"sim": {"size": [384, 200], "rate": 240, "fields": 1}` gives a look a grid of cells that goes forward tick by tick, `rate` ticks a second, from the song's first moment
+(`engine\gpu\src\sim.rs`; the library is `shaders\lib\sim.glsl`; cards: `_pond.glsl`, `_cloth.glsl`). A cell holds one or two vec4. The look writes the tick of one cell:
+
+```glsl
+#ifdef WF_SIM
+void tick(ivec2 c, out vec4 a, out vec4 b){        // cell(c), cell1(c): what a cell held a tick ago. All 0 before the first tick
+    float push = u_beats[0].x + u_late < 0.1 ? 8.0 * u_beats[0].y * exp(-dot(vec2(c) - 100.0, vec2(c) - 100.0) / 20.0) : 0.0;
+    a = vec4(water(c, 46.0, 20.0, 0.4, push), 0.0, 0.0);
+    b = vec4(0.0);
+}
+#else
+vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x how high, yz its slope over the grid, w how fast it rises
+#endif
+```
+
+- `water()`: waves that run, cross and come back, the short ones ahead of the long. `syrup()`: something thick; what pushes lifts round hills at once, and they lean into
+  each other and sink as honey does. `cloth()`: a point a cell, held by its threads (two fields, 960 ticks a second for a hundred cells).
+- **Push toward a height, not with a force**: `push = 600.0 * max(want - was.x, 0.0)`. It is there within three frames and never higher than asked, and
+  then the liquid has it (Pressure, Faultline).
+- The music is the frame's the tick belongs to. `u_late` is how far the tick is from the frame (0 or less): a hit is `u_beats[k].x + u_late` old.
+- **It is a look's memory too.** What a frame cannot know (how much of an eruption still stands, how far a pool is spread) can live in a cell of its own,
+  read with `texelFetch(u_sim, ivec2(0), 0)`. Keep two rows of nothing between such cells and a liquid, or it leaks in.
+- The state at a frame depends on the song up to it and on nothing else: a still is the video's frame (`a_still_is_the_videos_frame`). A still far into a
+  song has to run there first, a second or two; states are kept every 8 s for whoever goes back and forth.
+- A liquid that must not reach the grid's edge: make it calmer there (`0.4 + 9.0 * smoothstep(0.42, 0.5, ...)`), or its waves come back.
+- One call of each heavy function in `scene()`. A mirror that calls the room twice, and a room that calls the wall twice, are eight walls to the compiler: Pressure
+  took it over a minute, and three seconds once the ray simply went on from the mirror.
 
 ## 2. Art direction (the rules that make it look expensive)
 

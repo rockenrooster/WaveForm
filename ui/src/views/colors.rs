@@ -268,7 +268,8 @@ impl App {
             ui.vertical(|ui| {
                 ui.set_width(pic_w);
                 // Under the picture: the moments, the badge and the reactions; the picture leaves them room.
-                let h = (pic_w * 9.0 / 16.0).min(room.y - BELOW_PICTURE).max(60.0);
+                let below = BELOW_PICTURE + if info.lays_the_badge(&look) { 30.0 } else { 0.0 };
+                let h = (pic_w * 9.0 / 16.0).min(room.y - below).max(60.0);
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(h * 16.0 / 9.0, h), Sense::hover());
                 let path = self.still(&song, &look, self.moment);
                 let ready = self.ready.contains(&path).then_some(path.as_path());
@@ -571,6 +572,22 @@ impl App {
             self.colors.own.equalizer = equalizer;
             self.colors.changed();
         }
+        // The looks with an object of their own (a moon, a black hole, a ball) can have the badge laid round it, as Saturn always has.
+        let object = info.lays_the_badge(look);
+        if object {
+            let mut wrap = self.colors.own.wrap;
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                views::toggle(ui, &mut wrap, "Lay it on the object").on_hover_text(
+                    "As on Saturn: the logo is the face of this look's own object, curved and lit with it, and its bars play there when they are on",
+                );
+                ui.label(RichText::new(if wrap { "It is laid on the look's own object" } else { "Lay it on the object" }).color(TEXT));
+            });
+            if wrap != self.colors.own.wrap {
+                self.colors.own.wrap = wrap;
+                self.colors.changed();
+            }
+        }
         if choose_file
             && let Some(file) = views::dialog(window).set_title("The picture in the middle").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]).pick_file()
         {
@@ -588,7 +605,7 @@ impl App {
                 ui.label(RichText::new("That picture is not there any more: WaveForm's badge is used.").font(theme::small()).color(CAUTION));
                 None
             }
-            None if !channel => Some("This look keeps the song's cover in the middle unless a logo is picked here."),
+            None if !(channel || object && self.colors.own.wrap) => Some("This look keeps the song's cover in the middle unless a logo is picked here."),
             _ => None,
         };
         if let Some(note) = note {
@@ -686,6 +703,7 @@ mod tests {
             stops: [Some("#ffffff".into()), None, None, None, None],
             badge: Some("cover".into()),
             equalizer: false,
+            wrap: false,
             react: [Some(0.5), None, Some(0.0), None],
             fit: 0.6,
             vignette: 1.5,

@@ -12,7 +12,7 @@ use waveform_core::solid::{Maker, VERTEX};
 
 use crate::context::Context;
 use crate::gl::{Kind, Layers, Mesh, Program, Texture};
-use crate::shaders::{self, STRIPS};
+use crate::shaders::{self, Asks, Lib, STRIPS};
 
 /// Where a look with solids finds them.
 pub const UNITS: [(&str, u32); 4] = [("u_solid", 10), ("u_solid_z", 11), ("u_shade", 12), ("u_table", 13)];
@@ -45,8 +45,17 @@ struct Made {
 
 impl Solid {
     /// src: the scene file's text. samples: the engine's own.
-    pub fn new(ctx: &Rc<Context>, id: &str, maker: &'static Maker, common: &str, src: &str, (w, h): (usize, usize), samples: usize) -> Result<Solid, String> {
-        let [seen, dark] = shaders::solid_sources(common, src).map(|(vertex, fragment)| {
+    pub fn new(
+        ctx: &Rc<Context>,
+        id: &str,
+        maker: &'static Maker,
+        lib: &Lib,
+        src: &str,
+        asks: Asks,
+        (w, h): (usize, usize),
+        samples: usize,
+    ) -> Result<Solid, String> {
+        let [seen, dark] = shaders::solid_sources(lib, src, asks).map(|(vertex, fragment)| {
             Program::new(ctx, &vertex, &fragment).map_err(|e| format!("scene '{id}': its solids failed to compile (line numbers are for {id}.glsl):\n{e}"))
         });
         // The fewer sub-samples a picture has, the more each pixel's edges are sampled here: 8 to 16 looks at an edge in all.

@@ -163,6 +163,11 @@ impl SavedLook {
 }
 
 impl Info {
+    /// The look has an object of its own that a song can have its badge laid round.
+    pub fn lays_the_badge(&self, look: &str) -> bool {
+        self.visuals.iter().any(|v| v.id == look && v.wrap)
+    }
+
     /// A visual's title ("Default v3" for default_v3); the id when this version does not have it.
     pub fn look_title(&self, id: &str) -> String {
         self.visuals.iter().find(|v| v.id == id).map_or(id.to_string(), |v| v.title.clone())
@@ -180,6 +185,8 @@ pub struct Visual {
     pub emblem: bool,
     /// The look spreads the song's cover behind it: a song's own cover fit (the Appearance sheet) shows in it.
     pub backdrop: bool,
+    /// The look has an object of its own that a song can have its badge laid round (the Appearance sheet).
+    pub wrap: bool,
     /// The ring styles round the cover this look can have (its scene's "rings"), the first the one its pictures show
     /// unless one is chosen for it (Settings' look.rings, the Look column's Ring row).
     pub rings: Vec<String>,

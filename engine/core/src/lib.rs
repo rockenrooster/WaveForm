@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod badge;
+pub mod billow;
 pub mod cache;
 pub mod colors;
 pub mod config;
