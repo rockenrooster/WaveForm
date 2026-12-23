@@ -471,7 +471,7 @@ float march(vec3 o, vec3 d){
     float end = (-b + k) / a;
     if(d.y > 0.0) end = min(end, (top - o.y) / d.y);
     float was = t, gap = 0.0, g = 0.0, wide = 1.7 / (FOC * 0.5 * u_res.y * PIT);
-    for(int i = 0; i < 160; i++){
+    for(int i = 0; i < 420; i++){                                       // (most rays take thirty; one that skims every ridge on its way to the label, hundreds)
         if(t > end) return -1.0;
         SOFT = 0.0004 + sq(wide * t);
         vec3 q = o + d * t;
@@ -483,7 +483,7 @@ float march(vec3 o, vec3 d){
             float v = (q.x * d.z - q.z * d.x) / (r2 * TAU) - away / (sqrt(r2) * PIT);                            // how fast it crosses the ridges
             on = min(on, ((v > 0.0 ? step(0.0, ACROSS) : -step(ACROSS, 0.0)) - ACROSS) / (abs(v) > 1e-4 ? v : 1e-4));
         } else if(r2 < INNER * INNER) on = min(on, (sqrt(away * away - a * (r2 - INNER * INNER)) - away) / a);   // to the far shore of the lake
-        t += max(on, 0.0010 * t);
+        t += clamp(on, 0.0010 * t, max(0.016, 0.30 * (q.y - TALL * HEAVE)));                                    // in among the ridges only short ones: a long one is through a thin crest, and the land has pinholes
     }
     if(g >= 0.0 || gap <= 0.0) return t;
     for(int j = 0; j < 4; j++){                                                                                 // it is between the last two places
@@ -520,7 +520,7 @@ vec3 land(vec3 P, vec3 d, float t){
     float dt = length(toTip);
     toTip /= dt;
 
-    if(P.y < LOWER - 0.0004){                                           // the platter's side: turned metal with two rows of lights let into it
+    if(P.y < LOWER - 0.0004 && r > PLATTER - 0.0012 * max(t, 1.0)){      // the platter's side (its top, a hair low by rounding, is none): turned metal with two rows of lights let into it
         float an = atan(q.y, q.x) - PHN, n = 264.0, col = floor(an / TAU * n), x = (fract(an / TAU * n) - 0.5) * TAU * r / n;
         float down = (LOWER - P.y) / EDGE, row = floor(down * 2.0), y = (fract(down * 2.0) - 0.5) * 0.5 * EDGE, wide = foot / max(dot(V, er), 0.05);
         float f = abs(fract((col + 0.5) / n + 0.5) * 2.0 - 1.0), s = specSoft(mix(0.04, 0.90, f), 0.0, 1.5);
@@ -593,12 +593,14 @@ vec3 land(vec3 P, vec3 d, float t){
         // The sound runs out from the cover over the ridges, the lowest under the needle and the highest opposite.
         float an = abs(s.w - floor(s.w) - 0.5) * 2.0, late = (r - 1.0) / 1.15, g = mix(0.85, 0.05, an);
         float wave = specSoft(g, late / 4.267, 2.0);
-        col += on * mix(ink(g), key, 0.2) * wave * wave * wave * bell((f - 0.1) / 0.32) * exp(-0.55 * late) * (0.10 + 0.22 * u_drop) * mix(1.4, 1.0, HIGH) * (0.3 + fine);
+        // (seen so flat that a pixel cannot tell where across its ridge it is: the mean of it, or it is grain)
+        float sure = smoothstep(0.30, 0.06, (0.0012 * t + foot) * abs(dot(er, d)) / (max(-d.y, 0.012) * PIT));
+        col += on * mix(ink(g), key, 0.2) * wave * wave * wave * mix(0.30, bell((f - 0.1) / 0.32) * (0.3 + fine), sure) * exp(-0.55 * late) * (0.10 + 0.22 * u_drop) * mix(1.4, 1.0, HIGH);
     } else if(r < INNER){
         // The badge, and in the smooth ring round it the sound itself as two lines, left and right.
         vec2 lies = vec2(dot(q, ASIDE), dot(q, AHEAD));
-        float slope = 1.0 / max(-d.y, 0.06), th = atan(lies.x, -lies.y), w = 0.0030 + 0.6 * foot, thin = min(1.0, 0.0062 / w);        // edge on a line gets fainter, not thicker
-        float swing = 0.052 * smoothstep(0.030, 0.006, foot);                                                     // and calm, where a pixel covers more than its waves
+        float slope = 1.0 / max(-d.y, 0.06), lying = foot * mix(1.0, slope, 0.45), th = atan(lies.x, -lies.y), w = 0.0030 + 0.6 * lying, thin = min(1.0, 0.0062 / w);        // edge on a line gets fainter, not thicker
+        float swing = 0.052 * smoothstep(0.016, 0.004, lying);                                                    // and calm, where a pixel covers more than its waves
         vec2 live = vec2(1.0), was = vec2(0.0);
         if(r > LABEL) for(int i = -3; i <= 3; i++){                                                               // the nearest of the pieces it is made of
             float step_ = max(0.005, 1.3 * foot / r), at = float(i) * step_;
@@ -822,6 +824,11 @@ vec4 scene(vec2 p, vec2 uv){
 
     float t = march(CAM, d);
     bool onLand = t > 0.0;
+    // The label is level: where a ray meets it is known to the last digit, and walked to only so far. Seen flat, that is the difference between print and grain.
+    if(onLand && d.y < 0.0 && SHA < 0.004){
+        float flat_ = -CAM.y / d.y;
+        if(length((CAM + d * flat_).xz) < INNER && abs(flat_ - t) < 0.12 * t) t = flat_;
+    }
     vec2 m = meet(CAM, d, onLand ? t : 14.0, 60);
     bool onArm = m.y > 0.5;
     float reach = onArm ? m.x : onLand ? t : 14.0;
