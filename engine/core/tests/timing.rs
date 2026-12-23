@@ -12,7 +12,7 @@ use waveform_core::analysis::listen::{Heard, listen};
 use waveform_core::analysis::project::{Features, drop_mix, project};
 use waveform_core::analysis::spectrum::band_matrix;
 use waveform_core::analysis::{EXACT, FINE, LOW_TOP, N_BANDS, RATE, SR, frame_at, frame_of, frames_at, ms_of, synth_song};
-use waveform_core::motion::{Row, hit_table, hits_at, soft_drop_start};
+use waveform_core::motion::{Row, drops_at, hit_table, hits_at, soft_drop_start};
 use waveform_core::rng::Pcg64;
 use waveform_core::{badge, cache, config};
 
@@ -303,6 +303,18 @@ fn a_saved_time_is_the_drops_own_and_its_ring_starts_on_it() {
     assert_eq!(row(&["30.02"]), row(&[]));
     let off = project(&SONG, &drop_part(&SONG, None, false, None, Rules::default()), 60);
     assert!(table(&off).iter().all(|r| r[2] <= 0.0), "drops off: no ring");
+}
+
+/// A look that each main drop changes for good is told which one this is, of how many, and when the next one comes. A soft drop does not count.
+#[test]
+fn a_look_knows_which_main_drop_this_is() {
+    let f = Features { events: vec![(600, 900, true), (1000, 1100, false), (1500, 1800, true)], ..project(&SONG, &placed(&["10"], None), 60) };
+    let at = |i| drops_at(&f, i);
+    assert_eq!(at(0), [0.0, 99.0, 2.0, 10.0]);
+    assert_eq!(at(599)[0], 0.0);
+    assert_eq!(at(600), [1.0, 0.0, 2.0, 15.0], "on the impact's own frame");
+    assert_eq!(at(1000), [1.0, 400.0 / 60.0, 2.0, 500.0 / 60.0], "a soft one changes nothing");
+    assert_eq!(at(1560), [2.0, 1.0, 2.0, 99.0]);
 }
 
 #[test]

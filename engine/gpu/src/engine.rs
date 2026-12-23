@@ -260,6 +260,8 @@ pub struct Scalars {
     pub kick_push: f64,
     /// seconds since the last drop began, a soft one too; 99 before the first
     pub drop_age: f64,
+    /// the main drops: how many so far, seconds since the last, how many the song has, seconds to the next (motion::drops_at)
+    pub drops: [f64; 4],
     pub soft: f64,
     /// the voice, its syllables, its swell (Lead::breath) and the notes, times [react] voice; the side the sound is on, 0 without [react] stereo
     pub voice: f64,
@@ -674,6 +676,7 @@ impl Engine {
             dip: if loud_part > 0.0 { motion::dip_at(table, i, f.fps, Some(weights)) * loud_part } else { 0.0 },
             kick_push: song.push.get(i).or(song.push.last()).map_or(0.0, |&v| f64::from(v)),
             drop_age: f.events.iter().rev().find(|e| e.0 <= i).map_or(99.0, |e| (i - e.0) as f64 / f.fps as f64),
+            drops: motion::drops_at(f, i),
             soft: self.soft,
             voice: of(|l| &l.voice),
             syllable: of(|l| &l.syllable),
@@ -895,6 +898,7 @@ impl Engine {
         ] {
             p.set(name, &[v]);
         }
+        p.set("u_drops", &u.drops);
         p.write("u_pal", shot.pal);
         p.write("u_hits", &u.hits);
         p.write("u_notes", &u.notes);

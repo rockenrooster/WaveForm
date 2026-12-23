@@ -78,6 +78,15 @@ pub fn ring_drops(f: &Features) -> Vec<usize> {
     v
 }
 
+/// The song's main drops as frame i sees them, for a look that each of them changes for good (u_drops): how many there have been, how many seconds ago the
+/// last one began (99: none yet), how many the whole song has, in how many seconds the next one begins (99: none any more). Soft ones do not count.
+pub fn drops_at(f: &Features, i: usize) -> [f64; 4] {
+    let all = ring_drops(f);
+    let been = all.partition_point(|&d| d <= i);
+    let apart = |d: &usize| i.abs_diff(*d) as f64 / f.fps as f64;
+    [been as f64, all[..been].last().map_or(99.0, apart), all.len() as f64, all.get(been).map_or(99.0, apart)]
+}
+
 /// One row of the hit table: frame, amp, ring, soft, size, zoom, snap, wind (hit_table says what each is).
 pub type Row = [f32; 8];
 

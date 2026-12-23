@@ -242,6 +242,7 @@ What a look can know of the song without anything of its own, each worked out on
 |---|---|
 | `u_struck[2]` | the last kick and the last snare, clap or stab: its number, its age in seconds, how hard it was, the volume it landed in. For what starts on a hit and lives on; for more than the last one, `u_beats` |
 | `u_drop_age` | seconds since the last drop began, a soft one too; 99 before the first |
+| `u_drops` | the main drops alone: x how many there have been, y seconds since the last began (99: none yet), z how many the whole song has, w seconds until the next (99: none any more). For what a drop changes for good, and for what must be right at the last one (Volcano's summit) |
 | `u_memory`, `u_grown` | the song so far, by pitch, written down by growth and not by seconds (`growth.rs`; Heartwood's blossoms light up where they were played) |
 | `u_beats[12]` | the last kicks, newest first: seconds since each, how heavy it is, its number in the song (hash with it), how much of its light there is (`motion::beats_at`). For what a kick sets going and that takes its time: Volcano's rocks, Heartwood's swell |
 | `u_billow` | not of the song: a cube of billows, round heads and sharp creases, for smoke, ash and rock (`core\billow.rs`) |

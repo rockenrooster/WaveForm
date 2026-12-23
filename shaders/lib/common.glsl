@@ -76,6 +76,8 @@ uniform vec4 u_struck[2];              // the last kick, and the last snare, cla
 uniform vec4 u_beats[12];              // the last kicks, newest first: x seconds since it, y how heavy it is (0..1), z its number in the song, w how much of its
                                        // light there is (motion::beats_at). For what a kick sets going and that takes its time
 uniform float u_drop_age;              // seconds since the last drop began, a soft one too; 99 before the first
+uniform vec4 u_drops;                  // the main drops alone: how many there have been, seconds since the last began (99: none yet), how many the whole song
+                                       // has, seconds until the next (99: none any more). For what a drop changes for good
 // The whole song, for a look that remembers it or knows what comes: worked out once a song when a look reads the texture.
 uniform sampler2D u_memory;            // x: pitch, as spec()'s; y: how far the song had grown. r: the loudest that pitch was there (core/growth.rs; Heartwood)
 uniform float u_grown;                 // how far it has grown now, 0..1, never falling; loud music grows it faster
