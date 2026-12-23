@@ -11,19 +11,20 @@
 //
 //   The seam: its two lips are the live waveform, the left channel the upper one, the right the lower one turned over, drawn
 //   as a heavy string would take it: it flows and never jumps. Between them is the light.
-//   The notes: needles stand out of both lips, bass in the middle, hats at both ends. Each has a band of its own, is up
-//   in a tenth of a second and takes half a second to sink. A note that starts throws sparks at its own place.
+//   The notes: light stands over both lips in veils, as northern lights do, bass in the middle, hats at both ends. Each place
+//   has a band of its own, is up in a tenth of a second and takes half a second to sink; the veil's folds and its fine rays wander
+//   by themselves. A note that starts throws sparks at its own place.
 //   A kick: a front leaves the middle and runs along the seam to both ends, slower the farther it gets. It opens the lips,
-//   lifts the needles as it passes, and splits the glass: cracks fork off it, glow and die away.
+//   lifts the veils as it passes, and splits the glass: cracks fork off it, glow and die away.
 //   A snare (or a clap, a stab) goes through the pane everywhere at once: the whole seam swells with light.
-//   A build-up: the seam is squeezed to a taut hair that hums, the needles are pulled in, the dark closes on it.
+//   A build-up: the seam is squeezed to a taut hair that hums, the veils are pulled in, the dark closes on it.
 //   A drop: the pane is ripped open. The two halves stand apart, thick, torn edges to the light, and between them, from
 //   side to side of the picture, is the song's badge, its name whole and its bars playing (the owner's own picture of it), or, for a song without
 //   one, the cover, far behind, burning. The edges are still the waveform, and threads of the seam's energy hold them together: one for each
 //   band, joined while its note sounds, torn when it dies. When it is over the gap draws shut from the ends.
 //   The clock: one loose splinter of glass, turning, that crosses above the seam once, left to right.
 //
-// The full-screen stage draws the glass, the seam and the needles; the points (WF_VERTEX) draw the cracks and the sparks.
+// The full-screen stage draws the glass, the seam and the veils; the points (WF_VERTEX) draw the cracks and the sparks.
 
 #define PX (2.0 / u_res.y)
 float sq(float x){ return x * x; }
@@ -36,7 +37,7 @@ float taut0(){ return sq(smoothstep(0.0, 0.9, u_build)); }
 
 // ---- the music. All of it goes through a grid of cells first (sim.glsl), a column for each place along the seam:
 //   row 0   the lips: x where the upper one is, y how fast it goes; z and w the lower one
-//   row 1   the needles: x how loud the pitch of this place is, y how fast that changes, z the same far slower, the broad light
+//   row 1   the notes: x how loud the pitch of this place is, y how fast that changes, z the same far slower, the broad light, w how high the veils stand
 //   row 2   cell 0: x how far open the pane is, y how taut the seam is, z how much starts to sound; cell 1: x how loud it is
 #ifdef WF_SIM
 // A band's level now, against what is round it and against what it was itself a moment ago: in a loud mix every band is
@@ -85,6 +86,10 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
         a.y += dt * (k * k * (to - a.x) - 2.0 * k * a.y + 90.0 * (l.x + r.x - 2.0 * a.x));
         a.x = max(a.x + dt * a.y, 0.0);
         a.z += dt * 2.6 * (specSoft(bandOf(x), 0.0, 5.0) - a.z);
+        // the same as hills, each as high as the note that made it and broad, the bass's broadest: so high the veils stand
+        float sum = 0.0, broad = mix(9.0, 5.0, abs(x) / asp());
+        for (int i = -13; i <= 13; i++) sum += exp(-4.0 * sq(2.0 * float(i) / broad)) * sq(sq(cell(c + ivec2(2 * i, 0)).x));
+        a.w += dt * 34.0 * (pow(sum, 0.25) / 1.12 - a.w);
     } else if (c.y == 2 && c.x == 0){
         float o = max(u_drop, u_impact), t = taut0();
         a.x += dt * (o - a.x) * (o > a.x ? 9.5 : 2.6);                       // it starts on the drop's frame and is wide open a fifth of a second later
@@ -96,6 +101,7 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
 #endif
 vec4 row(float x, float y){ return held(vec2(0.5 + 0.5 * clamp(x / asp(), -1.0, 1.0), (y + 0.5) * u_sim_size.w)); }
 float noteAt(float x){ vec4 c = row(x, 1.0); return max(c.x + c.y * u_ahead, 0.0); }
+float hillAt(float x){ return row(x, 1.0).w; }
 float glowOf(float x){ return sq(row(x, 1.0).z); }                       // broad light: half a second, thirty bands
 float taut(){ return texelFetch(u_sim, ivec2(0, 2), 0).y; }
 float loudNow(){ return texelFetch(u_sim, ivec2(1, 2), 0).x; }
@@ -130,7 +136,7 @@ float frontAt(float x){
     return sum;
 }
 
-float fanOut(){ return 0.11 + 0.20 * fract(u_seed * 3.7); }                    // the song's own: how far the spikes lean out, how many there are
+float fanOut(){ return 0.11 + 0.20 * fract(u_seed * 3.7); }                    // the song's own: how far the rays lean out, how many there are
 float cells(){ return 40.0 + floor(14.0 * fract(u_seed * 7.3)); }
 // How far open the pane is at x. It tears from the middle out within a few frames, and shuts from the ends in.
 float ripped(float x){
@@ -310,50 +316,32 @@ vec2 onCover(vec2 p){
     return c / (2.0 * mix(asp(), 1.0, u_cover_fit)) + 0.5;
 }
 
-// ---- the spikes
+// ---- the veils
 // Cells along the seam: wide in the middle, where the bass is, fine at both ends.
 float cellOf(float x, float n){ float t = abs(x) / asp(); return sign(x) * n * (0.55 * t + 0.45 * t * t); }
 float placeOf(float c, float n){ return sign(c) * asp() * (sqrt(0.3025 + 1.8 * abs(c) / n) - 0.55) / 0.9; }
 
-// q: x, and the height over the middle of the seam on this side. n: cells on each half. tall, wide: how tall and how thick.
-// fine: how much of them ends in threads. soft: out of focus. Returns x the hot light, y the body's, z the threads'.
-vec3 spikes(vec2 q, float side, float n, float tall, float wide, float fine, float soft, float base){
-    vec3 sum = vec3(0.0);
-    float sn = snap(), fan = fanOut(), xr = q.x / (1.0 + fan * q.y);
-    float c0 = floor(cellOf(xr, n));
-    for (int i = -3; i <= 3; i++){
-        float c = c0 + float(i) + 0.5;
-        vec3 h = hash23(vec2(c + 500.0, n * 3.0 + side + 2.0 + salt()));
-        float x = placeOf(c + 0.7 * (h.x - 0.5), n);
-        float cw = abs(placeOf(abs(c) + 0.5, n) - placeOf(abs(c) - 0.5, n));
-        float lean = fan * x + 0.22 * (h.z - 0.5);
-        if (abs(q.x - x - lean * q.y) > 2.0 * cw + 0.012 + 3.0 * soft) continue;   // too far to one side to show here
-        float lv = noteAt(x);
-        float fr = frontAt(x) + 0.25 * sn;
-        float H = tall * (lv * (0.72 + 0.28 * h.y) * (1.0 + 0.50 * fr) + 0.34 * fr * (0.3 + h.z) + 0.016) + base;
-        if (q.y > H) continue;
-        float t = sat((q.y - base) / max(H - base, 1e-3));
-        float xc = x + lean * q.y + 0.020 * t * t * sin(u_time * (0.7 + 0.6 * h.y) + 40.0 * h.x);
-        float w = wide * cw * (0.60 + 0.40 * h.y) * (0.24 + 0.45 * lv + 0.60 * lv * lv * lv) * pow(1.0 - t, 1.7) + 0.0007;
-        float d = abs(q.x - xc), r = sqrt(w * w + sq(0.6 * PX) + sq(soft));
-        float body = (w / r) * bell(d / r) * mix(1.0, 0.14 + 0.86 * smoothstep(0.02, 0.36, q.y - base), sat(base * 4.0));
-        float power = 0.22 + 0.90 * lv + 0.15 * fr;
-        float run = 0.55 + 0.9 * tnoise(vec3(c * 3.7, q.y * 6.0 - u_time * 2.2, side * 5.0));
-        sum.x += body * bell(d / (0.42 * r)) * exp(-2.6 * t) * power * run;
-        sum.y += body * (0.25 + 0.75 * exp(-1.8 * t)) * power * run + 0.02 * glow(d, 0.35 * cw) * smoothstep(2.0, 1.0, d / cw) * (1.0 - t) * power;
-        if (fine > 0.0){                                                     // the upper half comes apart in threads
-            float open = smoothstep(0.18, 1.0, t) * cw * 1.25;
-            for (int k = 0; k < 3; k++){
-                float o = (float(k) - 1.0 + 0.7 * (hash11(c * 7.0 + float(k) + side) - 0.5)) * open;
-                float end = 0.62 + 0.38 * hash11(c * 13.0 + float(k) + 3.0 * side);
-                float dd = abs(q.x - xc - o - 0.16 * open * (abs(fract(q.y * 6.0 + c * 0.37 + 0.31 * float(k)) * 2.0 - 1.0) - 0.5));
-                float tw = 0.0011;
-                float rr = sqrt(tw * tw + sq(0.55 * PX));
-                sum.z += fine * tw / rr * bell(dd / rr) * smoothstep(0.10, 0.30, t) * smoothstep(end, end - 0.35, t) * power * run;
-            }
-        }
-    }
-    return sum;
+// The veils. Light stands over the lips as northern lights do: sharp where it begins, and at its upper end nobody can say where it stops. It hangs in folds that
+// wander, with fine rays in it, each as high as it likes. (They were needles once, thin hard triangles made to jump with the sound. The owner, when they had
+// learnt to take their time: "the harsh spikes are tuned for high responsiveness and don't look as natural when slowed down".)
+// q: x, and the height over the middle of the seam on this side. n: how fine it is. tall: how tall. soft: out of focus, its finest rays run together.
+// Returns x the hot light at its foot, y the body's, z how far up in the veil this is, 0..1.
+vec3 veil(vec2 q, float side, float n, float tall, float soft, float base){
+    float y = max(q.y - base, 0.0), u = q.x / (1.0 + fanOut() * q.y), T = u_time, sh = 5.0 * side + n, sn = snap();
+    if (y > 1.9 * tall) return vec3(0.0, 0.0, 1.0);
+    // the folds: where the veil turns away from us there is more of it in one place, and it is brighter
+    float f0 = tnoise(vec3(u * 1.3 + 0.03 * T, 0.7 * y, 0.10 * T + sh)), f1 = tnoise(vec3(u * 3.9 - 0.05 * T, 1.2 * y, 0.16 * T + sh + 3.0));
+    float bent = 0.120 * (f0 - 0.5) + 0.046 * (f1 - 0.5), at = u + bent;
+    float X = cellOf(at, n);
+    float lv = hillAt(at), fr = frontAt(u) + 0.25 * sn;
+    float r0 = tnoise(vec3(X * 0.45, 0.6 * y, 0.13 * T + sh)), r1 = tnoise(vec3(X * 1.2, 0.9 * y - 0.10 * T, 0.21 * T + sh + 1.0));
+    float r2 = tnoise(vec3(X * 3.7, 1.3 * y - 0.16 * T, 0.30 * T + sh + 2.0)), r3 = mix(tnoise(vec3(X * 10.5, 1.7 * y - 0.2 * T, 0.4 * T + sh + 4.0)), 0.5, soft);
+    float ray = 0.30 * r0 + 0.32 * r1 + 0.24 * mix(r2, 0.5, 0.6 * soft) + 0.14 * r3;
+    float H = tall * (lv * (0.55 + 0.95 * r1) * (1.0 + 0.50 * fr) + 0.34 * fr * (0.35 + r0) + 0.022), v = y / H;
+    float fade = sq(sat(1.0 - v / 1.45)), lit = pow(sat(1.50 * ray), 4.4) * 1.25;
+    float power = 0.20 + 0.95 * lv + 0.30 * fr;
+    float foot = mix(1.0, 0.14 + 0.86 * smoothstep(0.02, 0.36, y), sat(base * 4.0));
+    return vec3(lit * exp(-3.4 * v) * power * foot, (0.07 + 1.35 * lit) * fade * power * foot, sat(v));
 }
 
 // A pale or grey cover is light here, not fog: it takes the song's inks, the more the less colour it has.
@@ -527,18 +515,19 @@ vec4 scene(vec2 p, vec2 uv){
         col += tone * outside * (0.10 * exp(-max(d, 0.0) / 0.045) * (0.3 + near + front) + 0.012 * exp(-off / 0.22) * (0.3 + 2.0 * near)) * seamLight;
     }
 
-    // ---- the spikes, far to near
+    // ---- the veils, far to near
     if (outside > 0.0){
         float pull = 1.0 - 0.86 * t, base = 0.22 * rip;
         float sway = 0.016 * sin(0.13 * u_time + TAU * u_seed);
         vec2 q = vec2(x, ay);
-        vec3 f = spikes(q + vec2(sway, 0.0), s, 86.0, 0.50 * pull, 0.40, 0.0, 0.0012, base);
-        vec3 m = spikes(q, s, cells(), 0.90 * pull * (1.0 + 0.22 * rip), 0.58, 1.0, 0.0, base);
-        vec3 n = spikes(q - vec2(2.2 * sway, 0.0), s, 15.0, 1.05 * pull, 0.24, 0.0, 0.0035, base);
-        vec3 spike = far * f.y * 0.30 + body * f.x * 0.35;
-        spike += tone * m.y * 0.66 + mix(hot, tone, 0.35 * rip) * m.x * 1.55 + mix(tone, hot, 0.25) * m.z * 0.60;
-        spike += tone * (n.y * 0.30 + n.x * 0.55) + hot * n.x * n.x * 0.30;
-        col += spike * outside * (0.55 + 0.45 * loud) * (0.86 - 0.35 * rip);
+        vec3 f = veil(q + vec2(sway, 0.0), s, 70.0, 0.42 * pull, 0.0, base);
+        vec3 m = veil(q, s, 0.62 * cells(), 0.68 * pull * (1.0 + 0.22 * rip), 0.0, base);
+        vec3 n = veil(q - vec2(2.2 * sway, 0.0), s, 13.0, 0.80 * pull, 1.0, base);
+        // white at the foot, then the song's colour, and the last of it dark
+        vec3 light = mix(far, body, 0.35) * f.y * 0.34 + tone * f.x * 0.30;
+        light += mix(mix(mix(tone, hot, 0.30), tone, smoothstep(0.0, 0.35, m.z)), mix(far, tone, 0.40), smoothstep(0.30, 1.0, m.z)) * m.y * 0.46 + mix(hot, tone, 0.35 * rip) * m.x * 0.90;
+        light += tone * n.y * 0.11;
+        col += light * outside * (0.55 + 0.45 * loud) * (0.86 - 0.35 * rip);
     }
 
     // ---- between the lips

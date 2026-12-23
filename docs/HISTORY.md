@@ -8,6 +8,41 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## After the third drafts: Volcano's ash, lightning and physics, Pressure twice as high, veils for Faultline's needles; Revolution is approved (2026-12-23, later that day; not released)
+
+The owner, of the drafts called 3: "Revolutions is 100% ready, good job". "Pressure looks almost perfect so far. just needs about 2x more range/height to express itself during drops and loud portions
+and kicks." "Faultline looks good! but i can tell the harsh spikes are tuned for high responsiveness and don't look as natural when slowed down, may have to rework them." And "volcano doesn't need to
+start front and center. I liked how v2 started and moved ever so slowly. lightning does not look natural at all, it doesn't come from clouds at all, it comes from clear sky instead. Needs more
+realism and attention to detail in the particles, physics, smoke (seems too fast), embers, etc. theme of v2 was alright, just needed all the tweaks that v3 brought, mostly scale and realism. i need
+your best effort".
+
+**Volcano**: the ground, the sea and the scale of the third version, the beginning, the slow drift and the cover's colours of the second. New:
+
+- *The ash* was a pattern of noise sliding up a cone, its front 2.6 km high after 2.6 s. It is 512 billows in the simulation now (`docs/SCENES.md`, 1f): it climbs 600 m in two seconds, 1200 in five, 1800 in ten,
+  rolls, swallows its own, leans with the wind, spreads out 2.5 km over the crater and is still there when the next drop comes. On the way: noise carried along by the flow for nine seconds, let go and
+  taken up anew (drawn out like hair, the fast ash beside the slow); only the two nearest billows looked at (balls, straight edges and points where three meet); a column as wide as a chimney
+  (it hid behind the fountain).
+- *Lightning* was a drawing on the sky from above the ash, which was too thin and dark there to be seen. It is points in space now, a channel with 14 branches and 28 twigs, two to a heavy beat at most. It
+  begins only where the billows are thick, and the ash hides what of it is behind. Its light falls on every billow by how far the channel is.
+- *What flies* fell seventy times as fast as at that size it would: three times now (0.055 units a second a second, 1.15 before), with the air's drag by its size and the wind, worked out in closed form. Sizes follow a
+  power law, and all shine by their heat alone; before, large ones were brighter as well, so a few hundred equal dots were all one saw. A clot falls on the ground's real height, hops, rolls, goes out.
+- Small things at full size: house lights are points over their own reflections (they were slanted dashes), pines have hanging branches (they were pagodas), stars are a pixel or two, gullies wander
+  (they ran like the grain of wood), rivers come out at the lip or lower on the slope, a drop sends a pressure wave through thin cloud.
+
+**Pressure**: 2.35 times as high in a drop and in loud parts (`more`), a kick always, a calm part as before. With the peaks the whole bar rose and mirrored the lamp as a white slab: the height
+goes with a power of the push now, and the lamp is a line with the song's colours about it. **Faultline**: `veil()` in place of `spikes()`; the notes' row of cells got a second reading, the same
+as broad hills, for the veils to stand as high as.
+
+| look | flash | over | jump | drop/x | ms | notes, frames late |
+|---|---|---|---|---|---|---|
+| Volcano | 0, 0 | 0 | 3.4, 2.6 | 1.31, 1.31 | 53 | 0.34, 1 (0.42, 1); 34 to 50 s: 0.34 (0.21) |
+| Pressure | 0, 0 | 0 | 1.2, 1.9 | 1.39, 1.45 | 16 | 0.61, 3 (0.46, 1) |
+| Faultline | 0.5, 0.5 | 0 | 3.4, 5.7 | 1.76, 1.70 | 14 | 0.46, 3 (0.45, 3) |
+
+(Overcharge, Break The Sky; RX 9070 XT at 1440p with 4 samples; notes on Velvet Eclipse, 56 to 68 s, in brackets the look before.)
+
+A trap: a look that took 50 s to compile once took 5 the next time. The backup was at work on the drive that holds the graphics driver's cache. Measure twice before looking for the reason in the look.
+
 ## Four looks after their second drafts: Faultline as it was, Pressure lying down, Revolution's needle first, a real volcano (2026-12-23; not released)
 
 The owner, of the High drafts of that morning: "for volcano: badge can be more like the moon in the distant sky, less visible because of atmospheric fog, etc. volcano looks ok, but need to have a

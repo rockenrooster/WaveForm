@@ -844,13 +844,18 @@ What it was until then, the cover's disc as the planet:
 **faultline** (the owner, of its first drafts: "I kind of like Faultline, but it is so big and busy, also needs a bit more viscosity"; of the seam with a thick liquid in it that
 was made of that: "eww no bubblyness, that's not what i meant, i think i was try to explain a smoother response, go back", with a picture of the first one with their badge in its gap that
 they liked). So: the first look, and smooth. A word like "viscosity" was about how it moves, not about what it is made of: ask, or show one picture, before a look is made anew.
-- The crack, its needles, the torn lips, the lightning and the cracked pane are the picture. What changed is how they take the sound: everything goes through a simulation, starts at
-  once, is up in a tenth of a second and takes half a second to go. A few needles stand tall and the rest lie low; lightning grows, stays and dies away.
+- The crack, the light over it, the torn lips, the lightning and the cracked pane are the picture. What changed is how they take the sound: everything goes through a simulation, starts at
+  once, is up in a tenth of a second and takes half a second to go. Lightning grows, stays and dies away.
+- **A shape belongs to a pace.** The light over the crack was needles, hard and thin, made to snap. Slowed down they looked wrong: "Faultline looks good! but i can tell the harsh spikes
+  are tuned for high responsiveness and don't look as natural when slowed down". What rises in a tenth of a second and takes half a one to go is soft, has no tip and wanders a little: veils,
+  as northern lights are, with fine rays in them. Narrow and dim enough that the dark glass stays between them (the first try filled the picture, and "big and busy" was their first word on it).
 - In the gap stands the badge, as wide as the picture, the name whole and sharp in its own light, its bars in the room beside it. Nothing covers the name but a few thin threads.
 
 **pressure** (the owner: "so big and busy", "needs a bit more viscosity", then of the round pool of metal: "is good, but lean into the horizontal rather than circle").
 - One long, level bar in a dark room; everything in the picture runs along it: the hills in a row, the wire of light as the horizon, the cover's light along the wall, the lamp's line on
   the rim. The eye goes sideways past it and the picture is shifted back, as a view camera does, so nothing ever leans.
+- "Pressure looks almost perfect so far. just needs about 2x more range/height to express itself during drops and loud portions and kicks": range, so a calm part stays as low as it was.
+  The height is the peaks'; a mass that rises as a whole is a slab. The lamp over it is a thin white line with the song's colours about it, or a wide slope mirrors it as a white patch.
 - What moves is thick: a simulated liquid (`syrup()`), up within three frames of the sound, a second to sink. Peaks, no bubbles. The sound wave is one thin bright line and is thick too:
   drawn as it is, a new line on every frame, it was the one thing that twitched in a calm picture.
 - The build and the drop are what the stuff does: it draws together into a thin rod and is let go.
@@ -865,14 +870,23 @@ touches").
 **volcano** (the owner: "pull over the volcano look, I want you to FULLY remaster it like we did with Saturn", "replace bird with volcano explosion"; of the first drafts: "badge can be more
 like the moon in the distant sky, less visible because of atmospheric fog", "a lot more detail, look more epic and cinematic, slower lava flows"; of the second: "not seeing any lighting
 strikes", "the kicks affecting the particles is a little jarring, since it looks like they teleport a bit", "the volcano also somehow looks small still, like the scale is way off. Needs more
-lava in the explosions, needs to look more cinematic and epic and realistic like a real volcano").
+lava in the explosions, needs to look more cinematic and epic and realistic like a real volcano"; of the third: "volcano doesn't need to start front and center. I liked how v2 started and moved
+ever so slowly", "lightning does not look natural at all, it doesn't come from clouds at all, it comes from clear sky instead. Needs more realism and attention to detail in the particles,
+physics, smoke (seems too fast), embers, etc. theme of v2 was alright").
+- It begins with the mountain at one side and the moon low at the other. In a whole song it goes over a twelfth of the picture's width. The colours are the cover's.
+- **Large things are slow.** Ash leaves the crater at 300 m/s and climbs at 100 a kilometre up; at 7 km that is a pixel a frame, then a third of one. What falls 400 m takes ten seconds. The song's
+  quick answer is light: the fire on the slopes, the ash and the sea, a kick's burst in the crater, lightning.
+- **Ash is billows**, not a cloud: hundreds of heads that are born, grow, roll outward and swallow each other, dark, with sharp creases, lit from below by the fire and on one side by the moon.
+- **Lightning is in the ash**: it begins only where ash is thick, runs along its near side, now under its skin, now over it, and lights all of it. A third of the flashes are only that light.
+- Clots are as pieces of anything torn are: countless small ones, a few large; all as bright as they are hot; a photograph's streaks. The town's lights are pinpricks, each over its own
+  reflection.
 - **Scale comes from small things.** What made it a model: steep sides, rocks and waves as large as the mountain's parts, sparks like fireballs, a large moon, all of it over in two seconds.
   What makes it a mountain: long slopes that grow gentle, many fine gullies, the lights of houses, pines near us, only fine ripples on the sea, air between, clots of lava a pixel or two wide
-  that take four seconds to fall, lava as a thread that creeps.
+  that take many seconds to fall, lava as a thread that creeps.
 - Lava is a mass of small lights, each faint: a thousand of them are orange; a few bright ones are a white blob. It lies glowing on the slopes where it fell.
 - What is in the air keeps the way it was launched on. Nothing of the present may enter a flight: not the level now, not the beat's place in a list.
 - The fire lights what is near it, orange; the rest of the night stays blue and dark. Its path on the sea is broad and broken.
-- Lightning is jagged at every size, branches downward, strikes twice or three times along the same way, and lights the ash from inside.
+- Lightning is hair-thin, jagged at every size, branches downward and strikes two to four times along the same way.
 - The moon, the cover, is small, pale and half drowned in haze.
 
 **stage**, **abyss**, **ferris** (retired in round 3). Files kept as `_stage.glsl`, `_abyss.glsl`

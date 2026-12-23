@@ -31,8 +31,9 @@ repository, and other people use it.
   Volcano (begun by jaserand-1985 in their fork), Faultline and Pressure. The owner has seen drafts of the first four (2026-12-22) and had notes; all five, and an option that
   lays a song's badge on a look's own object, were made after that, the same night, and are **committed here but not pushed: the owner's OK is wanted first, for the push and for the
   release** ("commit and build, but wait for my OK for push/release"). The owner's notes on the High drafts of 2026-12-23 are worked in (Faultline is its first version again, moving
-  smoothly, with the badge in the gap; Pressure is a long bar; Revolution's needle touches on the first sound; Volcano was made anew twice more, for scale, lightning and lava), and new
-  High drafts of these four were made. The first three sections of `docs/HISTORY.md` have their words and the numbers.
+  smoothly, with the badge in the gap; Pressure is a long bar; Revolution's needle touches on the first sound; Volcano was made anew twice more, for scale, lightning and lava). Of those
+  drafts they said **"Revolutions is 100% ready"** (do not change it); the notes on the other three are worked in as well (Pressure twice as high when it is loud, veils for Faultline's needles, new ash,
+  lightning and physics for Volcano), and High drafts called 4 were made. The first four sections of `docs/HISTORY.md` have their words and the numbers.
   `CHANGELOG.md` has it all under 0.3.0.1, the number `release.ps1` takes by itself.
 - **The engine can now** (`docs/SCENES.md`, 1e to 1g): begin a video before its song, give a look a lens (points hide behind things by themselves, depth of field, points drawn as their way, fast surfaces
   filled in) and a simulation (water, thick liquids, cloth). Looks that do not ask for it are the same to the bit. No look uses the cloth yet.

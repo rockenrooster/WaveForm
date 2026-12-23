@@ -9,7 +9,9 @@
 // pool. The owner: "is good, but lean into the horizontal rather than circle".) The metal is a real liquid, a simulation, see sim.glsl's syrup().
 //   the notes     lift it: twenty-three places in a row under the bar, the low ones in the middle and wide, the high ones toward both ends and small, so
 //                 what stands up is a range of hills along the horizon. Each pushes as hard as its pitch is loud on this very frame; what it lifted
-//                 leans into its neighbours and sinks back like honey.
+//                 leans into its neighbours and sinks back like honey. In a loud part, in a drop and under a kick they rise about twice as high as in a
+//                 calm one (the owner: "needs about 2x more range/height to express itself during drops and loud portions and kicks"), the peaks only: what
+//                 lies between them stays low.
 //   a kick        heaves up the middle and lets the light on the metal swell. A drop sends one swell from the middle out to both ends.
 //   the waveform  is the lamp: a wire of light along the foot of the wall, 43 ms of the sound from side to side, and the metal mirrors it. It is as
 //                 thick as the metal: it follows the sound within three frames, and flows.
@@ -87,19 +89,21 @@ void tick(ivec2 c, out vec4 a, out vec4 b){
     vec2 q = ((vec2(c) + 0.5) * u_sim_size.zw - 0.5) * SPAN;
     float in_ = inside(q, s), room = smoothstep(0.02, 0.30, in_);
     if(in_ < -0.12){ a = vec4(0.0, 0.0, 0.0, s); return; }
-    float want = 0.0, loud = 0.0, tall = mix(0.72, 0.92, max(u_drop, 0.8 * u_impact)) * (0.80 + 0.20 * u_energy);
+    // how loud the song is says how high it may rise: twice as high in a loud part, a drop or under a kick as in a calm one
+    float more = max(max(u_drop, 0.8 * u_impact), smoothstep(0.42, 0.82, u_energy)), want = 0.0, loud = 0.0, tall = mix(0.62, 2.35, more);
     for(int k = 0; k < PLACES; k++){
         vec4 p = place(k, s);
-        float d = length((q - p.xy) * vec2(0.86, 1.0)) / p.z;               // (longer than it is deep)
+        float d = length((q - p.xy) * vec2(0.86, 1.0)) / (p.z * (1.0 + 0.16 * more));               // (longer than it is deep, and what stands higher stands broader)
         if(d > 2.4) continue;
         float l = cell(ivec2(k, 0)).x, lift = l * exp(-1.15 * pow(d, 1.55)) * (k == 11 ? 0.62 : 0.88 - 0.26 * abs(float(k) - 11.0) / 11.0);          // a finger's round tip from below
-        want = max(want, lift * tall);
+        // the height is the peaks': what is low between them stays low. The middle ones, before the cover, a little less than those to the sides
+        want = max(want, pow(lift, 1.0 + 0.55 * more) * (k == 11 ? max(tall, 1.24) : tall * mix(0.94, 1.22, abs(float(k) - 11.0) / 11.0)));
         loud = max(loud, lift * l);
     }
     // the drop: one swell, from the middle out to both ends
     float r = abs(q.x), age = u_drop_age + u_late;
-    if(age < 1.6) want = max(want, 0.30 * exp(-1.3 * age) * bell((r - 0.10 - 2.7 * age) / 0.17));
-    want *= room;
+    if(age < 1.6) want = max(want, 0.62 * exp(-1.3 * age) * bell((r - 0.10 - 2.7 * age) / 0.21));
+    want = 1.95 * tanh(want / 1.95) * room;                          // (and nothing stands before the whole cover)
     float push = 640.0 * max(want - was.x, 0.0) - 60.0 * was.x * (1.0 - room);
     push += 30.0 * u_build * u_build * sin(41.0 * u_time) * sin(5.2 * q.x + 1.3) * room;                // the rod trembles, a string held at both ends
     vec2 h = syrup(c, 50.0, 70.0, 2.6, 25.0, push);                    // honey: a hill is there within three frames and takes a second to go
@@ -173,7 +177,10 @@ vec3 lamps(vec3 P, vec3 r, float blur){
     vec3 sky = art_cap(art_soft(at, clamp(3.6 + 6.0 * blur, 3.6, 7.0)) * art_gain(0.11), 0.7);
     c += sky * (0.28 + 0.17 * u_energy + 0.30 * u_drop + 0.22 * u_kick * u_big) * (1.0 - 0.45 * u_build) * smoothstep(-1.9, 1.6, q.z) * smoothstep(6.5, 3.5, q.z) * smoothstep(5.2, 2.6, abs(q.x)) * smoothstep(0.02, 0.10, r.y);
     // (as long as the bar, and seen from right under it only, as one behind a grid is: a glint on each hill, a line along the rim)
-    c += white * 0.95 * beat * pane(vec2(q.x - P.x, q.z + 2.3), vec2(1.45, 0.58), 0.55 + 2.0 * blur) * smoothstep(0.02, 0.05, r.y);
+    // (a white line with the song's colours about it: a wide slope that mirrors it has a sheen of them, not a white patch)
+    float at_ = q.z + 2.3;
+    vec3 about = mix(even(C_MID), even(C_HI), smoothstep(-1.6, 1.6, q.x)) * 0.30 * bell(at_ / (0.46 + 1.3 * blur));
+    c += (white * 1.15 * bell(at_ / (0.15 + 1.3 * blur)) * 0.15 / (0.15 + 0.5 * blur) + about) * beat * smoothstep(2.1 + blur, 0.7, abs(q.x - P.x)) * smoothstep(0.02, 0.05, r.y);
     return c + mix(even(C_MID), even(C_HI), 0.5 + 0.5 * r.x) * (0.007 + 0.022 * beat * sq(sat(0.5 - 0.5 * r.z)) * sat(0.4 + r.y));     // and the dark of the room behind us is not quite dark
 }
 
@@ -181,7 +188,7 @@ vec3 lamps(vec3 P, vec3 r, float blur){
 float meets(vec3 o, vec3 d, float top){
     float t0 = d.y < 0.0 ? max((top - o.y) / d.y, 0.0) : 0.0, t1 = d.y < 0.0 ? -o.y / d.y : (top - o.y) / max(d.y, 1e-4);
     float t = t0, was = t0;
-    for(int k = 0; k < 90 && t < t1; k++){
+    for(int k = 0; k < 150 && t < t1; k++){
         vec3 p = o + d * t;
         float h = height(p.xz), gap = p.y - h;
         if(h > 0.0 && gap < 0.0){
@@ -190,7 +197,7 @@ float meets(vec3 o, vec3 d, float top){
             return b;
         }
         was = t;
-        t += clamp(0.30 * gap, 0.006, 0.16);
+        t += clamp(0.19 * gap, 0.006, 0.20);
     }
     return -1.0;
 }
@@ -205,7 +212,7 @@ vec4 scene(vec2 p, vec2 uv){
     vec3 eye = vec3(1.05 * lean_, 1.66 + 0.16 * sin(0.057 * u_time + 2.0), -5.6), to = vec3(eye.x, 0.90, 0.0), fwd = normalize(to - eye);
     p.x -= FOC * eye.x / dot(vec3(eye.x, 0.1, 0.0) - eye, fwd);      // (the bar stays level and in the middle, and the wall goes by behind it)
     vec3 rd = ray(p, eye, to, 0.0, FOC), P = eye, back = vec3(0.0);
-    float px = 1.0 / (FOC * u_res.y * 0.5), top = T + 1.15, focus = dot(vec3(0.0, 0.2, -0.30) - eye, fwd), level_ = dot(rd, fwd), foot = -eye.y / min(rd.y, -1e-4), end = (WALL - eye.z) / rd.z;
+    float px = 1.0 / (FOC * u_res.y * 0.5), top = T + 2.05, focus = dot(vec3(0.0, 0.2, -0.30) - eye, fwd), level_ = dot(rd, fwd), foot = -eye.y / min(rd.y, -1e-4), end = (WALL - eye.z) / rd.z;
     // One way, whatever it meets: the metal, or first the glass, which mirrors the metal and the room; and in the metal the room.
     float gain = 1.0, blur = 0.0, way = 0.0, t = meets(eye, rd, top), far_ = t;
     bool glass = t < 0.0 && foot < end;
