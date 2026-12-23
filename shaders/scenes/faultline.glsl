@@ -114,7 +114,8 @@ vec3 behind(vec2 p){
     // past its edges it goes on mirrored, far out of focus at once (a badge's name reaches its edge: its letters must not be read backwards) and darker the
     // farther it is: one deep room, the cover in its middle
     float off = length(past);
-    vec2 m = 0.5 + 0.965 * vec2(abs(q.x) > 0.5 ? sign(q.x) * max(1.0 - abs(q.x), -0.4) : q.x, abs(q.y) > 0.5 ? sign(q.y) * (1.0 - abs(q.y)) : q.y);
+    // (only what is near its edge: farther in, the moon of an eclipse stood beside the cover a second and a third time)
+    vec2 m = 0.5 + 0.965 * vec2(abs(q.x) > 0.5 ? sign(q.x) * max(1.0 - abs(q.x), 0.42) : q.x, abs(q.y) > 0.5 ? sign(q.y) * max(1.0 - abs(q.y), 0.42) : q.y);
     vec3 c = art_cap(art_soft(clamp(m, 0.0, 1.0), 0.4 + 5.6 * smoothstep(0.0, 0.022, off)) * art_gain(0.16), 1.1);
     return c * exp(-3.0 * off) * mix(1.0, 0.62, smoothstep(0.0, 0.022, off)) * (0.85 + 0.35 * u_energy + 0.35 * u_kick * u_big);
 }
