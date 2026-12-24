@@ -8,11 +8,11 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
-## Volcano: lava runs out of the lake, explosions throw molten rock, stones burn; real volcano colours (2026-12-24, day; released in 0.3.0.2)
+## Volcano: lava runs out of the lake, explosions throw molten rock, stones burn; real volcano colours; Volcano is approved (2026-12-24, day; released in 0.3.0.2)
 
 The owner, of the ninth draft: "amazing. Last nitpicks: it seems that there should be actual Lava in the explosions and falling rocks too, brimstone i think its called. there's lots of magma exposed and it doesn't really ever flow
 out at all, its just "meercatting". so add some realistic lava flows that come from the magma where i fits. use your 3 subagents again. after that I think it may be done, looks amazing." While it was in work: "and when you are done, make
-the render real volcano colors for this draft". One subagent had the lava that runs, one what the explosions throw, one the stones; the colours, the joining and the measuring were mine. All three worked in copies of one skeleton that already had the rows, the kinds of points
+the render real volcano colors for this draft". Of the tenth draft, asked whether Volcano is done: "Done". One subagent had the lava that runs, one what the explosions throw, one the stones; the colours, the joining and the measuring were mine. All three worked in copies of one skeleton that already had the rows, the kinds of points
 and the hand-over between them (`splats()`), so their files went together with `git merge-file` and hardly a clash.
 
 **The lava that runs** is simulated, not drawn. Until now the open lake was a swelling that rose and fell on a sloping floor, and the eight floods below it were lines in the gullies that began a gap beneath its edge: that is what looked like something that only puts its head out. Now a thick liquid runs on a grid of 512 x 304 cells over the front of the mountain (`flows()`, rows 331 to 938; 0.015 units a cell, a pixel and a half), 240 times a second from
