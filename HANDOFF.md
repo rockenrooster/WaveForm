@@ -34,7 +34,7 @@ repository, and other people use it.
   smoothly, with the badge in the gap; Pressure is a long bar; Revolution's needle touches on the first sound; Volcano was made anew twice more, for scale, lightning and lava). **Revolution ("100% ready") and Pressure ("is good now")
   are approved: do not change them.** Volcano and Faultline went through a fourth round and a fifth (natural smoke, kicks as crowns of lava, bolts over flashes, the song readable in sea, town and rivers;
   lightning of two frames with a trail, veils for needles); High drafts called 5 were made. Then Volcano got the owner's new idea, a summit that breaks apart for good at every main drop (rock as solids, a lake of lava, slides),
-  and light that leaves the edges of the picture alone on a kick (draft 6); a seventh: a burst by pressure from inside, stones that land or splash; and of that draft's notes what is here now, **which the owner has not seen in a draft yet**: rocks and sparks that
+  and light that leaves the edges of the picture alone on a kick (draft 6); a seventh: a burst by pressure from inside, stones that land or splash; and of that draft's notes an eighth, **no verdict on it yet**: rocks and sparks that
   fly by their weight and never go out in the air (measured: `dev volcano-check`), and smoke without a skin. The first eight sections of `docs/HISTORY.md` have their words and the numbers.
   `CHANGELOG.md` has it all under 0.3.0.1, the number `release.ps1` takes by itself.
 - **The engine can now** (`docs/SCENES.md`, 1e to 1g): begin a video before its song, give a look a lens (points hide behind things by themselves, depth of field, points drawn as their way, fast surfaces
