@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0.2
+
+- **Volcano runs with real lava.** From the first main drop on, lava brims over the rim of the broken crater and streams down the mountain: in channels with dark banks that part and meet, over steps in the rock, with rafts of crust riding on it. Every heard kick sends a white-hot surge over the lip and down. In a quiet ending the flows crust over and glow in their cracks.
+- Volcano's explosions throw molten lava: ropes and rags of it burst out between the rocks, tear into lumps, grow a dark skin in flight and splash onto the slopes as glowing cakes.
+- Volcano's rocks burn. About a third come out glowing under a crust with bright cracks, the largest trail fire and smoke, and where they strike they burst into embers that hop and roll down the slope. The ones that fall into the bay light the water from within.
+- Colors you set for a song yourself now reach all of Volcano's night. Its moonlight kept the cover's color, so real volcano colors on a violet cover still had violet rock and violet ash.
+
 ## 0.3.0.1
 
 - **Saturn is made anew.** Your badge is the face of the planet now: it covers the globe but for a slight border, curves with it and stands in its light, the belts of cloud run on where it is dark, and the near rings pass in front of it. Its equalizer plays there when it is on (Appearance). The planet turns, the rings are hundreds of ringlets of ice that the notes strike and run round, the dark gap in them holds the sound wave, and a drop sends a wave of sunlight out through them. A song can have its cover on the planet instead: Appearance, In the middle.

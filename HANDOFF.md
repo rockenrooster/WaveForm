@@ -24,10 +24,12 @@ repository, and other people use it.
 
 ## Now (2026-12-24)
 
+- **0.3.0.2** (2026-12-24): Volcano once more. Of the ninth draft the owner said "amazing", with "last nitpicks": lava that runs out of the open lake, lava in the explosions, rocks that burn ("after that I think it may be done"). All three are in, and colours of a song's own reach its moonlight. The tenth draft is in real volcano
+  colours, as they asked for it; the look itself keeps the cover's. No verdict yet. The top section of `docs/HISTORY.md` has the words and the numbers.
 - **0.3.0.1** (2026-12-24, on the owner's word: "once you fix all those and it looks better than v7, make a v8 draft and push and release"): Saturn made anew, with the badge as the planet's face; five new looks under Pick: Revolution, Heartwood and
   Volcano (begun by jaserand-1985 in their fork), Faultline and Pressure; and an option that lays a song's badge on a look's own object. **Revolution ("100% ready") and Pressure ("is good now") are approved: do not change them.** Heartwood stands as it is. Faultline's fifth draft
   has had no verdict. Volcano went through nine drafts: of the eighth the owner said "excellent", with notes; those are in the ninth (the open lava on the beat, lightning out of the ash on every beat that is heard, small fires in the town, splashes with weight, smoke clear within and soft at its edge),
-  which is what was released. The first nine sections of `docs/HISTORY.md` have their words and the numbers.
+  which is what was released. The sections of `docs/HISTORY.md` after the first have their words and the numbers.
 - **0.3.0.0** (2026-12-22): 23 things the owner chose from a review of the whole project; the list, with what was measured, is in
   `docs/HISTORY.md` ("What a review of the whole project turned up"). 0.2.0.0, the first with the Rust engine, went out the same morning. None of them has run on an NVIDIA
   or Intel card here.
@@ -102,7 +104,7 @@ $engine = ".\engine\target\release\waveform-engine.exe"
 & $engine dev drop-score --songs <folder> --songs <folder> --labels <frozen.json> --compare <last.json>
 & $engine dev moods <folder>                                          # each song's mood, and how often each look is chosen
 & $engine dev response <look> --song <song file>                       # does the picture follow the music, or twitch
-& $engine dev volcano-check <song file> --from 52 --to 60               # Volcano: does a stone or a spark go out in the air, jump, hang
+& $engine dev volcano-check <song file> --from 52 --to 60               # Volcano: does a stone, a lump of lava or a spark go out in the air, jump, hang
 & $engine preview still ocean --song <song file> --at drop --out x.png
 & $engine preview strip mandala --song <song file> --at 52.6 --step 0.12 --n 8 --out x.png
 & $engine preview qa --scenes cubes,eclipse --song <song file> --where 3

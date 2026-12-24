@@ -151,6 +151,40 @@ pub fn palette_hues(cols: &[String]) -> (f64, f64, f64, f64) {
     (hp, hs, hb, (lab[2][1].hypot(lab[2][2]) / LC[2].1).clamp(0.05, 2.0))
 }
 
+/// What is vivid in a cover, for `strange`: of each of its places the way its hue points and how much it counts (its chroma cubed, as image::cover::hues weighs
+/// them; what is nearly black does not count).
+#[derive(Clone, Debug, Default)]
+pub struct Vivid(Vec<V3>);
+
+impl Vivid {
+    /// small: the cover in a few hundred places, linear light.
+    pub fn of(small: impl IntoIterator<Item = V3>) -> Vivid {
+        let place = |rgb: V3| {
+            let [l, a, b] = oklab_px(rgb);
+            let c = a.hypot(b);
+            (l > 0.25 && c > 0.004).then(|| [a / c, b / c, c.powi(3)])
+        };
+        Vivid(small.into_iter().filter_map(place).collect())
+    }
+
+    /// How strange five colours (linear, as the shaders have them) are to the cover: 0 they are its own, 1 it has nothing of them. Asked is how much of what is vivid in
+    /// it has about the hue of one of the two bright ones. Over a library of 43 songs that is 0.42 or more for the colours made from the cover itself, and 0 for the
+    /// colours of fire on a violet one. A grey cover has no hue: nothing is strange to it.
+    pub fn strange(&self, pal: &[[f32; 3]]) -> f64 {
+        let all: f64 = self.0.iter().map(|p| p[2]).sum();
+        if all <= 0.0 {
+            return 0.0;
+        }
+        let near = |colour: &[f32; 3]| {
+            let [_, a, b] = oklab(colour.map(f64::from));
+            let c = a.hypot(b).max(1e-9);
+            self.0.iter().map(|p| p[2] * (((p[0] * a + p[1] * b) / c - 0.80) / 0.12).clamp(0.0, 1.0)).sum::<f64>() / all
+        };
+        let x = ((0.40 - near(&pal[2]).max(near(&pal[3]))) / 0.25).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    }
+}
+
 // ------------------------------------------------------------------- a song's own colours (user.json "colors")
 
 /// The reactions a song may have its own of (Tuning.react), as config [react] names them.
@@ -338,6 +372,25 @@ mod tests {
 
     fn strings(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Colours made from a cover are its own, whatever the cover; fire is strange to a violet one, and nothing to a grey one.
+    #[test]
+    fn colours_are_strange_to_a_cover_that_has_none_of_them() {
+        let linear = |hex: &str| hex_to_linear(hex).map(f64::from);
+        let fire = ["#060708", "#26303a", "#ff3a08", "#ff8f1c", "#ffe0a0"].map(hex_to_linear);
+        for cover in ["#7054c8", "#c86a28", "#2f8f6a", "#b03050", "#3a78c8"] {
+            let lab = hex_lab(cover);
+            let hue = lab[2].atan2(lab[1]);
+            let own: Vec<[f32; 3]> = cover_palette((hue, hue, hue, 1.0)).iter().map(|h| hex_to_linear(h)).collect();
+            assert_eq!(Vivid::of([linear(cover)]).strange(&own), 0.0, "{cover}");
+        }
+        assert_eq!(Vivid::of([linear("#7054c8"), linear("#101018")]).strange(&fire), 1.0);
+        assert_eq!(Vivid::of([linear("#c86a28")]).strange(&fire), 0.0);
+        assert_eq!(Vivid::of([linear("#808080"), linear("#202020")]).strange(&fire), 0.0);
+        // one that has a little of both: as strange as it has little of it, never more than all
+        let both = Vivid::of([linear("#7054c8"), linear("#7054c8"), linear("#d0622a")]).strange(&fire);
+        assert!((0.0..1.0).contains(&both), "{both}");
     }
 
     fn fixture() -> Value {

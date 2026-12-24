@@ -8,6 +8,53 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## Volcano: lava runs out of the lake, explosions throw molten rock, stones burn; real volcano colours (2026-12-24, day; released in 0.3.0.2)
+
+The owner, of the ninth draft: "amazing. Last nitpicks: it seems that there should be actual Lava in the explosions and falling rocks too, brimstone i think its called. there's lots of magma exposed and it doesn't really ever flow
+out at all, its just "meercatting". so add some realistic lava flows that come from the magma where i fits. use your 3 subagents again. after that I think it may be done, looks amazing." While it was in work: "and when you are done, make
+the render real volcano colors for this draft". One subagent had the lava that runs, one what the explosions throw, one the stones; the colours, the joining and the measuring were mine. All three worked in copies of one skeleton that already had the rows, the kinds of points
+and the hand-over between them (`splats()`), so their files went together with `git merge-file` and hardly a clash.
+
+**The lava that runs** is simulated, not drawn. Until now the open lake was a swelling that rose and fell on a sloping floor, and the eight floods below it were lines in the gullies that began a gap beneath its edge: that is what looked like something that only puts its head out. Now a thick liquid runs on a grid of 512 x 304 cells over the front of the mountain (`flows()`, rows 331 to 938; 0.015 units a cell, a pixel and a half), 240 times a second from
+the song's first moment, over the very ridges that are drawn. What goes from one cell to the next goes by the slope and by the thickness cubed, less what the lava holds by its own stiffness, and it grows stiffer as it cools: channels, dark banks, lobes, falls, islands and blunt fronts come of that by themselves. The lake is the source. It has a rim of its own making, low in
+a few places and melted through in three, left, right and toward us; when a drop takes the ground, the lava on it goes with it, and the new floor lies molten and pours out. Its skin is carried along (`skins()`: two sets of coordinates, each taken up anew every 2.6 s and softly blended), so dark rafts ride down the middle of a channel, stretch and tear; the older the skin the closer its crust. What has cooled is rock, dark, with ropes
+and plates that the moon and the fire light, and a red seam here and there. A kick one hears sends a surge over the lip: whiter, faster than the rest, gone in a second. From about 158 s of Velvet Eclipse the supply dies down and it crusts over.
+The first version looked poured and then frozen: the mass creeps, as it should, and the skin went with it. The skin goes faster than the mass now (`rides()`), which is also how it is in truth: the bottom sticks. Measured with `previews\drafts\tools\volcano_moves.py` (the shift that fits a block of glowing lava best from one frame to the twelfth after it, 1080p), after the last drop:
+
+| | at first | now |
+|---|---|---|
+| half of the glowing blocks go at least | 0 pixels | 4 pixels, that is 20 a second |
+| the fastest tenth | 2 | 10 |
+| at rest | 54 % | 14 to 19 % |
+
+**What the explosions throw.** An explosion was black stones and fine sparks, with nothing between. Now lava itself flies: 451, 461 and 635 lumps at the three main drops of Velvet Eclipse, most out of the cracks between the leaves as those open, some from under the pressure, and six to twelve rags at each heard kick off the lake's domes. They are solids (`clots()`, `clotCorner()`, `clotFace()`), 336 tubes beside the stones,
+because only a solid has a skin, a lit and a far side, and is hidden rightly by smoke and rock. Each begins as a short rope whose every part flies by its own weight from its own speed, so it grows longer by itself; it gathers into lumps, the necks between them thin out and tear, the ends draw in, and each lump turns over by itself while a dark skin with hot seams grows on it. On the slope it bursts into a flat ragged cake that the running lava takes over
+(`splats()`: 64 cells through which clots and stones tell the grid what they left there). What did not work, one after another: flat orange faces with straight threads (petals and thorns); long threads that lived on (dumbbells); one even bend (a snake); smooth large blobs (plastic, then ladybirds, when their skin came in round spots). What made it lava: ragged outlines, folds along the way it was drawn out, bright yellow beside deep red instead of one orange, sizes from 6 to 45 pixels with few large ones, and no thread longer than six times its lump.
+
+**The stones burn.** Nearly every stone was black with a pale rim. How hot one is follows from how deep it lay, how near the pressure and a chance of its block (`warmth()`, `heatOf()`), so whole groups come out glowing, about a third, and others stay black between them: without those nothing has a shape. Crust lies on a hot one in round plates with bright cracks between them, one side burnt out
+and the other still open; a pebble is black within ten seconds, a great stone glows for most of a minute. No stone may have a flat bright face over more than a dozen pixels: that is a lamp, not a rock (the first ones were). The 72 largest and hottest of each break trail fire, sparks, drops and torn smoke; the simulation keeps where each of them was over the last two seconds, so what has come off a stone left it where it was then. Where a hot one strikes hard,
+192 at a time burst into embers that hop, roll and lie glowing, the dust is lit, and a little lava stays there. The great ones fall into the bay burning, and the spray is lit from inside for half a second.
+
+**Real volcano colours.** Five colours of the song's own (`#060708 #26303a #ff3a08 #ff8f1c #ffe0a0`) were not enough: the moon is the cover, its light had the cover's colour, and so the violet of this cover lay on the rock and the ash all the same. The engine now tells every look how strange a song's colours are to its cover (`u_strange`; `colors::Vivid`): how much of what is
+vivid in the cover has about the hue of the two bright colours. Over the owner's 43 songs that is 0.42 or more for the colours made from a cover, and 0 for fire on this one. The moonlight is the cover's as before, to the bit, or the palette's. In a pale palette the running lava looked like milk: the cover's bright colours are pale, and lava is bright. `rich()` takes the white out of it there and keeps the hue; orange is as it is.
+Dust of rock is darker (pale it lay on the lower slopes in discs), and the steam before a drop is grey, not pink.
+
+**Measured.** `dev volcano-check` asks the lumps of lava too now, and a test holds it (`volcano_loses_no_lava`): over the three main drops and one of One More Day no stone and none of 2,031 lumps goes out in the air, jumps or changes its size at once. The fire over the crater against the basses (`volcano_beat.py`, 8 s each; 0 frames late in all of them):
+
+| | seventh draft | eighth | ninth | now |
+|---|---|---|---|---|
+| after the last drop: swing; with the bass | 5.1; 0.62 | 3.7; 0.70 | 8.6; 0.65 | 7.7; 0.66 |
+| in the middle part | 5.0; 0.38 | 4.0; 0.46 | 6.9; 0.41 | 6.5; 0.42 |
+
+| | flash | over | jump | drop/x |
+|---|---|---|---|---|
+| Velvet Eclipse in volcano colours, in its own; Overcharge; Break The Sky | 0, 0, 0, 0 | 0 | 2.6, 2.8, 1.9, 2.6 | 1.24, 1.37, 1.30, 1.33 |
+
+A frame at 2560x1440 with 4 samples at 63, 89, 133, 143 and 165 s: 123, 135, 130, 153, 111 ms; the ninth draft 116, 135, 127, 151, 110 on the same card the same hour. What was drawn for the old floods paid for the new lava. The first start on a machine takes the card's compiler 20 s instead of 15. A kept state of the simulation is 15.4 MB instead of 5.4, up to 48 a song.
+
+**What went wrong on the way.** The question whether the colours are the cover's stood in a cell of the simulation at first. Its states are kept whatever the colours are, so on a paused picture the old moonlight stayed: just where one changes a song's colours. A test that gives one and the same frame other colours found it. And a measuring loop in PowerShell over `$s` had overwritten `$S`, its folder
+(names there know no capitals): it measured nothing and ended with exit code 0. Read what a check says, not only how it ends.
+
 ## Volcano: the open lava keeps the beat, lightning has a cloud to come from, embers set fires in the town (2026-12-24, night; released in 0.3.0.1)
 
 The owner, of the eighth draft: "excellent. only complaints are the big stray rock at 0:56 that comes out of nowhere long after the 1st explosion" ("still going up at 0:57 and back down at 1:03"). "also the exposed magma near

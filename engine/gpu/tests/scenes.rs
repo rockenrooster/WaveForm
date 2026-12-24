@@ -67,9 +67,11 @@ impl Picture {
         self.px[(h - y * h) as usize * self.w + (self.w as f64 / 2.0 + x * h) as usize]
     }
 
-    /// How red it is: red past the brighter of the other two.
-    fn redness(&self) -> f64 {
-        self.px.iter().map(|p| (p[0] - p[1].max(p[2])).max(0.0)).sum::<f64>() / self.px.len() as f64
+    /// How red it is, red past the brighter of the other two: all of it, and the reddest three pixels of a thousand (a cover that is a small thing in the picture).
+    fn redness(&self) -> [f64; 2] {
+        let mut red: Vec<f64> = self.px.iter().map(|p| (p[0] - p[1].max(p[2])).max(0.0)).collect();
+        red.sort_by(|a, b| b.total_cmp(a));
+        [red.len(), red.len() * 3 / 1000].map(|n| red[..n].iter().sum::<f64>() / n as f64)
     }
 }
 
@@ -122,7 +124,8 @@ fn every_scene_compiles_and_shows_the_cover() {
     for (id, bare) in own {
         let mut sc = eng.load(&id).unwrap();
         let red = (i - 30..=i).map(|j| frame(&mut eng, &f, j, &mut sc, None, &pal, 0.5)).last().unwrap().redness();
-        assert!(red > bare + 1.0, "{id}: a pure red cover does not redden it ({bare:.1} -> {red:.1})");
+        // (these colours are strange to a red cover, and what a look lights by it has the palette's then: but the cover itself is there)
+        assert!(red[0] > bare[0] + 1.0 || red[1] > bare[1] + 25.0, "{id}: a pure red cover does not redden it ({bare:.1?} -> {red:.1?})");
     }
 
     // the ring layer hides the world inside its disc (where the cover goes) and adds light around it
@@ -609,10 +612,11 @@ fn volcano_breaks_at_the_drop_and_a_seek_finds_its_rocks_where_they_are() {
         let solids = look.solids().unwrap();
         (solids.iter().map(|p| f64::from(p[3])).sum::<f64>(), solids)
     };
-    assert_eq!(rocks(drop - 1).0, 0.0, "rock flies before the drop");
+    // (what is in the air before the drop is lava that the kicks throw: volcano_waits_for_the_drop, in tests/volcano.rs, asks the stones themselves)
+    let before = rocks(drop - 1).0;
     // whole plates of the summit go on the very frame, and they are closed: what they cover has no holes yet
     let (first, plates) = rocks(drop);
-    assert!(first > 100.0, "only {first:.0} pixels of rock on the frame of the drop");
+    assert!(first - before > 100.0, "{before:.0} pixels of solids before the drop, only {first:.0} on its frame");
     let inside = |k: usize| [k - 1, k + 1, k - 480, k + 480].iter().all(|&j| plates[j][3] > 0.99);
     let holes = (481..plates.len() - 481).filter(|&k| plates[k][3] < 0.6 && inside(k)).count();
     assert!(holes < 3, "{holes} holes in plates that have not parted");
@@ -624,6 +628,33 @@ fn volcano_breaks_at_the_drop_and_a_seek_finds_its_rocks_where_they_are() {
     rocks(100);
     assert!(rocks(drop + 60).1 == there[14].1, "a frame come back to is not the video's");
     assert!(rocks(f.n - 30).1 == still, "the stones lie elsewhere");
+}
+
+/// The owner, 2026-12-24, of a song with a violet cover: "make the render real volcano colors for this draft". Volcano's moon is the cover, and its light lay violet
+/// on the rock and the ash whatever colours the song was given. With colours of its own that the cover has not, the night has those; with the cover's own, the cover's.
+#[test]
+#[ignore = "needs a graphics card"]
+fn volcanos_night_takes_the_colours_a_song_is_given() {
+    let _card = alone();
+    let (f, mut eng) = (song(30), engine(480, 270, 1));
+    let art = flat([112, 84, 200], 64);
+    eng.set_art(&art).unwrap();
+    let mut look = eng.load("volcano").unwrap();
+    // of the mountain's moonlit foot, where no lava is: how much bluer than green it is, against how light
+    let mut violet = |hex: &[String]| {
+        let pal: Vec<[f32; 3]> = hex.iter().map(|h| hex_to_linear(h)).collect();
+        let p = frame(&mut eng, &f, 5 * 30, &mut look, None, &pal, 0.37);
+        let foot: Vec<[f64; 3]> =
+            (0..p.px.len()).filter(|&i| (0.05..0.35).contains(&p.place(i).0) && (-0.32..-0.14).contains(&p.place(i).1)).map(|i| p.px[i]).collect();
+        let all = |c: usize| foot.iter().map(|p| p[c]).sum::<f64>();
+        println!("red {:.1}, green {:.1}, blue {:.1}", all(0) / foot.len() as f64, all(1) / foot.len() as f64, all(2) / foot.len() as f64);
+        (all(2) - all(1)) / (all(0) + all(1) + all(2))
+    };
+    let fire = ["#060708", "#26303a", "#ff3a08", "#ff8f1c", "#ffe0a0"].map(String::from);
+    let (own, given) = (violet(&cover::palette(&art)), violet(&fire));
+    assert!(own > 0.10, "in the cover's colours the foot of the mountain is not violet: {own:.3}");
+    // (the slate of those colours is a little blue itself: 0.06; the violet was 0.37, and 0.27 when the look went by the colours of the picture before)
+    assert!(given < 0.12, "in volcano colours the cover's violet still lies on the rock: {given:.3}");
 }
 
 /// near(), but for a single grain here or there.

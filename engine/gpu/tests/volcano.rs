@@ -64,6 +64,18 @@ fn volcano_loses_no_stone() {
     assert!(high.is_empty(), "{} times a stone changes its way in the air at once: {}", high.len(), says(&high));
 }
 
+/// No stone moves before the drop, and on its very frame whole plates do.
+#[test]
+#[ignore = "needs a graphics card"]
+fn volcano_waits_for_the_drop() {
+    let _card = alone();
+    let mut w = Flights::new(&ROOT, &SONG, "volcano", 0.37, false).unwrap();
+    let mut flies = |i: usize| w.stones(i).iter().filter(|s| s.on).count();
+    let (before, on_it) = (flies(drop() - 1), flies(drop()));
+    assert_eq!(before, 0, "rock flies before the drop");
+    assert!(on_it > 20, "only {on_it} stones go on the frame of the drop");
+}
+
 /// The owner, of the eighth draft: "the big stray rock at 0:56 that comes out of nowhere long after the 1st explosion [...] still going up at 0:57 and back down at
 /// 1:03". Only the blast throws rock up: what comes down later slides, falls and rolls.
 #[test]
@@ -75,6 +87,23 @@ fn volcano_throws_nothing_long_after_the_blast() {
         format!("stone {} ({:.3} units{sea}) goes {:.2} s after the drop and climbs {:.2} units", c.who, c.size, c.after, c.up)
     };
     assert!(late.is_empty(), "{} stones go up long after the blast: {}", late.len(), late.iter().take(6).map(one).collect::<Vec<_>>().join("; "));
+}
+
+/// The owner, 2026-12-24: "there should be actual Lava in the explosions". The lava that is thrown keeps the same rule as the stones: every lump of it flies until it comes
+/// down, whole and by its weight, and none comes down on the lower slopes, where it would be larger than a house.
+#[test]
+#[ignore = "needs a graphics card"]
+fn volcano_loses_no_lava() {
+    let l = &STONES.lava;
+    println!(
+        "{} lumps of lava flew, {} at once; came down on rock, in lava, in the sea, into a wall: {:?}, the lowest at {:?}",
+        l.flew, l.most, l.down, l.lowest
+    );
+    assert!(l.flew > 200 && l.down[0] + l.down[1] > 150, "only {} lumps of lava flew, and {:?} came down", l.flew, l.down);
+    assert!(l.vanished.is_empty(), "{} lumps of lava go out: {}", l.vanished.len(), says(&l.vanished));
+    assert!(l.jolted.is_empty(), "{} times one changes its way in the air at once: {}", l.jolted.len(), says(&l.jolted));
+    assert!(l.popped.is_empty(), "{} times one changes its size at once: {}", l.popped.len(), says(&l.popped));
+    assert!(l.lowest.is_none_or(|y| y > 1.2), "one comes down as low as {:?}", l.lowest);
 }
 
 /// None of the great stones that fly as far as the sea goes in without a splash.

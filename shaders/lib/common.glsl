@@ -93,6 +93,8 @@ uniform sampler2D u_wave;              // x: 43 ms of waveform, r = left, g = ri
 uniform sampler2D u_prev;              // feedback scenes only: this scene's previous frame
 uniform sampler2D u_art;               // the album cover's centre square (sRGB); use disc_art()
 uniform float     u_has_art;           // 0 when no art was supplied
+uniform float     u_strange;           // how strange the song's colours are to its cover: 0 they are made from it, 1 it has nothing of them, as when a violet cover is given the colours of fire
+                                       // (core/colors.rs, Vivid). For what takes its light from the cover: it should have the palette's then
 uniform sampler3D u_noise;             // 64^3 random rgba, tiling
 uniform sampler3D u_billow;            // 128^3, tiling, mipmapped: what smoke and clouds are made of (core/billow.rs). r soft masses with round heads, g heads
                                        // on heads, b the same twice as fine, a soft noise

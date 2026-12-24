@@ -914,7 +914,12 @@ physics, smoke (seems too fast), embers, etc. theme of v2 was alright").
 - **Scale comes from small things.** What made it a model: steep sides, rocks and waves as large as the mountain's parts, sparks like fireballs, a large moon, all of it over in two seconds.
   What makes it a mountain: long slopes that grow gentle, many fine gullies, the lights of houses, pines near us, only fine ripples on the sea, air between, clots of lava a pixel or two wide
   that take many seconds to fall, lava as a thread that creeps.
-- Lava is a mass of small lights, each faint: a thousand of them are orange; a few bright ones are a white blob. It lies glowing on the slopes where it fell.
+- **Exposed lava runs.** (The owner, of the ninth draft: "there's lots of magma exposed and it doesn't really ever flow out at all, its just "meercatting"".) It brims over the lake's rim without a gap and streams down in channels with dark banks, and one sees it
+  stream: 20 pixels a second in the middle of a channel at 1080p, the surge of a heard kick three times that. A picture of a flow that stands still is the old fault again, however fine it looks: measure it on a clip. What has cooled is dark rock, never a black hole.
+- **Explosions throw lava, and rocks burn** (the same: "there should be actual Lava in the explosions and falling rocks too, brimstone"). Molten rags are torn and folded, bright yellow beside deep red, with a dark skin that grows on them; no smooth blob, no straight thread, few larger than 30 pixels. About a third of the stones
+  glow under a crust of dark plates; black ones stay among them, or nothing has a shape. Nothing large is flat and bright all over: that is a lamp.
+- **Real volcano colours** (asked for the tenth draft): near-black, slate, orange-red, orange, pale yellow (`#060708 #26303a #ff3a08 #ff8f1c #ffe0a0`) set as the song's own; the rock is grey, the ash cool above and warm below, and only the moon has the cover's colours.
+- Fine lava, the sparks, is a mass of small lights, each faint: a thousand of them are orange; a few bright ones are a white blob. It lies glowing on the slopes where it fell.
 - What is in the air keeps the way it was launched on. Nothing of the present may enter a flight: not the level now, not the beat's place in a list.
 - The fire lights what is near it, orange; the rest of the night stays blue and dark. Its path on the sea is broad and broken.
 - Lightning is hair-thin, jagged at every size, branches downward and strikes two to four times along the same way.

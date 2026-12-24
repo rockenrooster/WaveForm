@@ -244,6 +244,7 @@ What a look can know of the song without anything of its own, each worked out on
 | `u_drop_age` | seconds since the last drop began, a soft one too; 99 before the first |
 | `u_drops` | the main drops alone: x how many there have been, y seconds since the last began (99: none yet), z how many the whole song has, w seconds until the next (99: none any more). For what a drop changes for good, and for what must be right at the last one (Volcano's summit) |
 | `u_memory`, `u_grown` | the song so far, by pitch, written down by growth and not by seconds (`growth.rs`; Heartwood's blossoms light up where they were played) |
+| `u_strange` | how strange the song's colours are to its cover: 0 they are made from it, 1 it has nothing of them (a violet cover given the colours of fire). A look that takes light from the cover mixes toward the palette by it, or the cover's hue stays on everything (`moonlight()` in Volcano) |
 | `u_beats[12]` | the last kicks, newest first: seconds since each, how heavy it is, its number in the song (hash with it), how much of its light there is (`motion::beats_at`). For what a kick sets going and that takes its time: Volcano's rocks, Heartwood's swell. **What must feel on the beat asks the last one (`.w`)**: `.y` is 0.7 and more even for hits that the bass drowns, and what answers those looks off the beat, however exact it is (Volcano's lightning and lake) |
 | `u_billow` | not of the song: a cube of billows, round heads and sharp creases, for smoke, ash and rock (`core\billow.rs`) |
 | `u_land`, `u_spin` | the whole song as one strip, what is still to come too (`record.rs`; Revolution's record) |
@@ -372,6 +373,7 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
 - **Push toward a height, not with a force**: `push = 600.0 * max(want - was.x, 0.0)`. It is there within three frames and never higher than asked, and
   then the liquid has it (Pressure).
 - The music is the frame's the tick belongs to. `u_late` is how far the tick is from the frame (0 or less): a hit is `u_beats[k].x + u_late` old.
+- A state is kept whatever the colours are: a song's may be changed while one looks at a still. So nothing that follows from the palette or the cover belongs in a cell.
 - **It is a look's memory too.** What a frame cannot know (how much of an eruption still stands, how far a pool is spread) can live in a cell of its own,
   read with `texelFetch(u_sim, ivec2(0), 0)`. Keep two rows of nothing between such cells and a liquid, or it leaks in.
 - The state at a frame depends on the song up to it and on nothing else: a still is the video's frame (`a_still_is_the_videos_frame`). A still far into a
@@ -383,6 +385,9 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
   whose stiffness depends on whether it rises or falls). Of all that moved in its drops 0.39 went straight back in the next frame before, 0.23 now, and there is half as much of it.
 - **Something can be carried along.** Volcano's rivers are rows in which heat moves on from cell to cell at the pace of the lava and cools: a minute of notes on a mountain, where the
   spectrum's own history ends after 4.27 s.
+- **A thick liquid can run over a landscape** (`flows()` in Volcano: 512 x 304 cells, two halves). Each cell has the ground, how thick the lava is and how hot; what goes over to the next goes by the slope and the thickness cubed, less what the liquid holds by its own stiffness; both cells work out the same number, limited by what the giver has, so nothing is lost and nothing blows up. Take the ground
+  from the very function that draws it, in turns (a sixteenth of the cells a tick), or it runs beside its gullies. **Its skin must go faster than its mass**, by a curve that leaves what stands standing, or it looks frozen: carry two sets of coordinates along (`skins()`), take each up anew every 2 to 3 s, blend them softly, and draw the pattern from them.
+  Several rows can share things through a few cells: what lands on the slope is written once (`splats()`), and the grid reads a list of the fresh ones, not all of them.
 - **What flies must not know the present.** Particles whose launch depends on the song read it from a row that keeps it (Volcano's `slot()`: a cell each thirtieth of a second, written once),
   not from `specSoft(f, age)`: the history slides under them and they tremble. And what belongs to a beat is numbered by the beat's own number (`u_beats[k].z`), never by `k`: at the next beat it
   has another `k`, and everything in the air jumps (the owner saw it: "it looks like they teleport a bit").
@@ -410,6 +415,7 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
   beforehand (a plate thrown open) let it be a formula of the time (`lifted()`), exact at every sub-sample.
 - **What comes off keeps the speed it had.** At each parting (a plate's block, a block's piece) the new thing starts where it was, turned as it was, at `v + cross(w, r)`. Volcano's first stones were given a new, small speed there and a push on their place instead, and that
   read as air that stops them dead. Look for it in numbers: a speed that changes within a frame and no ground near. Let sizes begin at what was drawn before, too: a piece that is already worn down when its block comes apart is a slab that vanishes (90 pixels in one frame).
+- **Something liquid can be a solid too.** Volcano's lava lumps are closed tubes: a middle line whose every place flies by its own weight from its own speed, a radius that holds the volume, necks that pinch off, ends that draw in (`clotCorner()`). A test asks every lump on every frame whether it is still there (`volcano_loses_no_lava`).
 - **Rubble has all sizes.** Cut a body into equal parts and it looks like a cloud of chips. Break it into a few, some of those again, and so on (`shatter()` in `volcano.rs`): few large ones and very many small.
 - **Ask for the ground that is drawn.** A simulation that knows a smoother ground than the picture lets stones roll under the ridges and out again.
 - **What strikes tells, and who wants to know looks.** A cell cannot write into another. So each stone notes its last blow, and each puff of dust watches a few dozen stones of its own and rises where one of them has just struck

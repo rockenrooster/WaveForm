@@ -10,6 +10,7 @@ use glow::HasContext;
 use waveform_core::analysis::lead::{self, Lead, NOTES};
 use waveform_core::analysis::project::Features;
 use waveform_core::analysis::{HIST, N_BANDS, RATE, WAVE_N, frame_at};
+use waveform_core::colors::{self, Vivid};
 use waveform_core::growth::{self, Growth};
 use waveform_core::motion::{self, BEATS, HITS, Row};
 use waveform_core::record::{self, Record};
@@ -17,7 +18,7 @@ use waveform_core::scenes::{self, Fx, Meta, read_text};
 use waveform_core::solid::{Moment, State};
 use waveform_core::{badge, billow, rng, solid, voltage};
 use waveform_image::cover::Sprite;
-use waveform_image::pil::Img;
+use waveform_image::pil::{Filter, Img};
 
 use crate::context::Context;
 use crate::gl::{Kind, Program, Target, Texture};
@@ -345,6 +346,8 @@ pub struct Engine {
     billow: OnceCell<Texture>,
     pub(crate) black: Rc<Texture>,
     art: Option<Texture>,
+    /// what is vivid in it
+    vivid: Vivid,
     overlay: Option<Texture>,
     cover: Option<Texture>,
     /// bloom pyramid, half res downwards
@@ -447,6 +450,7 @@ impl Engine {
             billow: OnceCell::new(),
             black: Rc::new(Texture::new(&ctx, 1, 1, 4, Kind::Byte, Some(&[0; 4]))?),
             art: None,
+            vivid: Vivid::default(),
             overlay: None,
             cover: None,
             mips,
@@ -662,6 +666,8 @@ impl Engine {
     /// The picture behind u_art: the cover's centre square (cover::square), so a world can reflect the disc with disc_art().
     pub fn set_art(&mut self, img: &Img) -> Result<(), String> {
         self.art = Some(self.picture(img)?);
+        let small = img.to_rgb().resize(16, 16, Filter::Box);
+        self.vivid = Vivid::of(small.px.chunks_exact(3).map(|p| [p[0], p[1], p[2]].map(colors::decode)));
         Ok(())
     }
 
@@ -967,6 +973,7 @@ impl Engine {
         p.set("u_seed", &[shot.seed]);
         p.set("u_begins", &[self.heard.as_ref().map_or(0.0, |s| s.begins)]);
         p.set("u_has_art", &[if self.art.is_some() { 1.0 } else { 0.0 }]);
+        p.set("u_strange", &[self.vivid.strange(shot.pal)]);
         p.set("u_big", &[u.big]);
         p.set("u_kick_push", &[u.kick_push]);
         p.set("u_badge_light", &[if lit { f64::from(self.badge_light) } else { 0.0 }]);

@@ -54,6 +54,13 @@ pub const AT_FAR: usize = 256;
 /// great ones, then the largest of the rest, out of the leaves.
 pub const TRAILS: usize = 16;
 pub const AT_TRAIL: usize = 288;
+/// The clots of lava that an explosion throws, large ones and small ones, and the lumps that one can tear into at the most. Every lump is a closed tube, and the shader
+/// joins them to a rope or a sheet for as long as they hold together: the rings of a lump, and the corners of one.
+pub const GREAT: usize = 80;
+pub const SMALL: usize = 256;
+pub const BEADS: usize = 6;
+pub const PAIR: usize = 2;
+const TUBE: [[usize; 2]; 2] = [[12, 18], [10, 10]];
 /// How thick the leaves are that the pressure throws open. What lay deeper was crushed or molten: it comes out as fire, dust and ash.
 const LID: [f64; 3] = [0.14, 0.17, 0.19];
 /// How large the blocks are that a leaf and a part of the wall come apart into, about: volumes.
@@ -182,6 +189,8 @@ impl Bend {
 const BROKEN: u8 = 0;
 const SKIN: u8 = 1;
 const UNDER: u8 = 2;
+/// ... or it is no rock at all: a clot of lava. Its corners' first numbers are how far along their lump they are and how far round, 0..1, which lump it is, and the clot's number.
+pub const LAVA: u8 = 3;
 
 /// A flat face with its corners in order. A body is convex and closed: x, y up, z toward us, true lengths, y 0 the new ground.
 #[derive(Clone)]
@@ -836,7 +845,7 @@ pub fn geometry(seed: f64) -> Geometry {
             put(AT_CRACK + i * HALF + k / WIDTH, k % WIDTH, *v);
         }
     }
-    let vertices: Vec<f32> = parts
+    let mut vertices: Vec<f32> = parts
         .par_iter()
         .flat_map_iter(|(n, deep, side, piece)| {
             let mut out = Vec::new();
@@ -850,7 +859,21 @@ pub fn geometry(seed: f64) -> Geometry {
             out
         })
         .collect();
+    clots(&mut vertices);
     Geometry { vertices, table, width: WIDTH }
+}
+
+/// The clots' tubes (LAVA), the large ones first.
+fn clots(out: &mut Vec<f32>) {
+    for (n, k) in (0..GREAT + SMALL).flat_map(|n| (0..if n < GREAT { BEADS } else { PAIR }).map(move |k| (n, k))) {
+        let [rings, round] = TUBE[usize::from(n >= GREAT)];
+        for (i, j) in (0..rings).flat_map(|i| (0..round).map(move |j| (i, j))) {
+            for (a, b) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
+                out.extend([(i + a) as f32 / rings as f32, (j + b) as f32 / round as f32, k as f32, n as f32, f32::from(LAVA), 0.0, 0.0, 0.0]);
+                out.extend([0.0; (VERTEX - 2) * 4]);
+            }
+        }
+    }
 }
 
 /// How long a side of a triangle may be: on rubble as it comes; on a great stone, which the eye follows and which may come near, short, so that its
@@ -1028,6 +1051,10 @@ mod tests {
             ("FAR_ONES", FAR.iter().sum()),
             ("AT_TRAIL", AT_TRAIL),
             ("TRAILS", TRAILS),
+            ("GREAT", GREAT),
+            ("SMALL", SMALL),
+            ("BEADS", BEADS),
+            ("PAIR", PAIR),
         ];
         for (name, n) in whole {
             assert!(src.contains(&format!("{name} = {n}")), "volcano.glsl must say {name} = {n}");

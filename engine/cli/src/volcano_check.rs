@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use waveform_core::{cache, config, motion};
-use waveform_gpu::flights::{CLIMBS, Climb, Fall, Fault, Flights, JOLT, LATE, Many, Moment, Sprays, watch};
+use waveform_gpu::flights::{CLIMBS, Climb, Fall, Fault, Flights, JOLT, LATE, Many, Moment, Sprays, TUG, watch};
 
 use crate::stage::find_song;
 
@@ -293,6 +293,24 @@ pub fn main(root: &Path, args: &[String]) -> Result<ExitCode, String> {
         "on the ground, more than half under it",
         format!("{:.0} % of the time; one goes in or out {:.2} times a second", 100.0 * s.hides(), s.blinks_a_second(f.fps)),
     );
+    let l = &s.lava;
+    if l.flew > 0 {
+        println!("  lava ({} lumps flew, {} at once at the most)", l.flew, l.most);
+        line("go out in the air, or while they are seen to lie", list(&l.vanished));
+        line(&format!("change their way by {TUG} px a frame at once"), list(&l.jolted));
+        line("change size by a quarter within a frame", list(&l.popped));
+        line(
+            "came down",
+            format!(
+                "{} on rock, {} in lava, {} in the sea, {} into a wall{}",
+                l.down[0],
+                l.down[1],
+                l.down[2],
+                l.down[3],
+                l.lowest.map_or(String::new(), |y| format!("; the lowest {y:.2} over the sea"))
+            ),
+        );
+    }
     let mut gone = s.vanished.clone();
     gone.sort_by(|a, b| b.much.total_cmp(&a.much));
     if !gone.is_empty() {
@@ -327,5 +345,5 @@ pub fn main(root: &Path, args: &[String]) -> Result<ExitCode, String> {
         w.took[1],
         w.took[2]
     );
-    Ok(if s.vanished.is_empty() && s.late.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    Ok(if s.vanished.is_empty() && s.late.is_empty() && s.lava.vanished.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

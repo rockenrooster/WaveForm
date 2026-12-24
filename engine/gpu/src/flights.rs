@@ -15,6 +15,7 @@ use waveform_core::analysis::project::Features;
 use waveform_core::colors::hex_to_linear;
 use waveform_core::scenes::{self, read_text};
 use waveform_core::solid::{self, VERTEX};
+use waveform_core::volcano::LAVA;
 use waveform_core::{motion, np};
 
 use crate::engine::{Engine, Scene, Shot};
@@ -37,6 +38,10 @@ pub const LATE: f64 = 0.7;
 pub const CLIMBS: f32 = 0.3;
 /// Pixels a frame by which a stone in the air may change its way within a frame: a tenth of a second from rest to a unit a second is 0.3.
 pub const JOLT: f32 = 0.5;
+
+/// Pixels a frame by which a lump of lava may change its way in the air within a frame, and the share of its size: it is a liquid, and draws its ends in as it tears off.
+pub const TUG: f32 = 3.0;
+pub const SWELL: f32 = 0.25;
 
 /// What the solid things' own stage says of a corner, put behind it.
 const ASK_SOLIDS: &str = "
@@ -228,6 +233,54 @@ impl Stone {
     }
 }
 
+/// A lump of the lava that an explosion throws (the look's rows from CLOT_AT on), on a frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Lump {
+    /// it is drawn
+    pub on: bool,
+    /// its rope's own number (0: there is none), and when that left, seconds of the song
+    pub rope: f32,
+    pub left: f32,
+    /// when it came down (0: it flies), and on what: 0 rock, 1 lava, 2 the sea, 3 a wall, into which it flew
+    pub down: f32,
+    pub place: u8,
+    /// its middle, pixels from the picture's, and units from the mountain's; how far before us; its corners' mean distance from its middle, units
+    pub p: [f32; 2],
+    pub at: [f32; 3],
+    pub far: f32,
+    pub size: f32,
+    /// how high its lowest corner is over the ground, and its highest
+    pub gap: f32,
+    pub top: f32,
+}
+
+impl Lump {
+    pub fn flies(&self) -> bool {
+        self.on && self.down == 0.0
+    }
+
+    /// It is in the picture, and larger than a spark.
+    pub fn seen(&self) -> bool {
+        self.on && self.far > 1.0 && self.p[0].abs() < 1280.0 && self.p[1].abs() < 720.0 && self.wide() > 1.5
+    }
+
+    /// Its radius in the picture, pixels.
+    pub fn wide(&self) -> f32 {
+        self.size * 1.75 * 720.0 / self.far.max(1.0)
+    }
+}
+
+/// Where a look keeps its clots, and the corners of theirs that its stage is asked about.
+struct Clots {
+    mesh: Mesh,
+    row: usize,
+    /// how many ropes there are of each kind, and lumps of one
+    kinds: [(usize, usize); 2],
+}
+
+/// Corners of a lump: four round its middle, two toward each end. How far along and how far round it.
+const POINTS: [[f32; 2]; 8] = [[0.5, 0.0], [0.5, 0.25], [0.5, 0.5], [0.5, 0.75], [0.17, 0.1], [0.17, 0.6], [0.83, 0.35], [0.83, 0.85]];
+
 /// The area of the outline round some points.
 fn outline(p: &mut [[f32; 2]]) -> f32 {
     p.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
@@ -268,6 +321,7 @@ pub struct Flights<'a> {
     /// the great stones that fly as far as the sea, if the look has any, and the row of the simulation that holds the splashes
     pub hearts: Vec<usize>,
     splashes: Option<usize>,
+    clots: Option<Clots>,
     /// the seconds it took: the look's own work and its stones, its points, the counting
     pub took: [f64; 3],
 }
@@ -288,7 +342,7 @@ impl<'a> Flights<'a> {
         };
         // of every stone the corners that lie farthest from each other
         let mut all: Vec<Vec<[f32; 3]>> = vec![Vec::new(); pieces];
-        for v in g.vertices.chunks_exact(4 * VERTEX) {
+        for v in g.vertices.chunks_exact(4 * VERTEX).filter(|v| v[4] < 2.5) {
             let own = &mut all[(v[3] + 0.5) as usize];
             let c = [v[0], v[1], v[2]];
             if !own.contains(&c) {
@@ -329,7 +383,37 @@ impl<'a> Flights<'a> {
         let hearts =
             (0..names.get("FAR_ONES").unwrap_or(0.0) as usize).map(|k| told(0, 256 + k)[0]).filter(|n| *n > -0.5).map(|n| (n + 0.5) as usize).collect();
         let splashes = names.get("SPLASH").map(|v| v as usize);
-        Ok(Flights { f, eng, scene, pal, seed, names, classes, corners: (corner, mesh), points, rocks, pieces, breaks, hearts, splashes, took: [0.0; 3] })
+        let clots = match ["CLOT_AT", "GREAT", "BEADS", "SMALL", "PAIR"].map(|n| names.get(n).map(|v| v as usize)) {
+            [Some(row), Some(great), Some(beads), Some(small), Some(pair)] => {
+                let mut asked = Vec::new();
+                for (n, k) in (0..great + small).flat_map(|n| (0..if n < great { beads } else { pair }).map(move |k| (n, k))) {
+                    for [along, round] in POINTS {
+                        asked.extend([along, round, k as f32, n as f32, f32::from(LAVA), 0.0, 0.0, 0.0]);
+                        asked.extend([0.0; (VERTEX - 2) * 4]);
+                    }
+                }
+                Some(Clots { mesh: Mesh::new(&eng.ctx, &asked, VERTEX, &[&corner])?, row, kinds: [(great, beads), (small, pair)] })
+            }
+            _ => None,
+        };
+        Ok(Flights {
+            f,
+            eng,
+            scene,
+            pal,
+            seed,
+            names,
+            classes,
+            corners: (corner, mesh),
+            points,
+            rocks,
+            pieces,
+            breaks,
+            hearts,
+            splashes,
+            clots,
+            took: [0.0; 3],
+        })
     }
 
     /// Frame i: where every stone is.
@@ -374,6 +458,41 @@ impl<'a> Flights<'a> {
             }
             all.into_iter().flat_map(|t| t.join().expect("the stones")).collect()
         })
+    }
+
+    /// The lumps of lava on the frame looked at last (stones()); none if the look has no such thing.
+    pub fn lumps(&self) -> Vec<Lump> {
+        let Some(c) = &self.clots else { return Vec::new() };
+        let said = c.mesh.ask(0, SOLID_SAYS).expect("what the look's solid stage says");
+        let [a, b] = [0, 1].map(|field| self.scene.state(field, c.row, 4));
+        let mut out = Vec::new();
+        for (kind, &(ropes, each)) in c.kinds.iter().enumerate() {
+            for (n, k) in (0..ropes).flat_map(|n| (0..each).map(move |k| (n, k))) {
+                let (rope, cell) = (a[if kind == 0 { n } else { c.kinds[0].0 + n }], 512 * (2 + kind) + n * each + k);
+                let mut l = Lump { gap: f32::MAX, top: f32::MIN, ..Lump::default() };
+                if rope[0] > 0.0 && (k as f32) < rope[3] - 0.5 {
+                    (l.left, l.rope) = (rope[0], rope[1]);
+                    if a[cell][3] >= rope[0] {
+                        (l.down, l.place) = (a[cell][3], b[cell][2] as u8);
+                    }
+                }
+                let says: Vec<&[f32]> = said[out.len() * POINTS.len() * SOLID_SAYS..][..POINTS.len() * SOLID_SAYS].chunks_exact(SOLID_SAYS).collect();
+                if says.iter().all(|v| v[3] > 0.5) {
+                    l.on = true;
+                    for v in &says[..4] {
+                        (0..2).for_each(|x| l.p[x] += 0.25 * v[x]);
+                        (0..3).for_each(|x| l.at[x] += 0.25 * v[4 + x]);
+                        l.far += 0.25 * v[2];
+                    }
+                    for v in &says {
+                        l.size += ((v[4] - l.at[0]).powi(2) + (v[5] - l.at[1]).powi(2) + (v[6] - l.at[2]).powi(2)).sqrt() / says.len() as f32;
+                        (l.gap, l.top) = (l.gap.min(v[7]), l.top.max(v[7]));
+                    }
+                }
+                out.push(l);
+            }
+        }
+        out
     }
 
     /// How much of the picture the stones cover on the frame looked at last, in tiles of 64 x 64 pixels.
@@ -501,10 +620,66 @@ impl Many {
     }
 }
 
+/// What the lumps of lava did between two frames of a song.
+#[derive(Default)]
+pub struct Lava {
+    pub flew: usize,
+    /// how many were in the air at once
+    pub most: usize,
+    /// they went out in the air, or on the ground while one still saw them
+    pub vanished: Vec<Fault>,
+    /// they changed their way, or their size, at once in the air (TUG, SWELL)
+    pub jolted: Vec<Fault>,
+    pub popped: Vec<Fault>,
+    /// what they came down on (Lump::place), and the lowest place on rock, units over the sea
+    pub down: [usize; 4],
+    pub lowest: Option<f32>,
+}
+
+impl Lava {
+    /// One lump, one frame on. moved: its last movement, pixels.
+    fn step(&mut self, was: &Lump, now: &Lump, moved: &mut Option<[f32; 2]>, who: usize, i: usize, fps: f32) {
+        let fault = |much: f32, l: &Lump| Fault { frame: i, who, much, state: (was.down, now.down), gap: l.gap, p: l.p };
+        let (same, age) = (was.rope == now.rope && was.left == now.left, i as f32 / fps - now.left);
+        self.flew += usize::from(now.flies() && !(same && was.flies()));
+        if was.seen() {
+            let gone = !same || !now.on;
+            if gone && was.top > 0.02 && (was.flies() || was.place == 0 || was.place == 3) {
+                self.vanished.push(fault(was.wide(), was));
+            }
+        }
+        if now.rope != 0.0 && now.down > 0.0 && !(same && was.down > 0.0) {
+            self.down[usize::from(now.place).min(3)] += 1;
+            if now.place == 0 {
+                self.lowest = Some(self.lowest.map_or(now.at[1], |l| l.min(now.at[1])));
+            }
+        }
+        if !(same && was.flies() && now.flies()) {
+            *moved = None;
+            return;
+        }
+        let m = [now.p[0] - was.p[0], now.p[1] - was.p[1]];
+        if now.seen() && age > 0.25 {
+            if let Some(old) = *moved {
+                let tug = (m[0] - old[0]).hypot(m[1] - old[1]);
+                if tug > TUG {
+                    self.jolted.push(fault(tug, now));
+                }
+            }
+            if (now.size - was.size).abs() > SWELL * now.size.max(was.size) {
+                self.popped.push(fault(now.wide() - was.wide(), now));
+            }
+        }
+        *moved = Some(m);
+    }
+}
+
 /// What the stones did between two frames of a song.
 #[derive(Default)]
 pub struct Stones {
     pub frames: usize,
+    /// and the lava thrown with them
+    pub lava: Lava,
     pub flew: usize,
     /// they went out in the air: one frame there, the next one not (or a tenth of what they were)
     pub vanished: Vec<Fault>,
@@ -629,6 +804,7 @@ pub fn watch(w: &mut Flights, first: usize, last: usize, mut each: impl FnMut(us
     let (f, fps) = (w.f, w.f.fps as f32);
     let mut out = Stones::default();
     let mut track = vec![Track::default(); w.pieces];
+    let mut lava: Vec<(Lump, Option<[f32; 2]>)> = Vec::new();
     let drops: Vec<usize> = (first.max(1)..=last).filter(|&i| motion::drops_at(f, i)[0] > motion::drops_at(f, i - 1)[0]).collect();
     let mut kinds: Vec<Sprays> = w
         .classes
@@ -665,12 +841,21 @@ pub fn watch(w: &mut Flights, first: usize, last: usize, mut each: impl FnMut(us
             clock = std::time::Instant::now();
         };
         let stones = w.stones(i);
+        let lumps = w.lumps();
         let covered = w.covered();
         lap(w, 0);
         // (a plate covers the ground that it was a moment ago, and what sinks in the sea is out of sight before it is taken away)
         let begins = track.iter().zip(&stones).any(|(t, s)| s.on && s.state < 1.5 && !t.now.on || !s.on && t.now.on && t.now.place == 2);
         for (n, (t, s)) in track.iter_mut().zip(stones).enumerate() {
             step(&mut out, t, s, n, i, first, fps);
+        }
+        out.lava.most = out.lava.most.max(lumps.iter().filter(|l| l.flies()).count());
+        lava.resize(lumps.len(), Default::default());
+        for (n, ((was, moved), now)) in lava.iter_mut().zip(lumps).enumerate() {
+            if i > first {
+                out.lava.step(was, &now, moved, n, i, fps);
+            }
+            *was = now;
         }
         // has each that fell into the sea a splash? (the simulation makes it within a tenth of a second)
         if let Some(row) = w.splashes.filter(|_| out.sunk.iter().any(|s| !s.splash && i - s.frame < 9)) {
@@ -683,12 +868,12 @@ pub fn watch(w: &mut Flights, first: usize, last: usize, mut each: impl FnMut(us
         if !tiles.is_empty() && !begins {
             // what moves uncovers a strip as long as a tile and as wide as it moved: as wide as the quickest stone there did
             let mut quick = vec![0f32; covered.len()];
-            for t in track.iter().filter(|t| t.now.seen()) {
-                let (Some((m, _)), r) = (t.moved, 0.8 * t.now.area.sqrt() + 32.0) else { continue };
+            let stones = track.iter().filter(|t| t.now.seen()).filter_map(|t| Some((t.now.p, t.moved?.0, 0.8 * t.now.area.sqrt() + 32.0)));
+            for (p, m, r) in stones.chain(lava.iter().filter(|l| l.0.seen()).filter_map(|l| Some((l.0.p, l.1?, 2.0 * l.0.wide() + 32.0)))) {
                 let at = |v: f32, half: f32, most: usize| (((v + half) / 64.0).max(0.0) as usize).min(most - 1);
                 let rows = covered.len() / grid;
-                for y in at(t.now.p[1] - r, 720.0, rows)..=at(t.now.p[1] + r, 720.0, rows) {
-                    for x in at(t.now.p[0] - r, 1280.0, grid)..=at(t.now.p[0] + r, 1280.0, grid) {
+                for y in at(p[1] - r, 720.0, rows)..=at(p[1] + r, 720.0, rows) {
+                    for x in at(p[0] - r, 1280.0, grid)..=at(p[0] + r, 1280.0, grid) {
                         quick[y * grid + x] = quick[y * grid + x].max(m[0].hypot(m[1]));
                     }
                 }
