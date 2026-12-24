@@ -246,7 +246,7 @@ percentile: 38 %), now by 3 % (4 %), at the same brightness. All light that reac
 Time at 2560x1440 with 4 samples, at 40, 63, 100, 135 and 165 s of Velvet Eclipse, other work on the PC: 69, 146, 177, 254, 207 ms; the fifth 70, 123, 135, 183, 145 (the ash is most of it in both, and why it costs more
 over the broken crater is not found: not the walls, the map, the solids' pass or how deep it begins). `preview bench` takes a moment of the song now (`--at`).
 
-## Volcano's smoke, kicks, bolts and music, Faultline's lightning; Pressure is approved (2026-12-23, after the fourth drafts; released in 0.3.0.1)
+## Volcano's smoke, kicks, bolts and music, Faultline's lightning; Pressure is approved, and Faultline with what is made here (2026-12-23, after the fourth drafts; released in 0.3.0.1)
 
 The owner: "Volcano: Smoke looks unnatural. don't don't see any particles anymore on kicks like the old one had (v2) i liked those, we just need to adapt it to v4's more realistic theme. initial smoke seems to
 billow and then retract very unnatural. later smoke doesn't dissipate naturally, just abruptly disappears. Lightning flashes are more visible than the actual bolts, tune down the big flashes and tune up the
@@ -267,7 +267,7 @@ work they passed on a second reviewer's notes ("do with that what you will"), wh
   note's light runs down its river at 1.55 units a second; the last eight snares; the bass is the fountain's pressure, the highest notes the embers; the drops are counted, and each of three kinds.
 
 **Faultline**: a bolt grew for a fifth of a second and stood for half a one. It is white for two frames and leaves a trail (`crack()`); the threads across the gap strike when a note begins (`across_()`, row 3 of
-the simulation). Veils: up with 46 a second instead of 27, down with 10.5 instead of 7.5.
+the simulation). Veils: up with 46 a second instead of 27, down with 10.5 instead of 7.5. This is its fifth draft, and it is approved: asked on 2026-12-24 whether it is done, the owner said "Ok yes I just forgot".
 
 | look | flash | over | jump | drop/x | ms | notes, frames late |
 |---|---|---|---|---|---|---|
