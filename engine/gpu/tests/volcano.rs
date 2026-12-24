@@ -9,11 +9,18 @@ use waveform_core::analysis::listen::listen;
 use waveform_core::analysis::project::{Features, project};
 use waveform_core::analysis::synth_song;
 use waveform_gpu::flights::{Climb, Fault, Flights, Stones, watch};
+use waveform_gpu::flows::Flows;
 
 static ROOT: LazyLock<PathBuf> = LazyLock::new(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
 /// The synthetic song: a kick every half second, loud from 20 to 40 s, with its only drop at 20 s, which breaks all of the summit that a song can break.
 static SONG: LazyLock<Features> = LazyLock::new(|| {
     let heard = Arc::new(listen(&synth_song(), true));
+    project(&heard, &drop_part(&heard, None, true, None, Rules::default()), 60)
+});
+
+/// The same song twice, one after the other: after its first drop there is time for the lava to run all the way down.
+static LONG: LazyLock<Features> = LazyLock::new(|| {
+    let heard = Arc::new(listen(&synth_song().repeat(2), true));
     project(&heard, &drop_part(&heard, None, true, None, Rules::default()), 60)
 });
 
@@ -136,4 +143,42 @@ fn volcano_cuts_no_spray() {
         );
     }
     assert!(bad.is_empty(), "sprays are cut in the air: {}", bad.join("; "));
+}
+
+/// The owner, 2026-12-24, of the tenth draft: "slow down the lava flows about 50%" (its skin went 0.28 units a second in the middle of a stream and 0.47 where it is quickest),
+/// "Lava never makes it to the shorlines, its should make it there and go into the water and make steam where ever it touches it". On whichever side the mountain stands, it comes
+/// there by itself, not in a rush, and there is no steam before it does, and soon after some where it goes in.
+#[test]
+#[ignore = "needs a graphics card"]
+fn volcano_s_lava_runs_into_the_sea() {
+    let _card = alone();
+    let first = LONG.events.iter().find(|e| e.2).expect("the synthetic song has a main drop").0;
+    for seed in [0.37, 0.62] {
+        let mut w = Flows::new(&ROOT, &LONG, "volcano", seed).unwrap();
+        assert!(w.grid(first - 6).reach(-0.9).glows == 0.0, "lava runs before the drop");
+        let (mut fast, mut at) = (Vec::new(), None);
+        for s in (4..=64).step_by(2) {
+            let r = w.grid(first + s * 60).reach(-0.9);
+            fast.push(r.fast[1]);
+            if !w.mouths().is_empty() {
+                at = Some(s);
+                break;
+            }
+            assert!(w.steam().is_empty(), "seed {seed}: steam {s} s after the drop, and no lava has come to the sea");
+        }
+        let at = at.unwrap_or_else(|| panic!("seed {seed}: a minute after the drop no lava has come to the sea"));
+        // (the fastest tenth is what one sees go: the middle one is crust, in a quiet part most of all)
+        let fast = fast.iter().sum::<f32>() / fast.len() as f32;
+        println!("seed {seed}: at the sea {at} s after the drop; the fastest tenth of its skin goes {fast:.3} units a second");
+        assert!((25..=56).contains(&at), "seed {seed}: it comes to the sea {at} s after the drop");
+        assert!((0.17..0.29).contains(&fast), "seed {seed}: the fastest tenth goes {fast:.3} units a second");
+        w.grid(first + (at + 5) * 60);
+        let (mouths, steam) = (w.mouths(), w.steam());
+        println!("  five seconds later {} puffs of steam, the highest at {:.2} units", steam.len(), steam.iter().map(|p| p.at[1]).fold(0.0, f32::max));
+        assert!(steam.len() > 4, "seed {seed}: only {} puffs of steam where lava goes into the sea", steam.len());
+        for p in steam.iter().filter(|p| p.at[1] < 0.05) {
+            let near = mouths.iter().map(|(m, _)| (m[0] - p.at[0]).hypot(m[1] - p.at[2])).fold(f32::MAX, f32::min);
+            assert!(near < 0.25, "seed {seed}: steam comes out of the sea {near:.2} units from the lava");
+        }
+    }
 }

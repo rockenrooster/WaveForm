@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0.3
+
+- **Volcano's lava reaches the sea.** It flows half as fast as before, and it no longer stops halfway: about forty seconds after the first main drop the first stream is at the shore, more follow, and they pour into the water until the song ends.
+- Steam boils up wherever the lava touches the water, glowing orange at its foot and silver in the moonlight above, and leans away with the wind. Burning rocks that fall into the bay leave some too.
+- Where lava and water meet, the sea glows and spits: small bursts of lava and spray, one with each kick you can hear. Houses in the lava's way burn down, and their lamps go out for good.
+
 ## 0.3.0.2
 
 - **Volcano runs with real lava.** From the first main drop on, lava brims over the rim of the broken crater and streams down the mountain: in channels with dark banks that part and meet, over steps in the rock, with rafts of crust riding on it. Every heard kick sends a white-hot surge over the lip and down. In a quiet ending the flows crust over and glow in their cracks.

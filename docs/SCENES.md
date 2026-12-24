@@ -377,7 +377,7 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
 - **It is a look's memory too.** What a frame cannot know (how much of an eruption still stands, how far a pool is spread) can live in a cell of its own,
   read with `texelFetch(u_sim, ivec2(0), 0)`. Keep two rows of nothing between such cells and a liquid, or it leaks in.
 - The state at a frame depends on the song up to it and on nothing else: a still is the video's frame (`a_still_is_the_videos_frame`). A still far into a
-  song has to run there first, a second or two; states are kept every 8 s for whoever goes back and forth.
+  song has to run there first, a second or two; states are kept every 8 s for whoever goes back and forth, fewer when they would take more than 512 MB of the card.
 - A liquid that must not reach the grid's edge: make it calmer there (`0.4 + 9.0 * smoothstep(0.42, 0.5, ...)`), or its waves come back.
 - **A line can go through it as well.** The sound wave as it is, is a new line on every frame, and it twitches. A row of cells of its own (`a.y` where it is, `a.z` how fast it goes)
   that follows `u_wave` with a time of 0.045 s and leans on its neighbours is there within three frames and flows (`thread()` in Pressure).
@@ -385,9 +385,15 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
   whose stiffness depends on whether it rises or falls). Of all that moved in its drops 0.39 went straight back in the next frame before, 0.23 now, and there is half as much of it.
 - **Something can be carried along.** Volcano's rivers are rows in which heat moves on from cell to cell at the pace of the lava and cools: a minute of notes on a mountain, where the
   spectrum's own history ends after 4.27 s.
-- **A thick liquid can run over a landscape** (`flows()` in Volcano: 512 x 304 cells, two halves). Each cell has the ground, how thick the lava is and how hot; what goes over to the next goes by the slope and the thickness cubed, less what the liquid holds by its own stiffness; both cells work out the same number, limited by what the giver has, so nothing is lost and nothing blows up. Take the ground
+- **A thick liquid can run over a landscape** (`flows()` in Volcano: 512 x 532 cells, two halves). Each cell has the ground, how thick the lava is and how hot; what goes over to the next goes by the slope and the thickness cubed, less what the liquid holds by its own stiffness; both cells work out the same number, limited by what the giver has, so nothing is lost and nothing blows up. Take the ground
   from the very function that draws it, in turns (a sixteenth of the cells a tick), or it runs beside its gullies. **Its skin must go faster than its mass**, by a curve that leaves what stands standing, or it looks frozen: carry two sets of coordinates along (`skins()`), take each up anew every 2 to 3 s, blend them softly, and draw the pattern from them.
   Several rows can share things through a few cells: what lands on the slope is written once (`splats()`), and the grid reads a list of the fresh ones, not all of them.
+  **To slow it, slow every clock it has**: how fast its skin goes (`RIDES`), how fast it cools, how soon a crust grows and tears, how long its two pictures are carried (`ANEW`), the falls' pattern. Only then is a still of it the same picture as before. One clock left alone shows: slower lava with the old
+  crust was black, and at the end of the song it still blazed when it should have been cold. **To let it come far, keep its middle hot** (thick lava cools slowly, thin quickly) and let it run easier where the ground grows gentle, or it freezes halfway. **To keep it in streams there, give its own ground
+  shallow beds that the picture does not have** (`beds()`): on an even slope it spreads into one wide dark sheet. `dev volcano-check --lava 4 --map <folder>` says how fast it goes and how far it has come, and draws it from above.
+- **What a thing does where it arrives is a row along that edge.** `shores()` (Volcano) keeps for each column how much lava goes into the sea there now, how hot, since when. The steam, the glow in the water, the blasts and the burning houses all ask that row and nothing else, so three people could make them at the
+  same time, and they agree wherever the lava comes in, on every seed.
+- **Many soft puffs, cheaply**: let the simulation also write, for each tile of the part of the picture they take up, which of them stand before it (a bit a puff, 24 to a number: `plumes()`, `TILE_AT`). A pixel then asks 5 to 20 of 189. Volcano's steam costs 2 to 6 ms of a frame of 130.
 - **What flies must not know the present.** Particles whose launch depends on the song read it from a row that keeps it (Volcano's `slot()`: a cell each thirtieth of a second, written once),
   not from `specSoft(f, age)`: the history slides under them and they tremble. And what belongs to a beat is numbered by the beat's own number (`u_beats[k].z`), never by `k`: at the next beat it
   has another `k`, and everything in the air jumps (the owner saw it: "it looks like they teleport a bit").

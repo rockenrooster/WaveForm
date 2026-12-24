@@ -8,6 +8,51 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## Volcano: lava half as fast, all the way down into the sea, and steam where they meet; Volcano is approved (2026-12-24, afternoon; released in 0.3.0.3)
+
+The owner, who had called the tenth draft "Done" that noon: "ok i've watch the Volcano visual a few times and I have some notes: Sslow down the lava flows about 50%. Lava never makes it to the shorlines, its should make it there and go into the water and make steam where ever it touches it. Use your subagents to fix it
+again, draft and release. Everything else is perfect!" The skeleton (the longer grid, the rows, empty places for the parts, a first set of rules by which lava came to the sea at all) was mine; then one subagent had the lava, one the steam, one the water's edge, each in a copy of its own. The three went together with
+`git merge-file` without a single clash, because all of them ask one row what goes into the sea (`shores()`) and none asks another. The ending, the lamps behind the steam and the measuring were mine again.
+
+**Why it never got there.** The grid on which it runs ended at 4.14 units before the mountain's middle, and the sea begins at 6.3 to 7.4. With a longer grid the old lava touched the water at 172 s of Velvet Eclipse, cold and dark; at half the speed it would have frozen on the way. And even so nothing of it was to be seen near the shore: `height()` laid the lava on the
+mountain first and lowered the ground to the beach after that. Now the ground is finished first. The grid is 512 x 532 cells and reaches a little way into the sea, where what comes is taken out.
+
+**Half as fast** means every clock of it (`docs/SCENES.md`, 1f): its skin (`RIDES`, 0.31 units a second at the most, it was 0.62), the mass that had burst down the slope at 0.45 after a drop (`MOST_`, 0.24), its cooling, its crust, the surge of a kick, the falls. `dev volcano-check --lava` (new, `engine\gpu\src\flows.rs`) reads the grid back:
+
+| Velvet Eclipse, seed 0.37 | tenth draft | now |
+|---|---|---|
+| the skin, units a second: the middle; the fastest tenth | 0.28; 0.47 | 0.11; 0.24 |
+| shifts in the picture at 146 s, 1080p: the middle; the fastest tenth | 4; 8 pixels in 12 frames | 3; 8 in 24 |
+| at 94 s | 1; 7 in 12 | 2; 7 in 24 |
+| the first lava is in the sea | never | 40 s after the first main drop, at 93 s |
+| places where it goes in | | 2 from 100 s, 4 at 142, 6 at 154 to 166, 5 at the end |
+
+On Velvet Eclipse with the seeds 0.1, 0.37, 0.62 and 0.9 (on both sides of the picture) and on Overcharge, Break The Sky and One More Day the first lava is in the sea 38 to 41 s after the song's first main drop.
+
+**What brings it there.** Thick lava keeps its heat, thin lava does not; on gentle ground it runs easier (`eases()`); and in its own ground, not in the drawn one, lie the shallow beds of older flows, which wander, part and meet (`beds()`). Without those it spread over the even lower slope into one dark sheet, 1.3 units wide, with a net of
+thin cracks and round tongues at its front. Now they are rivers a tenth to a quarter of a unit wide. The mist before the slope is lit by them from below and thins where they are hot. The upper mountain is measured to be what it was: its glow within 8 % of the tenth draft, its light within 2 %, the lake against the basses the same to the
+second digit (`volcano_beat.py`: swing 7.0 and 8.0, 0 frames late).
+
+**The steam** (`plumes()`, `steams()`) is 189 puffs. 133 rise out of up to seven vents, more of them the more lava goes in, each vent for twelve seconds; at each kick one hears eight more go up in the same vents; 24 are for burning stones that fall into the bay, a small column each. A puff is written once, rises fast and ever slower, leans with the wind, takes the small ones beside it in,
+opens and tears. It has heads as the ash has, softer ones; the lava lights it from below, the moon from the side, and the others stand in the moon's way. Along all the water that lava goes into lies a low bank. The simulation also writes which puffs stand before each tile of the picture, so a pixel asks a few and not all.
+Making the old mist of a splash stronger instead was tried first: it became a grey veil over the mountain.
+
+**The water's edge** (`surfs()`, `shorePoint()`, `scorched()`, `brink()`): a broken red light toward us under each mouth; open fire and white water along the line; a small blast of rags, drops and spray at each kick one hears, 0.28 units high at the most, and weaker ones between. A lamp that the lava comes to is out for good, on land and in the water, and its house burns
+for some seconds; here and there a tree beside the lava does. Lamps behind steam are dimmed by it (`veiled()`): they count as nearer than they are, so that the ground does not hide them, and shone through it like things that hang before it.
+
+**The ending.** At half the speed the slope also cooled half as fast, and at 170 s, where the tenth draft lies dark with a glow in its cracks, it blazed. When the fire goes down it cools nine times as fast now, below a little less: the mountain crusts over as it did, and only the last streams still run into the sea.
+
+| | flash | over | jump | drop/x |
+|---|---|---|---|---|
+| Velvet Eclipse in volcano colours, in its own; Overcharge; Break The Sky | 0, 0, 0, 0 | 0 | 2.7, 2.9, 1.9, 2.7 | 1.25, 1.38, 1.29, 1.32 |
+
+A frame at 2560x1440 with 4 samples at 63, 100, 143 and 160 s: 125, 142, 164, 131 ms; the tenth draft 127, 133, 156, 121 on the same card the same hour. The first start takes the card's compiler a tenth longer. A kept state of the simulation is 23 MB instead of 15; all of them together may take 512 MB now (`every()` in `sim.rs`), so a song of six minutes
+keeps one each 17 s and not each 8. `dev volcano-check`: no stone, no lump of lava goes out, none of the new sparks is cut in the air. New test: `volcano_s_lava_runs_into_the_sea` (both sides the mountain can stand on: at the sea 25 to 56 s after the drop, the fastest tenth at 0.17 to 0.29 units a second, no steam before, some within five seconds, and only where lava goes in).
+
+**What went wrong on the way.** A check of the first start said 67 s against 45: noise, because the two were timed one after the other. Timed at the same moment they are 38 and 35. And jobs started from inside jobs (`Start-ThreadJob` in PowerShell, whose limit is one for all) waited for each other for ever.
+
+The eleventh draft (Velvet Eclipse, High, the tenth's volcano colours): 21.4 minutes to render, 532 MB, flash 0. The owner, of it: "ok looks great".
+
 ## Volcano: lava runs out of the lake, explosions throw molten rock, stones burn; real volcano colours; Volcano is approved (2026-12-24, day; released in 0.3.0.2)
 
 The owner, of the ninth draft: "amazing. Last nitpicks: it seems that there should be actual Lava in the explosions and falling rocks too, brimstone i think its called. there's lots of magma exposed and it doesn't really ever flow

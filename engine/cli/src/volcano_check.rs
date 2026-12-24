@@ -4,6 +4,9 @@
 //! moment, one by one; with a kind of point (--why blast) a few of those that went out, on the frames round it; with "late" every stone that went up by
 //! itself long after its drop, with "sea" every one that fell into the sea.
 //!
+//! --lava [seconds]: the lava that runs instead (gpu::flows), looked at so often: how far down it has come, how fast its skin goes, when it reaches the sea and
+//! in how many places; --map <folder> puts the mountain from above there, a picture a look.
+//!
 //! --look measures a changed copy (`_name.glsl` in shaders\scenes) with the same program. It ends with 1 when a stone went out in the air, or up long after
 //! its drop.
 
@@ -12,12 +15,16 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
+use waveform_core::analysis::project::Features;
 use waveform_core::{cache, config, motion};
 use waveform_gpu::flights::{CLIMBS, Climb, Fall, Fault, Flights, JOLT, LATE, Many, Moment, Sprays, TUG, watch};
+use waveform_gpu::flows::Flows;
+use waveform_image::file;
+use waveform_image::pil::Img;
 
 use crate::stage::find_song;
 
-const USAGE: &str = "dev volcano-check <song> [--look volcano] [--seed 0.37] [--from seconds] [--to seconds] [--stones] [--why seconds|kind|late|sea]";
+const USAGE: &str = "dev volcano-check <song> [--look volcano] [--seed 0.37] [--from seconds] [--to seconds] [--stones] [--why seconds|kind|late|sea] [--lava seconds [--map folder]]";
 
 /// The worst moments of some faults: those within a frame together. (time, how many, pixels in all)
 fn moments(faults: &[Fault], fps: f64) -> Vec<(f64, usize, f32)> {
@@ -210,14 +217,53 @@ fn reasons(w: &mut Flights, s: &waveform_gpu::flights::Stones, kinds: &[Sprays],
     }
 }
 
+/// --lava: the lava that runs, a line each so many seconds.
+fn lava(root: &Path, f: &Features, look: &str, seed: f64, (first, last): (usize, usize), every: f64, map: Option<&Path>) -> Result<(), String> {
+    let mut w = Flows::new(root, f, look, seed)?;
+    let fps = f.fps as f64;
+    println!("       s  down to  height    glows    lava, u3   skin goes, u/s: middle, fastest tenth    into the sea: along, places    steam: puffs, how high");
+    let mut first_in = None;
+    let step = (every * fps).round().max(1.0) as usize;
+    for i in (first..=last).step_by(step) {
+        let g = w.grid(i);
+        let (r, steam) = (g.reach(-0.9), w.steam());
+        if r.shore > 0.0 && first_in.is_none() {
+            first_in = Some(i as f64 / fps);
+        }
+        println!(
+            "  {:6.1}  {:7.2}  {:6.2}  {:7.2}  {:10.4}   {:8.3} {:8.3}   {:28.2} {:4}   {:14} {:6.2}",
+            i as f64 / fps,
+            r.down.min(0.0),
+            r.high,
+            r.glows,
+            r.much,
+            r.fast[0],
+            r.fast[1],
+            r.shore,
+            r.mouths,
+            steam.len(),
+            steam.iter().map(|p| p.at[1] + p.size).fold(0.0, f32::max)
+        );
+        if let Some(to) = map {
+            let (w, h, px) = g.map();
+            file::save(&to.join(format!("lava_{:06.1}.png", i as f64 / fps)), &Img { w, h, c: 3, px })?;
+        }
+    }
+    println!("  the sea: {}", first_in.map_or("never reached".to_owned(), |t| format!("reached at {t:.1} s")));
+    Ok(())
+}
+
 pub fn main(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     let (mut song, mut look, mut seed, mut from, mut to, mut points, mut why) = (None, "volcano".to_owned(), 0.37, 0.0, 1e9, true, Vec::new());
+    let (mut runs, mut map) = (None, None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--look" => look = it.next().ok_or(USAGE)?.clone(),
             "--why" => why.push(it.next().ok_or(USAGE)?.clone()),
             "--stones" => points = false,
+            "--lava" => runs = Some(it.next().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).ok_or(USAGE)?),
+            "--map" => map = Some(it.next().map(std::path::PathBuf::from).ok_or(USAGE)?),
             "--seed" | "--from" | "--to" => {
                 let v = it.next().and_then(|v| v.parse::<f64>().ok()).ok_or(USAGE)?;
                 *(match a.as_str() {
@@ -239,6 +285,12 @@ pub fn main(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     }
     let drops: Vec<String> =
         (1..f.n).filter(|&i| motion::drops_at(&f, i)[0] > motion::drops_at(&f, i - 1)[0]).map(|i| format!("{:.2}", i as f64 / fps)).collect();
+    if let Some(every) = runs {
+        println!("{look}, seed {seed}, {}; the song's main drops: {}", path.file_stem().unwrap_or_default().to_string_lossy(), drops.join(", "));
+        lava(root, &f, &look, seed, (first, last), every, map.as_deref())?;
+        println!("  ({:.0} s)", began.elapsed().as_secs_f64());
+        return Ok(ExitCode::SUCCESS);
+    }
     let mut w = Flights::new(root, &f, &look, seed, points)?;
     let ready = began.elapsed().as_secs_f64();
     let (s, kinds) = watch(&mut w, first, last, |_| {});
