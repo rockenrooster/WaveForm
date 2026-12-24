@@ -35,7 +35,8 @@ The ash keeps its size and its dark inside; its heads are softer, its edge ends 
 **The rest.** The lake is a tenth wider and brighter in its cracks, its rivers never go quite dark. When the last drop's part is over and the song is quiet the fire goes down to a quarter within two seconds (cell 14 of the memory). A light's streak in the water wavers.
 
 **What went wrong on the way.** The first throw filled the sky with boulders, all the way to us, and made the mountain a model; then all the heavy ones rolled down to the shore and lay there like a beach. A picture of all stones from above and from the side showed both at once.
-Splashes looked like garden fountains until most of each was mist. Puffs that were balls of noise stayed balls. **And two old faults came to light:** thirty-one seconds after each break the broken rim jumped into another shape (a branch of the simulation
+Splashes looked like garden fountains until most of each was mist, and two great stones that shared a cell went in with one splash between them: each has its own now. Puffs that were balls of noise stayed balls, and dust that was given a new place
+while a seventh of it could still be seen went out within a frame. **And two old faults came to light:** thirty-one seconds after each break the broken rim jumped into another shape (a branch of the simulation
 that had nothing to do handed back an empty second field), and the snares' sprays had not been drawn since the fifth draft (their numbers fell into the lightning's branch).
 
 | look | flash | over | jump | drop/x | corners swing within half a second, 20 to 50 s, 60 to 72, 135 to 157 (95th percentile) |
@@ -43,7 +44,7 @@ that had nothing to do handed back an empty second field), and the snares' spray
 | Volcano | 0, 0 | 0 | 0.9, 0.7 | 1.28, 1.29 | 1.5 % (4.6), 3.4 % (5.8), 1.7 % (3.3) |
 
 (Flash, over, jump and drop/x: Overcharge, Break The Sky.) Time at 2560x1440 with 4 samples, at 63, 100, 135, 143 and 165 s of Velvet Eclipse: 133, 143, 196, 186, 131 ms; the sixth 146, 177, 254, not measured, 207
-(most of it won by asking the ash for its own billows only, and by turning a puff down before its second look-up).
+(most of it won by asking the ash for its own billows only, and by turning a puff down before its second look-up). The notes, 4 to 20 s, 34 to 50, 56 to 68, 158 to 172: 0.61, 0.61, 0.48, 0.40, one or two frames late (the sixth 0.61, 0.61, 0.45, 0.45).
 
 ## Volcano blows its top at every main drop; its kicks leave the picture's edges alone (2026-12-23, evening; not released)
 

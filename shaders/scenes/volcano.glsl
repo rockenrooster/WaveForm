@@ -676,7 +676,7 @@ void rocks(ivec2 c, float dt, inout vec4 a, inout vec4 b){
                     if(into < -0.09){ S = vec4(P - N * rho, u_time); S1.x = -into * rho / 0.012; S1.y = 0.0; }
                     V = along * max(1.0 - rubs * (1.0 + back) * -into / max(fast, 1e-4), 0.0) - back * into * N;
                     W = mix(cross(N, V) / rho, W, exp(-14.0 * dt));
-                    if(piece && fast > 0.06 && mod(u_tick, 26.0) < 1.0 && hash21(vec2(g, floor(u_tick / 26.0))) < 0.24) V += N * 0.36 * fast;        // (none of them is round)
+                    if(piece && fast > 0.06 && mod(u_tick + float(g % 26), 26.0) < 1.0 && hash21(vec2(g, floor((u_tick + float(g % 26)) / 26.0))) < 0.24) V += N * 0.36 * fast;        // (none of them is round)
                     if(t2 > 1.0 && dot(V, V) < 9e-4){ state += 0.5; V = W = vec3(0.0); }
                 }
             }
@@ -694,19 +694,20 @@ void rocks(ivec2 c, float dt, inout vec4 a, inout vec4 b){
     a = part == 0 ? vec4(P, state) : part == 1 ? T : S;
     b = part == 0 ? vec4(V, A1.w) : part == 1 ? vec4(W, B1.w) : S1;
 }
-// What fell into the sea: a cell each for the last ones. Where (x, z), when and how hard; how hot it was, how large, and which way it went.
+// What fell into the sea: a cell each for the last ones. Where (x, z), when and how hard; how hot it was, how large, and which way it went. A great stone has the cell of its number, and it for
+// itself: none of them may go in without a splash. The others take the cells in turn while nothing happens there.
+void landed(int n, bool great, inout vec4 a, inout vec4 b){
+    ivec2 at = ivec2(n & 511, BLOWS + (n >> 9));
+    vec4 S = cell(at), S1 = cell1(at);
+    if(S1.y != 1.0 || S.w <= a.z || u_time - S.w > 0.1 || (!great && u_time - a.z < 7.0)) return;
+    vec4 V = cell1(at - ivec2(0, 18)), W = cell1(at - ivec2(0, 9));
+    a = vec4(S.xz, S.w, clamp(S1.x, great ? 0.6 : 0.25, 1.8)); b = vec4(W.w * exp(-(S.w - V.w) / 9.0), S.y, V.xz);
+}
 void splashes(ivec2 c, inout vec4 a, inout vec4 b){
     if(c.x >= STEAM){ a = b = vec4(0.0); return; }
     if(u_tick < 0.5){ a = vec4(0.0, 0.0, -99.0, 0.0); b = vec4(0.0); }
-    for(int n = c.x; n < PIECES + NIL; n += STEAM){
-        ivec2 at = ivec2(n & 511, BLOWS + (n >> 9));
-        vec4 S = cell(at), S1 = cell1(at);
-        if(S1.y != 1.0 || S.w <= a.z || u_time - S.w > 0.1) continue;
-        float hard = clamp(S1.x, 0.25, 1.8);
-        if(u_time - a.z < 5.0 && hard < a.w) continue;
-        vec4 V = cell1(at - ivec2(0, 18)), W = cell1(at - ivec2(0, 9));
-        a = vec4(S.xz, S.w, hard); b = vec4(W.w * exp(-(S.w - V.w) / 9.0), S.y, V.xz);
-    }
+    for(int n = c.x; n < PIECES + NIL; n += STEAM) landed(n, false, a, b);
+    for(int n = c.x; n < FAR_ONES + NIL; n += STEAM){ int g = int(floor(told(0, 256 + n).x + 0.5)); if(g >= 0) landed(g, true, a, b); }
 }
 // The soft smoke, a cell each in two rows. The first: where, how large; how fast, since when. The second: how thick, which it is, how much it glows from within, 0 ash 1 dust 2 steam; which way
 // it rolls and how far it has, what it will grow to.
@@ -738,7 +739,7 @@ void puffed(ivec2 c, float dt, inout vec4 a, inout vec4 b){
     } else if(i < BURST + RAISED){                                   // dust, where a stone strikes or ploughs down the slope: it goes on the way the stone went, runs down the gullies, swells, thins and is gone
         float t = u_time - B.w, lasts = L.w;
         if(u_tick < 0.5){ A = K = L = vec4(0.0); B = vec4(0.0, 0.0, 0.0, -99.0); t = 99.0; lasts = 1.0; }
-        if(t > 0.72 * lasts || K.x < 0.01){                          // it is free: does one of its stones raise some now?
+        if(t > 0.93 * lasts || t < 0.0){                             // it is free: does one of its stones raise some now?
             float best = 0.0;
             for(int n = i - BURST; n < PIECES + NIL; n += RAISED){
                 ivec2 at = ivec2(n & 511, BLOWS + (n >> 9));
@@ -746,7 +747,7 @@ void puffed(ivec2 c, float dt, inout vec4 a, inout vec4 b){
                 if(S1.z < u_time - 0.02 || S1.y > 0.5) continue;
                 vec4 R = cell(at - ivec2(0, 18)), V = cell1(at - ivec2(0, 18));
                 float hits = u_time - S.w < 0.02 ? 0.35 + S1.x : 0.0, rolls = smoothstep(0.10, 0.45, length(V.xyz)) * 0.6 * step(0.985, hash21(vec2(n, u_tick))), rho = S1.w * (R.w < 2.9 ? 0.82 * told(AT_BLOCK + 1, int(told(AT_PIECE, n).w + 0.5)).z : told(AT_SIZE, n).x), much = max(hits, rolls) * rho / 0.05;
-                if(R.w < 1.9 || R.w > 3.4 || much < max(best, 0.10)) continue;
+                if(R.w < 1.9 || R.w > 3.4 || much < max(best, 0.17)) continue;
                 best = much;
                 vec3 h = hash33(vec3(n, 124, u_tick));
                 float big = min(much, 2.2);
@@ -764,8 +765,8 @@ void puffed(ivec2 c, float dt, inout vec4 a, inout vec4 b){
             B.xyz += (want - B.xyz) * (1.0 - exp(-1.9 * dt));
             A.xyz += B.xyz * dt;
             A.y = max(A.y, H0 + 0.28 * A.w);
-            A.w += dt * ((L.z - A.w) * 0.9 + 0.010);
-            K.x = smoothstep(0.0, 0.10, t) * (0.55 + 0.50 * fract(7.3 * K.y)) * exp(-sq(1.75 * t / lasts)) * smoothstep(1.0, 0.8, t / lasts);
+            A.w += dt * ((L.z - A.w) * 0.9 + 0.022);
+            K.x = smoothstep(0.0, 0.10, t) * (0.80 + 0.55 * fract(7.3 * K.y)) * exp(-2.9 * t / lasts - sq(1.1 * t / lasts)) * smoothstep(1.0, 0.75, t / lasts);
             L.y += dt * (0.9 * length(B.xyz) / max(A.w, 0.03) + 0.05);
         } else K.x = A.w = 0.0;
     } else {                                                         // over the sea: the spray that hangs in the air, and steam, the more the hotter it was
@@ -1715,7 +1716,7 @@ vec3 puffs(vec3 o, vec3 rd, float far_, vec3 col, int from, int to){
         shade = clamp(shade / tau, 0.0, 1.2);
         tau *= ds / c.w * 1.55 * k.x;
         // the fire shines into it and through it; what has just come out of the rock still burns inside
-        vec3 q = o + rd * min(x, far_) , f = vec3(AT.x, 0.10 + 0.5 * FOUNT, AT.z) + ORG - q, light = moon * (k.w > 1.5 ? 0.040 + 0.190 * shade : k.w > 0.5 ? 0.034 + 0.170 * shade : 0.014 + 0.095 * shade) + blue * 0.012;
+        vec3 q = o + rd * min(x, far_) , f = vec3(AT.x, 0.10 + 0.5 * FOUNT, AT.z) + ORG - q, light = moon * (k.w > 1.5 ? 0.040 + 0.190 * shade : k.w > 0.5 ? 0.033 + 0.155 * shade : 0.014 + 0.095 * shade) + blue * 0.012;
         float a = dot(f, f);
         light += molten(0.60) * mix(CALM, HEAT * NOW, 0.5) * (0.055 / (0.10 + a) + 0.018 * exp(-0.55 * sqrt(a))) * (0.55 + 0.45 * shade);
         light += molten(0.30 + 0.50 * k.z) * k.z * (0.16 + 0.55 * k.z);

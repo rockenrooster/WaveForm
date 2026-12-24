@@ -561,7 +561,7 @@ fn cut(outline: &[V2], deep: f64, far: bool, fine: f64, rng: &mut Pcg64) -> Vec<
             // chips all about it, some near and some far: so it is no ball
             let long = [rng.uniform(0.75, 1.0), rng.uniform(0.85, 1.35), rng.uniform(1.0, 1.7)];
             let mut about: Vec<V3> = Vec::new();
-            for _ in 0..15 {
+            for _ in 0..11 {
                 let way = |rng: &mut Pcg64| unit(std::array::from_fn(|_| rng.normal(0.0, 1.0)));
                 let far = |p: &V3| about.iter().map(|q| length(sub(unit(*p), unit(*q)))).fold(f64::INFINITY, f64::min);
                 let d = (0..5).map(|_| way(rng)).max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
