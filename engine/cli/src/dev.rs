@@ -78,10 +78,11 @@ pub fn main(args: &[String]) -> Result<ExitCode, String> {
         Some("drop-reel") => crate::drop_reel::main(&crate::root()?, args.get(1).map(String::as_str)).map(|()| ExitCode::SUCCESS),
         Some("encoder-check") => crate::encoder_check::main(&crate::root()?, &args[1..]).map(|()| ExitCode::SUCCESS),
         Some("kintsugi-check") => crate::kintsugi_check::main(&crate::root()?, &args[1..]).map(|()| ExitCode::SUCCESS),
+        Some("volcano-check") => crate::volcano_check::main(&crate::root()?, &args[1..]),
         Some("all-visuals") => all_visuals(&args[1..]),
         Some("app-icon") => crate::app_icon::main(&crate::root()?, args.get(1).map(Path::new)).map(|()| ExitCode::SUCCESS),
-        _ => Err("dev <tool>: checks, selftest, timing-selfcheck, time-lyrics, drop-score, drop-rules, drop-reel, encoder-check, kintsugi-check, all-visuals, app-icon, synth-song, \
-                  mood, moods, flight, response, listen, dump"
+        _ => Err("dev <tool>: checks, selftest, timing-selfcheck, time-lyrics, drop-score, drop-rules, drop-reel, encoder-check, kintsugi-check, volcano-check, all-visuals, app-icon, \
+                  synth-song, mood, moods, flight, response, listen, dump"
             .into()),
     }
 }

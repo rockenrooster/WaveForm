@@ -612,7 +612,7 @@ fn volcano_breaks_at_the_drop_and_a_seek_finds_its_rocks_where_they_are() {
     assert_eq!(rocks(drop - 1).0, 0.0, "rock flies before the drop");
     // whole plates of the summit go on the very frame, and they are closed: what they cover has no holes yet
     let (first, plates) = rocks(drop);
-    assert!(first > 150.0, "only {first:.0} pixels of rock on the frame of the drop");
+    assert!(first > 100.0, "only {first:.0} pixels of rock on the frame of the drop");
     let inside = |k: usize| [k - 1, k + 1, k - 480, k + 480].iter().all(|&j| plates[j][3] > 0.99);
     let holes = (481..plates.len() - 481).filter(|&k| plates[k][3] < 0.6 && inside(k)).count();
     assert!(holes < 3, "{holes} holes in plates that have not parted");

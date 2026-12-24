@@ -263,7 +263,7 @@ layer and the sprite follow.
 A full-screen pass and points of light cannot draw an object that hides another one. With `"solid": "<name>"` a look
 has triangles with a depth of their own (`engine\gpu\src\solid.rs`), drawn before the scene's pass in every sub-sample.
 **Kintsugi** (`kintsugi.glsl`, `engine\core\src\kintsugi.rs`) uses it for 820 shards of lacquer, **Heartwood** (`heartwood.glsl`,
-`heartwood.rs`) for a tree of some hundred thousand triangles: bark, 5,200 blossoms and the roots that hold the cover, **Volcano** (`volcano.glsl`, `volcano.rs`) for up to 4,608 stones that a mountain breaks into. A shape with that much detail belongs
+`heartwood.rs`) for a tree of some hundred thousand triangles: bark, 5,200 blossoms and the roots that hold the cover, **Volcano** (`volcano.glsl`, `volcano.rs`) for up to 8,192 stones that a mountain breaks into. A shape with that much detail belongs
 here and not in a ray march: the first Heartwood was marched, and took an AMD card's compiler five minutes.
 
 What makes them is a module of `engine\core\src`, listed by name in `MAKERS` (`solid.rs` there). It has:
@@ -388,17 +388,27 @@ vec4 scene(vec2 p, vec2 uv){ vec4 s = swell(uv); ... }                   // x ho
   has another `k`, and everything in the air jumps (the owner saw it: "it looks like they teleport a bit").
 - **Smoke that rolls is a row of billows.** A pattern of noise that slides up a cone looks like one, and noise carried along by a flow is drawn out like hair where the flow is faster beside it.
   Volcano's ash is 512 balls, a cell each (`a`: where and how large, `b`: how far it has rolled, how thick it is): one is born each quarter of a second, climbs, grows, turns about itself. As the
-  column widens fewer are needed (`merges()`): some stop growing and are taken in by the larger ones. (Shrunk away instead, they made the whole cloud step back at its beginning.) With age a ball's edge
-  grows soft and its ash thin: by what lies in it a cloud stays opaque long after it is thin, so let the thickness fall by orders, not by a fade. `ash()` gives each its own large heads and takes the
-  one that stands out farthest: ask all that touch, not the two nearest, or edges appear out of nothing. Finer heads for that one only, the finest anew as it grows. Soft noise among the heads, the more the finer they are, and rags of thin ash round the edge, or it looks as hard as rock. 60 ms at 1440p with 4 samples.
+  column widens fewer are needed (`merges()`): some stop growing and are taken in by the larger ones. (Shrunk away instead, they made the whole cloud step back at its beginning.) With age
+  its ash grows thin: by what lies in it a cloud stays opaque long after it is thin, so let the thickness fall by orders, not by a fade.
+- **Smoke is soft when nothing in it has a skin** (the owner, three times: "the smoke wasn't soft enough"). `ash()` used to take the billow that stands out farthest and make it solid within a few pixels, whatever its size: a cauliflower. Now each thins out from its middle to well past its
+  rim, a large one as slowly as it is large, all that overlap are added up, and what the walk needs to know (whose heads, how large, how old) is their mean, each by its share: nothing jumps where one ends. Heads are light and shade, not outline, and fewer of them toward the rim. Light soaks in
+  (`soaks()`), so thin parts glow. The outline against the sky went from 13 to 22 pixels wide to 26 to 76. Take care of the walk then: more of the ray is in thin smoke, so its steps go by how large the billow is, and the four looks at a pixel begin a quarter of a step apart (`even()`; not `ign()`, which
+  moves with the jitter, so that what is spread evenly over the looks is not even: a grid on every spark behind thin smoke).
+- **What stands in smoke is put in last.** One walk keeps what the smoke is as far as the thing and as far as the end; then the two are mixed by how much of the pixel the thing covers. With one depth a pixel, all that covers less than half of it is lost in the smoke behind it: small stones went out before the
+  ash and came back before the sky (`smoke()`, `puffs()`, the end of `scene()` in Volcano).
 - **A walk that steps as far as the nearest thing is away must know them all.** One that did not ask for the oldest billows near the crater stepped over them: half a cloud gone from one frame to the
   next, rings cut out of it. Keep a slow, exhaustive way beside the quick one (`ALL` in Volcano) and compare the two pictures.
-- **A thing that happens is a cell that is written once.** Volcano's last eight snares are eight cells (when, how hard, its number), so a spray outlives the next snare; Faultline's strikes are a row
+- **A thing that happens is a cell that is written once.** Volcano's snares, kicks and drops each have a cell (when, how hard, its number) until the last of what they threw is down, and a cell beside them keeps which is free next, so a spray outlives whatever is struck after it (by the number modulo eight it did not: a hit's number is its tick in the song); Faultline's strikes are a row
   (`c.y == 3`): a note begins, the age goes to 0, the number up by one, and the bolt finds a new way by that number.
-- **What flies: work the whole way out.** `flown()`: weight, drag and wind in closed form, `end * t + (v - end) * (1 - exp(-drag * t)) / drag`; where it meets the ground by halving the time.
+- **What flies: work the whole way out.** `flown()`: a moment of gas behind it, then its weight and nothing else; `thrown()` finds when it meets the ground that is drawn (seven looks at the height), lets it spring up twice, roll and cool, and all of that follows from its launch alone. Drag makes sparks hang in the
+  air: use it for smoke and embers. Give a point its place in the row for as long as its flight can last, by how high it goes, or it is dealt anew in mid-air.
 - **A rock is three cells**: where it is, how fast; how it lies (a quaternion), how it turns; where it last struck and how hard (`rocks()` in Volcano). It meets the ground by three looks at its height; the push out of it is
   limited per tick, or it hops. What breaks up later goes with its plate or its block until then: every piece reckons that way itself, and as all reckon the same they need not ask each other. While all of it is known
   beforehand (a plate thrown open) let it be a formula of the time (`lifted()`), exact at every sub-sample.
+- **What comes off keeps the speed it had.** At each parting (a plate's block, a block's piece) the new thing starts where it was, turned as it was, at `v + cross(w, r)`. Volcano's first stones were given a new, small speed there and a push on their place instead, and that
+  read as air that stops them dead. Look for it in numbers: a speed that changes within a frame and no ground near. Let sizes begin at what was drawn before, too: a piece that is already worn down when its block comes apart is a slab that vanishes (90 pixels in one frame).
+- **Rubble has all sizes.** Cut a body into equal parts and it looks like a cloud of chips. Break it into a few, some of those again, and so on (`shatter()` in `volcano.rs`): few large ones and very many small.
+- **Ask for the ground that is drawn.** A simulation that knows a smoother ground than the picture lets stones roll under the ridges and out again.
 - **What strikes tells, and who wants to know looks.** A cell cannot write into another. So each stone notes its last blow, and each puff of dust watches a few dozen stones of its own and rises where one of them has just struck
   hard or ploughs along (`puffed()`); a splash does the same with those that went into the sea. To hit a mark at a moment (a stone into the bay) work the throw out backward from there, and give the speed while it is still pushed.
 - **A cell that returns early must hand back both its fields.** `b = vec4(0.0)` stood above the branch that kept the map of the ground, and thirty-one seconds after every break, when nothing changed any more, the broken rim took another

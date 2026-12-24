@@ -58,6 +58,11 @@ impl Solid {
         let [seen, dark] = shaders::solid_sources(lib, src, asks).map(|(vertex, fragment)| {
             Program::new(ctx, &vertex, &fragment).map_err(|e| format!("scene '{id}': its solids failed to compile (line numbers are for {id}.glsl):\n{e}"))
         });
+        Solid::with(ctx, maker, seen?, dark?, (w, h), samples)
+    }
+
+    /// The same, drawn by these two programs.
+    pub fn with(ctx: &Rc<Context>, maker: &'static Maker, prog: Program, dark: Program, (w, h): (usize, usize), samples: usize) -> Result<Solid, String> {
         // The fewer sub-samples a picture has, the more each pixel's edges are sampled here: 8 to 16 looks at an edge in all.
         let looks = if samples == 1 { 8 } else { 4 };
         let drawn = Layers::pair(ctx, w, h)?;
@@ -67,8 +72,8 @@ impl Solid {
         Ok(Solid {
             ctx: ctx.clone(),
             maker,
-            prog: seen?,
-            dark: dark?,
+            prog,
+            dark,
             many: Layers::many(ctx, w, h, looks)?,
             drawn,
             shade: Layers::depth(ctx, SHADE)?,

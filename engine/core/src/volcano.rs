@@ -27,9 +27,10 @@ pub const CELLS: usize = ACROSS * UP;
 const FIRST: [i32; 2] = [-7, -3];
 const CELL: f64 = 0.36;
 const OVAL: f64 = 1.42;
-/// The most there can be of each.
-pub const PIECES: usize = 4608;
+/// The most there can be of each, and how many of the pieces each break may have.
+pub const PIECES: usize = 8192;
 pub const BLOCKS: usize = 512;
+const SHARE: [usize; 3] = [1600, 2300, 4292];
 pub const PLATES: usize = 128;
 /// The table: vec4s a row, and the row where each thing begins.
 pub const WIDTH: usize = 512;
@@ -37,8 +38,8 @@ pub const AT_PLATE: usize = 3;
 pub const AT_BLOCK: usize = 5;
 pub const AT_FAULT: usize = 7;
 pub const AT_PIECE: usize = 9;
-pub const AT_SIZE: usize = 18;
-pub const AT_CRACK: usize = 27;
+pub const AT_SIZE: usize = 25;
+pub const AT_CRACK: usize = 41;
 /// Places along the cracks that fire comes out of, for each break.
 pub const FAULTS: usize = 340;
 /// The map of the ground: its cells, a half of its rows beside the other, and the part of the summit it shows.
@@ -49,6 +50,14 @@ const SIZE: [f64; 2] = [4.0, 5.1];
 /// Blocks of each break that fly as far as the sea, and where in the table's first row it says which pieces those are.
 const FAR: [usize; 3] = [3, 4, 6];
 pub const AT_FAR: usize = 256;
+/// The stones of each break that draw a trail of dust, and where in the first row their pieces' numbers are: those that fly as far as the sea, then
+/// great ones, then the largest of the rest, out of the leaves.
+pub const TRAILS: usize = 16;
+pub const AT_TRAIL: usize = 288;
+/// How thick the leaves are that the pressure throws open. What lay deeper was crushed or molten: it comes out as fire, dust and ash.
+const LID: [f64; 3] = [0.14, 0.17, 0.19];
+/// How large the blocks are that a leaf and a part of the wall come apart into, about: volumes.
+const BLOCK: [[f64; 2]; 3] = [[0.0035, 0.0060], [0.0060, 0.0100], [0.0090, 0.0160]];
 /// Where the pressure is, for each break.
 const PRESSED: [V2; 3] = [[-0.02, 0.46], [-0.62, 0.46], [-0.42, 0.86]];
 
@@ -302,9 +311,9 @@ fn share(body: &[Face], points: &[(V3, f64)]) -> Vec<Vec<Face>> {
 }
 
 /// A triangle halved across its longest side until none is too long. Whether a side is halved depends on that side alone, so two faces that share it
-/// always agree. top: how high the skin is; the relief of the mountain lies on it, so there the triangles are smaller.
-fn refine(t: [V3; 3], top: f64, out: &mut Vec<[V3; 3]>) {
-    let over = |a: V3, b: V3| length(sub(a, b)) / if a[1].min(b[1]) > top - 1e-6 { 0.055 } else { 0.110 };
+/// always agree. top: how high the skin is; the relief of the mountain lies on it, so there the triangles are smaller. most: how long a side may be.
+fn refine(t: [V3; 3], top: f64, most: f64, out: &mut Vec<[V3; 3]>) {
+    let over = |a: V3, b: V3| length(sub(a, b)) / if a[1].min(b[1]) > top - 1e-6 { most.min(0.055) } else { most };
     let sides = [over(t[0], t[1]), over(t[1], t[2]), over(t[2], t[0])];
     let k = (0..3).max_by(|a, b| sides[*a].total_cmp(&sides[*b])).unwrap();
     if sides[k] <= 1.0 {
@@ -312,8 +321,8 @@ fn refine(t: [V3; 3], top: f64, out: &mut Vec<[V3; 3]>) {
     }
     let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
     let m = std::array::from_fn(|i| 0.5 * (a[i] + b[i]));
-    refine([a, m, c], top, out);
-    refine([m, b, c], top, out);
+    refine([a, m, c], top, most, out);
+    refine([m, b, c], top, most, out);
 }
 
 // ------------------------------------------------------------------------------------------------ the summit
@@ -327,9 +336,11 @@ struct Plate {
     when: f64,
     /// 0 a leaf that the pressure lifts, 1 a piece of the wall that falls
     kind: f64,
-    /// how fast it turns, and how fast it is pushed
+    /// how fast it turns, and how fast it is pushed (a part of the wall: how much faster every second)
     turns: f64,
     push: f64,
+    /// how much of the rock's depth it has, from the top
+    thick: f64,
 }
 
 struct Summit {
@@ -415,6 +426,8 @@ impl Summit {
                 .flat_map(|k| self.outline(*k))
                 .map(|u| (u[0] - from[0]) * way[0] + (u[1] - from[1]) / OVAL * way[1])
                 .fold(f64::NEG_INFINITY, f64::max);
+            let begins =
+                cells.iter().flat_map(|k| self.outline(*k)).map(|u| (u[0] - from[0]) * way[0] + (u[1] - from[1]) / OVAL * way[1]).fold(f64::INFINITY, f64::min);
             // how far round from the first crack: those beside it go on the very frame
             let aside = cells.iter().map(|k| self.lies[*k][b][0].abs()).fold(f64::INFINITY, f64::min) / PI;
             let mid = cells.iter().map(|k| self.lies[*k][b][1]).sum::<f64>() / n;
@@ -430,8 +443,10 @@ impl Summit {
                 way,
                 when,
                 kind: kind.min(1.0),
-                turns: if kind < 0.5 { rng.uniform(1.7, 2.7) } else { rng.uniform(0.22, 0.48) },
-                push: if kind < 0.5 { rng.uniform(0.30, 0.50) * [0.9, 1.0, 1.15][b] } else { rng.uniform(0.05, 0.10) },
+                // the inner edge of a leaf goes about as fast whatever its size: as fast as a stone must that flies one to three kilometres high
+                turns: if kind < 0.5 { rng.uniform(0.52, 0.76) * [0.90, 0.95, 1.05][b] / (reach - begins).max(0.30) } else { rng.uniform(0.45, 0.95) },
+                push: if kind < 0.5 { rng.uniform(0.18, 0.28) * [0.9, 1.0, 1.1][b] } else { rng.uniform(0.10, 0.18) },
+                thick: if kind < 0.5 { LID[b] } else { 9.0 },
             };
             for k in cells {
                 self.plate[k][b] = self.plates.len() as i32;
@@ -529,6 +544,8 @@ struct Block {
     mid: V3,
     /// as a ball: its radius
     size: f64,
+    /// a great stone, the first of its pieces, with chips about it; else it was crushed
+    stone: bool,
     pieces: Vec<Vec<Face>>,
 }
 
@@ -537,9 +554,33 @@ fn ball(volume: f64) -> f64 {
     (0.75 * volume / PI).cbrt()
 }
 
-/// A cell's rock, `deep` high, cut into blocks. far: the largest of them has a core that holds together all the way to the sea.
-fn cut(outline: &[V2], deep: f64, far: bool, fine: f64, rng: &mut Pcg64) -> Vec<Block> {
-    let foot: Vec<V3> = outline.iter().map(|u| [u[0], 0.0, u[1] / OVAL]).collect();
+/// Rock breaks into a few parts, some of those once more, and so on: a few large pieces come of it and very many small ones. fine: the larger, the
+/// sooner it stops.
+fn shatter(body: Vec<Face>, fine: f64, rng: &mut Pcg64, out: &mut Vec<Vec<Face>>) {
+    let size = ball(volume(&body).0);
+    if rng.uniform(0.0, 1.0) >= ((size / fine - 0.010) / 0.046).clamp(0.0, 1.0).powf(0.8) {
+        return out.push(body);
+    }
+    // (a body too thin to have points in it stays as it is: they would all lie in its middle, and each get the whole of it)
+    let mut points: Vec<(V3, f64)> = Vec::new();
+    for p in scatter(&body, rng.uniform(2.4, 5.6) as usize, rng) {
+        if points.iter().all(|q| length(sub(p, q.0)) > 0.15 * size) {
+            points.push((p, size * rng.uniform(0.0, 1.0)));
+        }
+    }
+    let parts = share(&body, &points);
+    if parts.len() < 2 {
+        return out.push(body);
+    }
+    for part in parts {
+        shatter(part, fine, rng, out);
+    }
+}
+
+/// A cell's rock, the uppermost `thick` of the `deep` there is, cut into blocks of about `block`. far: the largest of them has a core that holds
+/// together all the way to the sea.
+fn cut(outline: &[V2], [deep, thick, block]: V3, far: bool, fine: f64, rng: &mut Pcg64) -> Vec<Block> {
+    let foot: Vec<V3> = outline.iter().map(|u| [u[0], deep - thick, u[1] / OVAL]).collect();
     let head: Vec<V3> = foot.iter().map(|v| [v[0], deep, v[2]]).collect();
     let mut body = vec![Face { p: foot.iter().rev().copied().collect(), tag: UNDER }, Face { p: head.clone(), tag: SKIN }];
     for i in 0..foot.len() {
@@ -547,18 +588,20 @@ fn cut(outline: &[V2], deep: f64, far: bool, fine: f64, rng: &mut Pcg64) -> Vec<
         body.push(Face { p: vec![foot[i], foot[j], head[j], head[i]], tag: BROKEN });
     }
     let whole = volume(&body).0;
-    let n = ((whole / 0.0165 * rng.uniform(0.6, 1.3)).round() as usize).clamp(1, 6);
-    let points: Vec<(V3, f64)> = scatter(&body, n, rng).into_iter().map(|p| (p, rng.uniform(0.0, 0.13))).collect();
+    let n = ((whole / block * rng.uniform(0.6, 1.3)).round() as usize).clamp(1, 8);
+    let points: Vec<(V3, f64)> = scatter(&body, n, rng).into_iter().map(|p| (p, rng.uniform(0.0, 0.11))).collect();
     let mut blocks = share(&body, &points);
     blocks.sort_by(|a, b| volume(b).0.total_cmp(&volume(a).0));
     let mut out = Vec::new();
     for (i, b) in blocks.into_iter().enumerate() {
         let (v, mid) = volume(&b);
-        // one in nine is a great stone with chips about it, the others were crushed: small stones, the mountain is large beside them. No two parts are alike
-        let core = if far && i == 0 { rng.uniform(0.036, 0.050) } else { (ball(v) * rng.uniform(0.45, 0.75)).min(0.078) };
-        let stone = (far && i == 0) || rng.uniform(0.0, 1.0) < 0.11;
-        let points: Vec<(V3, f64)> = if stone {
+        // one in nine is a great stone with chips about it, the others were crushed. No two parts are alike
+        let far = far && i == 0;
+        let stone = far || rng.uniform(0.0, 1.0) < 0.11;
+        let mut pieces = Vec::new();
+        if stone {
             // chips all about it, some near and some far: so it is no ball
+            let core = if far { rng.uniform(0.036, 0.050) } else { (ball(v) * rng.uniform(0.42, 0.66)).min(0.064) };
             let long = [rng.uniform(0.75, 1.0), rng.uniform(0.85, 1.35), rng.uniform(1.0, 1.7)];
             let mut about: Vec<V3> = Vec::new();
             for _ in 0..11 {
@@ -568,20 +611,19 @@ fn cut(outline: &[V2], deep: f64, far: bool, fine: f64, rng: &mut Pcg64) -> Vec<
                 let out = 2.0 * core * rng.uniform(0.72, 1.22);
                 about.push(std::array::from_fn(|i| d[i] * long[i] * out));
             }
-            std::iter::once((mid, 0.0)).chain(about.into_iter().map(|p| (std::array::from_fn(|i| mid[i] + p[i]), 0.0))).collect()
+            let points: Vec<(V3, f64)> = std::iter::once((mid, 0.0)).chain(about.into_iter().map(|p| (std::array::from_fn(|i| mid[i] + p[i]), 0.0))).collect();
+            let mut parts = share(&b, &points).into_iter();
+            pieces.extend(parts.next());
+            for chip in parts {
+                shatter(chip, fine, rng, &mut pieces);
+            }
         } else {
-            let n = ((v / (0.00052 * fine)).round() as usize).clamp(3, 40);
-            scatter(&b, n, rng)
-                .into_iter()
-                .enumerate()
-                .map(|(j, p)| (p, if j < 3 { rng.uniform(0.030, 0.062) } else { 0.020 * rng.uniform(0.0, 1.0) }))
-                .collect()
-        };
-        let mut pieces = share(&b, &points);
+            shatter(b.clone(), fine, rng, &mut pieces);
+        }
         if pieces.is_empty() {
             pieces.push(b);
         }
-        out.push(Block { mid, size: ball(v), pieces });
+        out.push(Block { mid, size: ball(v), stone, pieces });
     }
     out
 }
@@ -612,24 +654,43 @@ fn broken(seed: f64) -> Broken {
         .collect();
     let cells: Vec<(usize, usize)> = (0..3).flat_map(|b| (0..summit.site.len()).map(move |k| (b, k))).filter(|(b, k)| summit.plate[*k][*b] >= 0).collect();
     let keep = u128::from(rng.next_u64());
-    let mut fine = 1.0;
-    loop {
-        let blocks: Vec<_> = cells
-            .par_iter()
-            .flat_map_iter(|&(b, k)| {
-                let mut rng = Pcg64::new(keep + (b * summit.site.len() + k) as u128);
-                let deep = summit.deep(k, b);
-                let goes = far[b].iter().position(|c| *c == k).map_or(0, |i| 1 + i + FAR[..b].iter().sum::<usize>());
-                let all = cut(&summit.outline(k), deep, goes > 0, fine, &mut rng);
-                all.into_iter().enumerate().map(move |(i, block)| (b, k, deep, if i == 0 { goes } else { 0 }, block))
-            })
-            .collect();
-        if blocks.len() <= BLOCKS && blocks.iter().map(|b| b.4.pieces.len()).sum::<usize>() <= PIECES {
-            return Broken { summit, bend, blocks };
+    let mut blocks = Vec::new();
+    for (b, room) in SHARE.into_iter().enumerate() {
+        // as fine as there is room for: a few tries, each a guess from the last one
+        let (mut fine, mut best) = (1.5f64, None::<(f64, Vec<_>)>);
+        let (mut too_fine, mut fits) = (0.0f64, f64::INFINITY);
+        for k in 0..40 {
+            let mine: Vec<_> = cells
+                .par_iter()
+                .filter(|c| c.0 == b)
+                .flat_map_iter(|&(b, k)| {
+                    let mut rng = Pcg64::new(keep + (b * summit.site.len() + k) as u128);
+                    let (deep, plate) = (summit.deep(k, b), &summit.plates[summit.plate[k][b] as usize]);
+                    let goes = far[b].iter().position(|c| *c == k).map_or(0, |i| 1 + i + FAR[..b].iter().sum::<usize>());
+                    let all = cut(&summit.outline(k), [deep, plate.thick.min(deep), BLOCK[b][usize::from(plate.kind > 0.5)]], goes > 0, fine, &mut rng);
+                    all.into_iter().enumerate().map(move |(i, block)| (b, k, deep, if i == 0 { goes } else { 0 }, block))
+                })
+                .collect();
+            let full = mine.iter().map(|b| b.4.pieces.len()).sum::<usize>() as f64 / room as f64;
+            if full <= 1.0 {
+                fits = fits.min(fine);
+                if best.as_ref().is_none_or(|b| full > b.0) {
+                    best = Some((full, mine));
+                }
+            } else {
+                too_fine = too_fine.max(fine);
+            }
+            if best.as_ref().is_some_and(|b| b.0 > 0.88 || k > 8) {
+                break;
+            }
+            // between one that was too fine and one that was not, else as the count says
+            fine = if too_fine > 0.0 && fits < f64::INFINITY { (too_fine * fits).sqrt() } else { fine * (full / 0.95).powf(0.36) };
         }
-        fine *= 1.25; // (too many: larger pieces)
-        assert!(fine < 40.0, "the summit has too many blocks");
+        let (_, mine) = best.expect("a break cut so coarsely that its pieces have room");
+        blocks.extend(mine);
     }
+    assert!(blocks.len() <= BLOCKS, "the summit has too many blocks");
+    Broken { summit, bend, blocks }
 }
 
 /// A corner: where it is (u, and how far from the new ground up to the old), which piece, what its face is.
@@ -656,6 +717,7 @@ pub fn geometry(seed: f64) -> Geometry {
     for (i, p) in summit.plates.iter().enumerate() {
         put(AT_PLATE, i, [p.hinge[0], p.hinge[1], p.way[0], p.way[1]]);
         put(AT_PLATE + 1, i, [p.when, p.kind, p.turns, p.push]);
+        put(AT_PLATE, PLATES + i, [p.thick, 0.0, 0.0, 0.0]);
     }
     let mut rng = Pcg64::new((seed * 9973.0).round() as u128 + 31);
     let mut parts = Vec::new();
@@ -665,9 +727,8 @@ pub fn geometry(seed: f64) -> Geometry {
         let (m, from) = (block.mid, PRESSED[*b]);
         let out_ = ((m[0] - from[0]).hypot(m[2] - from[1] / OVAL) / 0.9).min(1.0);
         // the leaves part from the inside outward; the wall holds together until it has leaned over
-        let parts_at = if plate.kind < 0.5 { 0.11 + 0.24 * out_ + 0.10 * rng.uniform(0.0, 1.0) } else { 0.70 + 1.30 * rng.uniform(0.0, 1.0) };
-        let whole = volume(&block.pieces[0]).0 > 0.22 * 4.19 * block.size.powi(3);
-        let kind = if *far > 0 { 1 + far } else { usize::from(whole) };
+        let parts_at = if plate.kind < 0.5 { 0.07 + 0.15 * out_ + 0.09 * rng.uniform(0.0, 1.0) } else { 0.40 + 0.90 * rng.uniform(0.0, 1.0) };
+        let kind = if *far > 0 { 1 + far } else { usize::from(block.stone) };
         let mid = bend.at([m[0], m[2] * OVAL]);
         put(AT_BLOCK, i, [mid[0], mid[1], m[1] / deep, f64::from(summit.plate[*k][*b])]);
         put(AT_BLOCK + 1, i, [parts_at, kind as f64, block.size, (inner(*k).unwrap() + CELLS * b) as f64]);
@@ -679,8 +740,32 @@ pub fn geometry(seed: f64) -> Geometry {
             if *far > 0 && j == 0 {
                 put(0, AT_FAR + far - 1, [n as f64, 0.0, 0.0, 0.0]); // the heart of a stone that flies as far as the sea
             }
-            parts.push((n, *deep, piece));
+            parts.push((n, *deep, SIDE[usize::from(j == 0 && kind > 0)], piece));
             n += 1;
+        }
+    }
+    for b in 0..3 {
+        let mut n = 0;
+        let mut some: Vec<(f64, usize)> = Vec::new();
+        for (at, k, _, far, block) in &blocks {
+            if *at == b && summit.plates[summit.plate[*k][b] as usize].kind < 0.5 {
+                let first = ball(volume(&block.pieces[0]).0);
+                some.push((
+                    if *far > 0 {
+                        9.0
+                    } else if block.stone {
+                        1.0
+                    } else {
+                        0.0
+                    } + first,
+                    n,
+                ));
+            }
+            n += block.pieces.len();
+        }
+        some.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for i in 0..TRAILS {
+            put(0, AT_TRAIL + 32 * b + i, [some.get(i).map_or(-1.0, |s| s.1 as f64), 0.0, 0.0, 0.0]);
         }
     }
     for k in n..PIECES {
@@ -749,9 +834,9 @@ pub fn geometry(seed: f64) -> Geometry {
     }
     let vertices: Vec<f32> = parts
         .par_iter()
-        .flat_map_iter(|(n, deep, piece)| {
+        .flat_map_iter(|(n, deep, side, piece)| {
             let mut out = Vec::new();
-            for t in triangles(piece, *deep) {
+            for t in triangles(piece, *deep, *side) {
                 for v in t.0 {
                     let c = corner(&bend, v, *deep);
                     out.extend([c[0] as f32, c[1] as f32, c[2] as f32, *n as f32, f32::from(t.1), 0.0, 0.0, 0.0]);
@@ -764,13 +849,17 @@ pub fn geometry(seed: f64) -> Geometry {
     Geometry { vertices, table, width: WIDTH }
 }
 
+/// How long a side of a triangle may be: on rubble as it comes; on a great stone, which the eye follows and which may come near, short, so that its
+/// broken faces are rough and its outline is no polygon.
+const SIDE: [f64; 2] = [0.110, 0.020];
+
 /// A piece's faces as triangles, with their tags.
-fn triangles(piece: &[Face], deep: f64) -> Vec<([V3; 3], u8)> {
+fn triangles(piece: &[Face], deep: f64, most: f64) -> Vec<([V3; 3], u8)> {
     let mut out = Vec::new();
     for f in piece {
         let mut t = Vec::new();
         for k in 1..f.p.len() - 1 {
-            refine([f.p[0], f.p[k], f.p[k + 1]], deep, &mut t);
+            refine([f.p[0], f.p[k], f.p[k + 1]], deep, most, &mut t);
         }
         out.extend(t.into_iter().map(|t| (t, f.tag)));
     }
@@ -811,7 +900,8 @@ mod tests {
                     if goes {
                         let p = all.summit.outline(k);
                         let area = 0.5 * (0..p.len()).map(|i| p[i][0] * p[(i + 1) % p.len()][1] - p[(i + 1) % p.len()][0] * p[i][1]).sum::<f64>();
-                        let (has, wants) = (mine.iter().flat_map(|c| &c.4.pieces).map(|p| volume(p).0).sum::<f64>(), area / OVAL * mine[0].2);
+                        let thick = all.summit.plates[all.summit.plate[k][b] as usize].thick.min(mine[0].2);
+                        let (has, wants) = (mine.iter().flat_map(|c| &c.4.pieces).map(|p| volume(p).0).sum::<f64>(), area / OVAL * thick);
                         assert!((has / wants - 1.0).abs() < 1e-3, "seed {seed}, break {b}: {has} of {wants}");
                     }
                 }
@@ -822,16 +912,34 @@ mod tests {
         }
     }
 
+    /// Rubble has all sizes, in every break: few large pieces and very many small ones, about as many as there is room for. (All of one size they look like
+    /// a cloud of chips; the first cuts were so.)
+    #[test]
+    fn rubble_has_all_sizes() {
+        for seed in SEEDS {
+            let all = broken(seed);
+            for (b, room) in SHARE.into_iter().enumerate() {
+                let mut r: Vec<f64> = all.blocks.iter().filter(|c| c.0 == b).flat_map(|c| &c.4.pieces).map(|p| ball(volume(p).0)).collect();
+                r.sort_by(f64::total_cmp);
+                let at = |k: f64| r[((r.len() - 1) as f64 * k) as usize];
+                let (small, middle, large) = (at(0.05), at(0.5), at(0.95));
+                println!("seed {seed}, break {b}: {} pieces, radius {small:.4}, {middle:.4}, {large:.4}, at most {:.4}", r.len(), at(1.0));
+                assert!(r.len() <= room && r.len() * 10 > room * 7, "seed {seed}, break {b}: {} pieces of {room}", r.len());
+                assert!(large > 1.8 * middle && middle > 1.6 * small, "seed {seed}, break {b}: {small:.4}, {middle:.4}, {large:.4}");
+            }
+        }
+    }
+
     /// Each edge of a piece belongs to two of its triangles, once each way round or not: nothing gapes.
     #[test]
     fn every_piece_is_closed() {
         let all = broken(0.37);
         let mut open = 0;
         for (_, _, deep, _, block) in &all.blocks {
-            for piece in &block.pieces {
+            for (j, piece) in block.pieces.iter().enumerate() {
                 let mut edges = HashMap::<_, usize>::new();
                 let key = |v: V3| v.map(|x| (x * 1e6).round() as i64);
-                for (t, _) in triangles(piece, *deep) {
+                for (t, _) in triangles(piece, *deep, SIDE[usize::from(j == 0 && block.stone)]) {
                     for k in 0..3 {
                         let (a, b) = (key(t[k]), key(t[(k + 1) % 3]));
                         *edges.entry(if a < b { (a, b) } else { (b, a) }).or_default() += 1;
@@ -908,6 +1016,8 @@ mod tests {
             ("FAULTS", FAULTS),
             ("HALF", HALF),
             ("FAR_ONES", FAR.iter().sum()),
+            ("AT_TRAIL", AT_TRAIL),
+            ("TRAILS", TRAILS),
         ];
         for (name, n) in whole {
             assert!(src.contains(&format!("{name} = {n}")), "volcano.glsl must say {name} = {n}");

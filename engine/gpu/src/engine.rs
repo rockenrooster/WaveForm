@@ -192,6 +192,16 @@ impl Scene {
         self.solid.as_ref().map(|s| s.drawn.read_light())
     }
 
+    /// How much of each pixel they cover, 0..255, the bottom row first; and some rows of a field of its simulation, as the last frame drawn left them
+    /// (flights.rs).
+    pub(crate) fn covered(&self) -> Vec<u8> {
+        self.solid.as_ref().map(|s| s.drawn.red()).unwrap_or_default()
+    }
+
+    pub(crate) fn state(&self, field: u32, first: usize, rows: usize) -> Vec<[f32; 4]> {
+        self.sim.as_ref().map(|s| s.rows(field, first, rows)).unwrap_or_default()
+    }
+
     /// The cover moves in its picture (Engine::place).
     pub fn moves(&self) -> bool {
         self.solid.as_ref().is_some_and(|s| s.maker.place.is_some())
@@ -548,6 +558,96 @@ impl Engine {
         scene.solid.as_mut().ok_or_else(|| format!("scene '{id}' has no solid things"))?.listen(prog, each);
         scene.particles = 0;
         Ok(scene)
+    }
+
+    /// A look of which nothing is drawn but where its solid things are (every pixel they cover white), its simulation running as ever: for who measures
+    /// them (flights.rs).
+    pub(crate) fn load_bare(&self, id: &str) -> Result<Scene, String> {
+        let meta = scenes::scene_meta(&self.root, id)?;
+        let (disc, rings, fx) = scenes::disc_spec(&self.root, &meta)?;
+        let src = read_text(&scenes::scenes_dir(&self.root).join(format!("{id}.glsl")))?;
+        let maker = solid::maker(meta.str("solid")).ok_or_else(|| format!("scene '{id}' has no solid things"))?;
+        let asks = asked(id, &meta, meta.num("particles", 0.0) > 0.0, true)?;
+        let (white, black) = (
+            "#version 330 core\nlayout(location = 0) out vec4 a;\nlayout(location = 1) out vec4 b;\nvoid main(){ a = vec4(1.0); b = vec4(0.0); }",
+            "#version 330 core\nout vec4 a;\nvoid main(){ a = vec4(0.0); }",
+        );
+        let [(vertex, _), _] = shaders::solid_sources(&self.lib, &src, asks);
+        let seen = Program::new(&self.ctx, &vertex, white)
+            .map_err(|e| format!("scene '{id}': its solids failed to compile (line numbers are for {id}.glsl):\n{e}"))?;
+        let dark = Program::new(&self.ctx, "#version 330 core\nvoid main(){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }", "#version 330 core\nvoid main(){}")?;
+        let scene = Scene {
+            id: id.to_owned(),
+            feedback: false,
+            post: Post::of(&meta),
+            kick_light: meta.num("kick_light", KICK_LIGHT),
+            disc,
+            rings,
+            fx,
+            ringless: true,
+            own_lead: false,
+            particles: 0,
+            prog: Program::new(&self.ctx, &shaders::vert(), black)?,
+            asks,
+            other: None,
+            solid: Some(Solid::with(&self.ctx, maker, seen, dark, (self.w, self.h), self.samples)?),
+            lens: None,
+            sim: (asks.sim).then(|| Sim::new(&self.ctx, id, meta.get("sim"), &self.lib, &src, asks)).transpose()?,
+            targets: vec![target(&self.ctx, self.w, self.h)?],
+            cur: 0,
+            meta,
+        };
+        scene.listeners().into_iter().for_each(Scene::wire);
+        Ok(scene)
+    }
+
+    /// A vertex stage of a look's that is asked about points and draws nothing: its points' (wf_points()) or its solid things' (wf_solids()), with a main()
+    /// of the asker's own behind it, `more`, whose outputs `said` are what it says.
+    pub(crate) fn asker(&self, sc: &Scene, solids: bool, more: &str, said: &[&str]) -> Result<Program, String> {
+        let src = read_text(&scenes::scenes_dir(&self.root).join(format!("{}.glsl", sc.id)))?;
+        let vertex = if solids { shaders::asked_solids(&self.lib, &src, sc.asks, more) } else { shaders::asked_points(&self.lib, &src, sc.asks, more) };
+        let p = Program::asked(&self.ctx, &vertex, said).map_err(|e| format!("scene '{}': it cannot be asked:\n{e}", sc.id))?;
+        Scene::wire(&p);
+        Ok(p)
+    }
+
+    /// Tells such a stage what draw() tells the look's own at frame i, which must be the frame drawn last, as a picture of (w, h) pixels with so many
+    /// seconds of shutter a sub-sample would have it. It is selected then.
+    pub(crate) fn tell_asker(&mut self, p: &Program, sc: &Scene, f: &Features, i: usize, shot: &Shot, (w, h): (usize, usize), step: f64) {
+        let u = self.scalars(f, i);
+        let disc = Disc { at: sc.disc, rest: sc.disc[2], fx: [0.0; 4], fx2: [0.0; 3] };
+        let (now, pace, _) = if p.has("u_clock") || p.has("wfu_clock") { self.clock(f, i, sc) } else { (0.0, 0.0, [0.0; motion::CLOCK_AGO]) };
+        p.select();
+        for (unit, t) in [&self.spec, &self.wave, &*self.black, self.art.as_ref().unwrap_or(&self.black), &self.noise].into_iter().enumerate() {
+            t.bind(unit as u32);
+        }
+        self.tell(p, sc, f, i, &u, &disc, sc.kick_light * self.react.kick_light, shot, false);
+        if let Some(sim) = &sc.sim {
+            sim.tell(p);
+            sim.bind();
+        }
+        if let Some(s) = &sc.solid {
+            s.lay();
+        }
+        let flow = f.get("flow");
+        let here = i as f64 / f.fps as f64 - self.before;
+        for (name, v) in [
+            ("u_time", here),
+            ("u_flow", u.flow),
+            ("u_clock", now),
+            ("u_weight", 1.0),
+            ("u_ahead", 0.0),
+            ("wfu_time", here),
+            ("wfu_flow", u.flow),
+            ("wfu_clock", now),
+            ("wfFlowPace", f64::from(flow[(i + 1).min(f.n - 1)] - flow[i]) * f.fps as f64),
+            ("wfClockPace", pace * f.fps as f64),
+            ("u_step", step),
+        ] {
+            p.set(name, &[v]);
+        }
+        p.set("u_jitter", &[0.0, 0.0]);
+        p.set("u_res", &[w as f64, h as f64]);
     }
 
     // ------------------------------------------------------------------------------ inputs

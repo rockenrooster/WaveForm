@@ -105,6 +105,11 @@ impl Sim {
         }
     }
 
+    /// Rows first .. first + rows of a field, as the last tick left them (flights.rs). Waits for the card.
+    pub fn rows(&self, field: u32, first: usize, rows: usize) -> Vec<[f32; 4]> {
+        self.state[self.front].rows(field, first, rows)
+    }
+
     /// How large the grid is, for a program of the look, which is selected.
     pub fn tell(&self, p: &Program) {
         let (w, h) = (self.size.0 as f64, self.size.1 as f64);

@@ -268,6 +268,18 @@ pub fn point_sources(lib: &Lib, src: &str, asks: Asks) -> [String; 3] {
     ]
 }
 
+/// The vertex stage of a look's points, to be asked and not drawn (gl::Program::asked): it is wf_points() there, and `more` has the main() that calls it.
+pub fn asked_points(lib: &Lib, src: &str, asks: Asks, more: &str) -> String {
+    let [vertex, _, _] = point_sources(lib, src, asks);
+    format!("{}\n#undef main\n{more}", vertex.replacen("#line 1\n", "#define main wf_points\n#line 1\n", 1))
+}
+
+/// The same of its solid things: wf_solids().
+pub fn asked_solids(lib: &Lib, src: &str, asks: Asks, more: &str) -> String {
+    let [(vertex, _), _] = solid_sources(lib, src, asks);
+    format!("{}\n#undef main\n{more}", vertex.replacen("#line 1\n", "#define main wf_solids\n#line 1\n", 1))
+}
+
 /// (vertex, fragment) of a look's simulation (sim.rs): its tick(), drawn over the grid.
 pub fn sim_sources(lib: &Lib, src: &str, asks: Asks) -> (String, String) {
     let head = Asks { sim: true, ..asks }.head(lib).replacen("#version 330 core\n", "#version 330 core\n#define WF_SIM\n", 1);

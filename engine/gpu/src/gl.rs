@@ -363,6 +363,38 @@ impl Layers {
         light_of(&self.ctx.gl, self.fbo, self.size.0 as usize, self.size.1 as usize)
     }
 
+    /// Rows first .. first + rows of picture k, in the order a shader counts them. Waits for the card.
+    pub fn rows(&self, k: u32, first: usize, rows: usize) -> Vec<[f32; 4]> {
+        let w = self.size.0 as usize;
+        assert!(k < self.colors && first + rows <= self.size.1 as usize);
+        let mut out = vec![[0f32; 4]; w * rows];
+        let gl = &self.ctx.gl;
+        // SAFETY: out holds exactly the w x rows x 4 floats a tightly packed read of these rows gives; what draws here next binds it anew.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+            gl.read_buffer(glow::COLOR_ATTACHMENT0 + k);
+            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+            let bytes = std::slice::from_raw_parts_mut(out.as_mut_ptr().cast::<u8>(), out.len() * 16);
+            gl.read_pixels(0, first as i32, w as i32, rows as i32, glow::RGBA, glow::FLOAT, glow::PixelPackData::Slice(Some(bytes)));
+        }
+        out
+    }
+
+    /// The first picture's red, 0..255, the first row first. Waits for the card.
+    pub fn red(&self) -> Vec<u8> {
+        let (w, h) = self.size;
+        let mut out = vec![0u8; (w * h) as usize];
+        let gl = &self.ctx.gl;
+        // SAFETY: out holds exactly the w x h bytes a tightly packed read gives.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+            gl.read_buffer(glow::COLOR_ATTACHMENT0);
+            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+            gl.read_pixels(0, 0, w, h, glow::RED, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut out)));
+        }
+        out
+    }
+
     /// Every pixel's looks averaged into `to`; of pictures with one look a pixel, a copy.
     pub fn resolve(&self, to: &Layers) {
         let ((w, h), gl) = (self.size, &self.ctx.gl);
@@ -442,23 +474,27 @@ impl Mesh {
 
     /// What program k of new()'s (Program::asked, selected) says of every vertex, `each` numbers a vertex. Waits for the card.
     pub fn ask(&self, k: usize, each: usize) -> Result<Vec<f32>, String> {
-        let mut bytes = vec![0u8; self.count as usize * each * 4];
-        let gl = &self.ctx.gl;
-        // SAFETY: a buffer of exactly the bytes the vertices give, written with nothing drawn and read back whole, then freed.
-        unsafe {
-            let buffer = gl.create_buffer()?;
-            gl.bind_buffer_base(glow::TRANSFORM_FEEDBACK_BUFFER, 0, Some(buffer));
-            gl.buffer_data_size(glow::TRANSFORM_FEEDBACK_BUFFER, bytes.len() as i32, glow::STREAM_READ);
-            gl.enable(glow::RASTERIZER_DISCARD);
-            gl.begin_transform_feedback(glow::POINTS);
-            self.draw(k, glow::POINTS, 0, self.count);
-            gl.end_transform_feedback();
-            gl.disable(glow::RASTERIZER_DISCARD);
-            gl.get_buffer_sub_data(glow::TRANSFORM_FEEDBACK_BUFFER, 0, &mut bytes);
-            gl.delete_buffer(buffer);
-        }
-        Ok(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+        said_of(&self.ctx.gl, self.count as usize * each, || self.draw(k, glow::POINTS, 0, self.count))
     }
+}
+
+/// The numbers that the vertices `draw` draws say of themselves, so many in all, with nothing drawn. Waits for the card.
+fn said_of(gl: &glow::Context, numbers: usize, draw: impl FnOnce()) -> Result<Vec<f32>, String> {
+    let mut out = vec![0f32; numbers];
+    // SAFETY: a buffer of exactly the bytes the vertices give, written with nothing drawn and read back whole into as many floats, then freed.
+    unsafe {
+        let buffer = gl.create_buffer()?;
+        gl.bind_buffer_base(glow::TRANSFORM_FEEDBACK_BUFFER, 0, Some(buffer));
+        gl.buffer_data_size(glow::TRANSFORM_FEEDBACK_BUFFER, numbers as i32 * 4, glow::STREAM_READ);
+        gl.enable(glow::RASTERIZER_DISCARD);
+        gl.begin_transform_feedback(glow::POINTS);
+        draw();
+        gl.end_transform_feedback();
+        gl.disable(glow::RASTERIZER_DISCARD);
+        gl.get_buffer_sub_data(glow::TRANSFORM_FEEDBACK_BUFFER, 0, std::slice::from_raw_parts_mut(out.as_mut_ptr().cast::<u8>(), numbers * 4));
+        gl.delete_buffer(buffer);
+    }
+    Ok(out)
 }
 
 impl Drop for Mesh {
@@ -551,6 +587,12 @@ impl Program {
             }
             Ok(p)
         }
+    }
+
+    /// What a program made by asked(), selected, says of the vertices first .. first + count, which have nothing but their number: `each` numbers a
+    /// vertex. Waits for the card.
+    pub fn ask(&self, first: i32, count: i32, each: usize) -> Result<Vec<f32>, String> {
+        said_of(&self.ctx.gl, count as usize * each, || self.draw(glow::POINTS, first, count))
     }
 
     pub fn has(&self, name: &str) -> bool {

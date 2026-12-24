@@ -26,6 +26,7 @@ mod speech;
 mod stage;
 mod stats;
 mod stills;
+mod volcano_check;
 mod win;
 
 /// The project folder: the working directory or the nearest folder above it, or above this program, that holds

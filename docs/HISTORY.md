@@ -8,6 +8,61 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## Volcano: what is thrown flies as a stone does, nothing goes out in the air, and the smoke is soft (2026-12-23, late; not released)
+
+The owner, of the seventh draft: "the rocks and rock physics are glitchy and horrible during explosions/drops, with disappearing rocks, reappearing rocks, etc. fountain sprays also get cut off for some reason (but not all
+the time). particles and rocks seem to have too much air resistance or drag once velocity wears off. i'm trying to make this look like a realistic volcano erupting and exploding during drops", and while it was in work: "make
+sure the smoke looks good too. last renders the smoke wasn't soft enough". They asked for three subagents: one built the measuring, one did the sprays, one the smoke and what it hides; the rocks were mine.
+
+**First, numbers.** `waveform-engine dev volcano-check <song> [--from s] [--to s]` (`engine\gpu\src\flights.rs`) reads every stone and every spark back from the card, frame by frame: does one go out in the air, change its size or its way within a frame, how does it
+fall. Two tests hold it: `volcano_loses_no_stone`, `volcano_cuts_no_spray`. Velvet Eclipse, 52 to 66 s, 79 to 93 and 131 to 146, a main drop in each:
+
+| | seventh draft | now |
+|---|---|---|
+| stones that go out in the air | 27, 64, 280 | 0, 0, 0 |
+| stones that change their size within a frame | 198, 532, 2780 | 0, 0, 0 |
+| what a stone falls by, units a second a second | 0.103 | 0.400 |
+| what the sprays fall by | 0.000 (blast), 0.04 to 0.06 (kicks), 0.03 to 0.11 (fountain) | 0.38 to 0.41, all of them |
+| of its top speed over the ground, lost 0.3 s later | 74, 70, 76 % | 13, 15, 7 % |
+| of the time nearly at rest off the ground (under 15 pixels a second; what comes to rest on the slope is in it) | 16, 36, 33 % | 11, 28, 24 % |
+
+**The rocks**
+- *They vanished in one frame.* A block became its pieces when these had long begun to shrink (`worn()` counted from when the plate parted): at 54.10 s a slab of 90 pixels turned into chips. Pieces leave their block one by one now, whole, and only then
+  crumble, their corners first, large ones more than small.
+- *They stopped in the air.* A plate went at 1 unit a second; at the parting the block kept a tenth of that, and eight times its speed was added to its place for a sixth of a second. So it leapt and then hung. Now everything goes on as fast as its place in what
+  it came off went, and the gas pushes a moment longer, the farther a thing is from the pressure the harder. That last part is what makes it an explosion: a leaf that only turns stays a leaf in the air, and stood there like a castle.
+- *Each kind fell in its own way*: 0.067 for the fountain, 0.10 for stones, 0.36 and 0.63 for sparks, and those were braked besides. One weight for all (`WEIGHT`), and speeds are said as heights, so it is one number to turn. In films of eruptions what falls gains some
+  0.03 of the picture's height a second a second; the stones had 0.007, now 0.029.
+- *They all had one size.* Nine in ten between 0.040 and 0.075 units, and the first drop only 264 of them. `shatter()` breaks a body into a few parts, some of those again, and so on; each break has its own share of 8,192. The leaves are 0.14 to 0.19 thick now, not as deep as the
+  hole. Great stones have finer triangles: near us one was a little house.
+- *They rolled under the ground and came up again*: the simulation knew a smoother slope than the one that is drawn. It asks for the drawn one, and measures square to it.
+- *Late rock never fell* where the next main drop came within 27 s (One More Day): it is all down before that now (`whenOf`).
+- New: the largest draw a trail of dust along their arc (`puffed()`), hot ones throw sparks where they strike, and what lay on rock that goes is thrown up with it. Only a handful comes near us: when all did, the sky was a field of asteroids.
+
+**The sprays** (cut "not all the time")
+- *A clot of the fountain had 10 to 15 s to itself, and in a drop its flight lasted 11 to 24*: up to half of them were dealt anew in mid-air, in calm parts none. Its time follows from how high it goes now.
+- *A snare's cell was its number modulo eight, and that number is its tick in the song*: now and then a new one took the cell of one still in the air. Kicks had twelve places, whatever the tempo. Row 39 has a cell for each until its last clot is down, and a list of the free ones.
+- *A drop wiped out what the one before still had flying.* The last two have their own.
+- *No foot*: the light of a finger was turned down for its first half unit, so it hung over the crater.
+- They bounce, roll and glow where they land; in a drop hundreds of bombs rain on the cone. That rain is what a real eruption looks like at night.
+
+**What hides them.** A pixel that a stone covers by less than half was treated as if the stone were not there: the ash behind it was laid over it. Small stones and every edge went out before the ash and came back before the sky. One walk through the smoke keeps what it is
+as far as the stone and as far as the end (`smoke()`), and the two are mixed by how much of the pixel is stone. Broken rock glows as long as it flies.
+
+**The smoke** was a cauliflower: every billow was solid within a few pixels of its rim, whatever its size, and the one that stood out farthest hid the rest. None has a skin now (`ash()`): each thins out from its middle to well past its
+rim, those that overlap are one mass, the fire's light soaks in (`soaks()`), and toward the rim it is drawn out into wisps. The outline against the sky, from a tenth to nine tenths of its step: 13 pixels before and 26 now at 60 s, 18 and 54 at 68 s, 22 and 76 at 90 s, 48 and 151 at
+140 s. Its size, its rolling and its pace are as they were. Dust is as soft, and there is more of it where rock shatters.
+
+**What went wrong on the way.** A limit on how fast stones may fly sideways gave all pieces of a block the same speed: they flew in a column. The same limit braked the great stones, and they fell on the beach instead of into the bay; the picture of all stones from above
+showed it. The dither's pattern moves with the sub-sample's jitter (`ign()` in `common.glsl`), so four looks that were spread evenly were not even, and thin smoke laid a grid over the sparks: `even()`. And a test clip of two seconds shows in a minute what stills do not.
+
+| look | flash | over | jump | drop/x | corners swing within half a second, 60 to 70 s, 131 to 143 (95th percentile) |
+|---|---|---|---|---|---|
+| Volcano | 0, 0 | 0 | 1.3, 1.0 | 1.31, 1.35 | 3.3 % (6.2), 2.5 % (6.0, a drop among them) |
+
+(Flash, over, jump and drop/x: Overcharge, Break The Sky.) Time at 2560x1440 with 4 samples, at 63, 100, 133, 135, 143 and 165 s of Velvet Eclipse: 110, 147, 158, 172, 170, 124 ms; the seventh 100, 147, 174, 189, 179, 155. (Time a look only when nothing else has the card: with other work
+on it the last of these read 268.) The notes, 4 to 20 s, 34 to 50, 56 to 68, 158 to 172: 0.61, 0.61, 0.47, 0.40, one or two frames late, as before.
+
 ## Volcano bursts from inside, its stones land, its smoke is soft (2026-12-23, night; not released)
 
 The owner, of the sixth draft: "smoke still too hard, needs to be softer, it causes the rock explosions to not look realistic. Initial rock explosion frames are too jarring and don't look natural. needs to look like
