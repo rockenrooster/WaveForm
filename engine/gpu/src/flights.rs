@@ -32,6 +32,9 @@ const SPAN: usize = 6;
 const RING: usize = 2 * SPAN + 1;
 /// A spark is seen when the brightest place of its streak is this bright (linear light, 1 is white).
 const SEEN: f32 = 0.03;
+/// What has left the rock so long after its drop was thrown by nothing any more, and may go no higher than this over the place it left: seconds, units.
+pub const LATE: f64 = 0.7;
+pub const CLIMBS: f32 = 0.3;
 /// Pixels a frame by which a stone in the air may change its way within a frame: a tenth of a second from rest to a unit a second is 0.3.
 pub const JOLT: f32 = 0.5;
 
@@ -201,8 +204,10 @@ pub struct Stone {
     pub p: [f32; 2],
     pub at: [f32; 3],
     pub far: f32,
-    /// where the simulation has it
+    /// where the simulation has it, how fast it goes, and when its rock went, seconds of the song
     pub held: [f32; 3],
+    pub pace: [f32; 3],
+    pub went: f32,
     /// how large it is: its corners' mean distance from its middle, units; the area of its outline, pixels
     pub size: f32,
     pub area: f32,
@@ -260,6 +265,9 @@ pub struct Flights<'a> {
     pub pieces: usize,
     /// which break takes each stone, and how strong its rock is
     pub breaks: Vec<(usize, f32)>,
+    /// the great stones that fly as far as the sea, if the look has any, and the row of the simulation that holds the splashes
+    pub hearts: Vec<usize>,
+    splashes: Option<usize>,
     /// the seconds it took: the look's own work and its stones, its points, the counting
     pub took: [f64; 3],
 }
@@ -317,19 +325,23 @@ impl<'a> Flights<'a> {
         let named = scenes::palette_hex(root)?;
         let pal = named.iter().find(|p| p.0 == "ember").ok_or("no palette \"ember\"")?.1.iter().map(|h| hex_to_linear(h)).collect();
         let rocks = (names.need("ROCKS")?, pieces.div_ceil(512));
-        Ok(Flights { f, eng, scene, pal, seed, names, classes, corners: (corner, mesh), points, rocks, pieces, breaks, took: [0.0; 3] })
+        // (the table's first row names them, from its place 256 on)
+        let hearts =
+            (0..names.get("FAR_ONES").unwrap_or(0.0) as usize).map(|k| told(0, 256 + k)[0]).filter(|n| *n > -0.5).map(|n| (n + 0.5) as usize).collect();
+        let splashes = names.get("SPLASH").map(|v| v as usize);
+        Ok(Flights { f, eng, scene, pal, seed, names, classes, corners: (corner, mesh), points, rocks, pieces, breaks, hearts, splashes, took: [0.0; 3] })
     }
 
     /// Frame i: where every stone is.
     pub fn stones(&mut self, i: usize) -> Vec<Stone> {
         let shot = Shot { mix: 0.0, pal: &self.pal, seed: self.seed, fade: 1.0, overlay: 0.0 };
         self.eng.draw_frame(self.f, i, &mut self.scene, None, None, &shot);
-        let held = self.scene.state(0, self.rocks.0, self.rocks.1);
+        let [held, pace] = [0, 1].map(|field| self.scene.state(field, self.rocks.0, self.rocks.1));
         self.eng.tell_asker(&self.corners.0, &self.scene, self.f, i, &shot, PICTURE, STEP);
         let said = self.corners.1.ask(0, SOLID_SAYS).expect("what the look's solid stage says");
         let one = |(n, c): (usize, &[f32])| -> Stone {
-            let h = held[n];
-            let mut s = Stone { state: h[3], held: [h[0], h[1], h[2]], gap: f32::MAX, ..Stone::default() };
+            let (h, v) = (held[n], pace[n]);
+            let mut s = Stone { state: h[3], held: [h[0], h[1], h[2]], pace: [v[0], v[1], v[2]], went: v[3], gap: f32::MAX, ..Stone::default() };
             let (mut p, mut k, mut under) = ([[0f32; 2]; CORNERS], 0, 0);
             for v in c.chunks_exact(SOLID_SAYS).filter(|v| v[3] > 0.5) {
                 p[k] = [v[0], v[1]];
@@ -421,6 +433,41 @@ pub struct Fault {
     pub p: [f32; 2],
 }
 
+/// A stone that left the rock long after its drop and yet went up.
+#[derive(Clone, Debug)]
+pub struct Climb {
+    pub who: usize,
+    /// when its rock went, seconds of the song and after its drop, and on which frame it flew by itself
+    pub went: f64,
+    pub after: f64,
+    pub alone: usize,
+    /// how far over the place it left it was at the most, units; on which frame, and where in the picture
+    pub up: f32,
+    pub top: usize,
+    pub p: [f32; 2],
+    /// how large it is: its corners' mean distance from its middle, units; its outline at the most, pixels. great: one of those that fly as far as the sea
+    pub size: f32,
+    pub area: f32,
+    pub great: bool,
+}
+
+/// A stone that fell into the sea.
+#[derive(Clone, Debug)]
+pub struct Fall {
+    pub frame: usize,
+    pub who: usize,
+    pub great: bool,
+    /// where it struck, from the mountain's middle, and how far that is before us; in the picture
+    pub at: [f32; 3],
+    pub far: f32,
+    pub p: [f32; 2],
+    pub size: f32,
+    /// how fast it went then, units a second
+    pub pace: [f32; 3],
+    /// the simulation has made a splash of it
+    pub splash: bool,
+}
+
 /// Numbers of which the middle and the ends are wanted.
 #[derive(Clone, Debug, Default)]
 pub struct Many(Vec<f32>);
@@ -471,6 +518,10 @@ pub struct Stones {
     pub jumps: Vec<(usize, f32)>,
     /// rock that is gone from the mountain and was never seen to fly
     pub never: usize,
+    /// they went up by themselves long after their drop, the largest first (of those that were seen to leave)
+    pub late: Vec<Climb>,
+    /// they fell into the sea
+    pub sunk: Vec<Fall>,
     /// how much of its rock each has lost between the moment it flew by itself and the ground, 0..1, and of all of them together
     pub shrunk: Many,
     volume: (f64, f64),
@@ -518,6 +569,10 @@ struct Track {
     peak: (f32, usize),
     judged: bool,
     hides: Option<bool>,
+    /// the lowest it was before it flew by itself, if it was seen to go; the highest it was, when and where; its outline at the most
+    low: Option<f32>,
+    top: (f32, usize, [f32; 2]),
+    most: f32,
 }
 
 /// A frame on which light went out or came on at once: which, how many points, their light, its share of what their kind had there.
@@ -617,6 +672,14 @@ pub fn watch(w: &mut Flights, first: usize, last: usize, mut each: impl FnMut(us
         for (n, (t, s)) in track.iter_mut().zip(stones).enumerate() {
             step(&mut out, t, s, n, i, first, fps);
         }
+        // has each that fell into the sea a splash? (the simulation makes it within a tenth of a second)
+        if let Some(row) = w.splashes.filter(|_| out.sunk.iter().any(|s| !s.splash && i - s.frame < 9)) {
+            let cells = w.scene.state(0, row, 1);
+            for s in out.sunk.iter_mut().filter(|s| !s.splash && i - s.frame < 9) {
+                let when = s.frame as f32 / fps;
+                s.splash = cells.iter().any(|c| (c[2] - when).abs() < 0.15 && (c[0] - s.at[0]).hypot(c[1] - s.at[2]) < 0.06);
+            }
+        }
         if !tiles.is_empty() && !begins {
             // what moves uncovers a strip as long as a tile and as wide as it moved: as wide as the quickest stone there did
             let mut quick = vec![0f32; covered.len()];
@@ -665,6 +728,19 @@ pub fn watch(w: &mut Flights, first: usize, last: usize, mut each: impl FnMut(us
         out.never = 0; // (the last of a break come down half a minute later)
     }
     out.flew = track.iter().filter(|t| t.alone.is_some()).count();
+    out.sunk.iter_mut().for_each(|s| s.great = w.hearts.contains(&s.who));
+    let blasts: Vec<f64> = (1..f.n).filter(|&i| motion::drops_at(f, i)[0] > motion::drops_at(f, i - 1)[0]).map(|i| i as f64 / f64::from(fps)).collect();
+    for (who, t) in track.iter().enumerate() {
+        let (Some(low), Some((alone, size))) = (t.low, t.alone) else { continue };
+        let went = f64::from(t.now.went);
+        // (the first rock of a break goes on the drop's own frame, or a tick before it)
+        let Some(after) = blasts.iter().rev().map(|d| went - d).find(|after| *after > -0.05) else { continue };
+        let (top, frame, p) = t.top;
+        if after > LATE && top - low > CLIMBS {
+            out.late.push(Climb { who, went, after, alone, up: top - low, top: frame, p, size, area: t.most, great: w.hearts.contains(&who) });
+        }
+    }
+    out.late.sort_by(|a, b| b.size.total_cmp(&a.size));
     kinds.iter_mut().for_each(|k| k.seen /= out.frames.max(1) as f64);
     (out, kinds)
 }
@@ -688,7 +764,22 @@ fn step(out: &mut Stones, t: &mut Track, s: Stone, n: usize, i: usize, first: us
     if i > first && !was.on && (s.state >= 1.5 || was.state >= 0.5) && s.seen() && s.gap > 0.06 && s.area > 2.0 {
         out.appeared.push(fault(s.area, &s));
     }
+    if t.born.is_none() && i > first {
+        t.low = Some(s.at[1]);
+    }
+    if s.state < 2.0 {
+        t.low = t.low.map(|low| low.min(s.at[1]));
+    }
+    if s.at[1] > t.top.0 || t.born.is_none() {
+        t.top = (s.at[1], i, s.p);
+    }
+    if s.seen() {
+        t.most = t.most.max(s.area);
+    }
     t.born.get_or_insert(i);
+    if s.state > 3.9 && s.state < 4.9 && was.on && was.state < 3.9 {
+        out.sunk.push(Fall { frame: i, who: n, great: false, at: s.held, far: s.far, p: s.p, size: s.size, pace: was.pace, splash: false });
+    }
     let popped = was.on && (s.size - was.size).abs() > 0.08 * s.size.max(was.size);
     if popped && s.seen() && s.flies() {
         out.popped.push(fault((s.area - was.area).abs(), &s));

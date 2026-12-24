@@ -640,13 +640,17 @@ fn broken(seed: f64) -> Broken {
     let mut rng = Pcg64::new((seed * 9973.0).round() as u128 + 29);
     let bend = Bend::new(&mut rng);
     let summit = Summit::new(seed, &mut rng);
-    // the ones that go as far as the sea: out of the leaves and the near wall, on our side, spread over them
+    // the ones that go as far as the sea: out of the leaves, on our side, spread over them. Only what the blast is under is thrown so far: out of
+    // the wall, which comes down a second or two later, one shot up by itself with nothing that threw it
     let far: Vec<Vec<usize>> = (0..3)
         .map(|b| {
             let mut near: Vec<(f64, usize)> = (0..summit.site.len())
-                .filter(|k| summit.plate[*k][b] >= 0 && summit.deep(*k, b) > 0.18)
-                .filter(|k| summit.plates[summit.plate[*k][b] as usize].when < 1.2 && summit.lies[*k][b][0].abs() < 0.60 * PI)
-                .map(|k| (hash22(k as i32, 7 * b as i32 + (97.0 * seed) as i32)[0] + 0.8 * (summit.lies[k][b][1] - 0.45).abs(), k))
+                .filter(|k| summit.plate[*k][b] >= 0 && summit.plates[summit.plate[*k][b] as usize].kind < 0.5)
+                .map(|k| {
+                    // (those behind or with little rock only where a small break has no others)
+                    let poor = f64::from(summit.lies[k][b][0].abs() > 0.60 * PI) + 2.0 * f64::from(summit.deep(k, b) < 0.18);
+                    (hash22(k as i32, 7 * b as i32 + (97.0 * seed) as i32)[0] + 0.8 * (summit.lies[k][b][1] - 0.45).abs() + 9.0 * poor, k)
+                })
                 .collect();
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
             near.iter().take(FAR[b]).map(|c| c.1).collect()
@@ -951,15 +955,21 @@ mod tests {
         assert_eq!(open, 0, "pieces that gape");
     }
 
-    /// Whatever the seed: the numbers have room for everything, and as many stones as the shader counts fly as far as the sea, none of them a hill or a pebble.
+    /// Whatever the seed: the numbers have room for everything, and stones of every break fly as far as the sea, as many as the shader counts or one or two fewer
+    /// (a small break has few leaves), none of them a hill or a pebble, and all of them leave with the blast.
     #[test]
     fn some_stones_fly_as_far_as_the_sea() {
         for k in 0..16 {
             let all = broken(k as f64 / 16.0);
             let far: Vec<_> = all.blocks.iter().filter(|b| b.3 > 0).map(|b| (b.3, ball(volume(&b.4.pieces[0]).0))).collect();
-            assert_eq!(far.len(), FAR.iter().sum::<usize>(), "seed {k}/16");
-            assert!((1..=far.len()).all(|n| far.iter().any(|f| f.0 == n)), "seed {k}/16: one number twice");
+            let of = |b: usize| all.blocks.iter().filter(|c| c.0 == b && c.3 > 0).count();
+            assert!((0..3).all(|b| (2..=FAR[b]).contains(&of(b))), "seed {k}/16: {}, {} and {} stones", of(0), of(1), of(2));
+            assert!((1..=FAR.iter().sum::<usize>()).map(|n| far.iter().filter(|f| f.0 == n).count()).all(|n| n < 2), "seed {k}/16: one number twice");
             assert!(far.iter().all(|f| (0.02..0.09).contains(&f.1)), "seed {k}/16: {far:?}");
+            for (b, c, ..) in all.blocks.iter().filter(|b| b.3 > 0) {
+                let plate = &all.summit.plates[all.summit.plate[*c][*b] as usize];
+                assert!(plate.kind < 0.5 && plate.when < 0.2, "seed {k}/16, break {b}: a stone for the sea leaves {:.2} s after the blast", plate.when);
+            }
             assert!(all.summit.plates.len() <= PLATES);
         }
     }

@@ -8,7 +8,7 @@ use waveform_core::analysis::drops::{Rules, drop_part};
 use waveform_core::analysis::listen::listen;
 use waveform_core::analysis::project::{Features, project};
 use waveform_core::analysis::synth_song;
-use waveform_gpu::flights::{Fault, Flights, watch};
+use waveform_gpu::flights::{Climb, Fault, Flights, Stones, watch};
 
 static ROOT: LazyLock<PathBuf> = LazyLock::new(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
 /// The synthetic song: a kick every half second, loud from 20 to 40 s, with its only drop at 20 s, which breaks all of the summit that a song can break.
@@ -27,6 +27,13 @@ fn drop() -> usize {
     SONG.events.iter().find(|e| e.2).expect("the synthetic song has a main drop").0
 }
 
+/// What the stones do from just before the drop until fourteen seconds after it: looked at once for the tests that ask about it.
+static STONES: LazyLock<Stones> = LazyLock::new(|| {
+    let _card = alone();
+    let mut w = Flights::new(&ROOT, &SONG, "volcano", 0.37, false).unwrap();
+    watch(&mut w, drop() - 6, drop() + 14 * 60, |_| {}).0
+});
+
 fn says(v: &[Fault]) -> String {
     let mut v = v.to_vec();
     v.sort_by(|a, b| b.much.total_cmp(&a.much));
@@ -41,10 +48,7 @@ fn says(v: &[Fault]) -> String {
 #[test]
 #[ignore = "needs a graphics card"]
 fn volcano_loses_no_stone() {
-    let _card = alone();
-    let from = drop();
-    let mut w = Flights::new(&ROOT, &SONG, "volcano", 0.37, false).unwrap();
-    let (s, _) = watch(&mut w, from - 6, from + 14 * 60, |_| {});
+    let s = &*STONES;
     println!(
         "{} stones; fall by {:?}; {:.0} % of their rock lost in the air; the worst jolts: {}",
         s.flew,
@@ -58,6 +62,29 @@ fn volcano_loses_no_stone() {
     // (near the ground it is a bounce, and as a plate goes it must start; two pixels a frame of a 1440p picture are 120 a second)
     let high: Vec<Fault> = s.jolted.iter().filter(|f| f.gap > 0.10 && f.much > 2.0 && f.state.0 > 1.5).cloned().collect();
     assert!(high.is_empty(), "{} times a stone changes its way in the air at once: {}", high.len(), says(&high));
+}
+
+/// The owner, of the eighth draft: "the big stray rock at 0:56 that comes out of nowhere long after the 1st explosion [...] still going up at 0:57 and back down at
+/// 1:03". Only the blast throws rock up: what comes down later slides, falls and rolls.
+#[test]
+#[ignore = "needs a graphics card"]
+fn volcano_throws_nothing_long_after_the_blast() {
+    let late = &STONES.late;
+    let one = |c: &Climb| {
+        let sea = if c.great { ", one for the sea" } else { "" };
+        format!("stone {} ({:.3} units{sea}) goes {:.2} s after the drop and climbs {:.2} units", c.who, c.size, c.after, c.up)
+    };
+    assert!(late.is_empty(), "{} stones go up long after the blast: {}", late.len(), late.iter().take(6).map(one).collect::<Vec<_>>().join("; "));
+}
+
+/// None of the great stones that fly as far as the sea goes in without a splash.
+#[test]
+#[ignore = "needs a graphics card"]
+fn volcano_splashes_where_a_great_stone_falls() {
+    let great: Vec<_> = STONES.sunk.iter().filter(|s| s.great).collect();
+    assert!(great.len() > 8, "only {} great stones reach the sea", great.len());
+    let dry: Vec<_> = great.iter().filter(|s| !s.splash).map(|s| format!("stone {} at {:.2} s", s.who, s.frame as f64 / 60.0)).collect();
+    assert!(dry.is_empty(), "no splash: {}", dry.join(", "));
 }
 
 /// The owner, the same day: "fountain sprays also get cut off for some reason (but not all the time)". No kind of spray loses much of its light in the air within

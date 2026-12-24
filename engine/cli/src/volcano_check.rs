@@ -1,9 +1,11 @@
 //! waveform-engine dev volcano-check <song> [--look volcano] [--seed 0.37] [--from 52] [--to 66] [--stones] [--why 54.1]: Volcano's stones and sprays, measured
 //! (gpu::flights says how, and why it was written). Does a stone go out in the air, change its size or its way within a frame, hang where it should
 //! fall; does a spark go out on its way. --stones: only those (the points take most of the time). --why: every fault of the stones within two frames of that
-//! moment, one by one; with a kind of point (--why blast) a few of those that went out, on the frames round it.
+//! moment, one by one; with a kind of point (--why blast) a few of those that went out, on the frames round it; with "late" every stone that went up by
+//! itself long after its drop, with "sea" every one that fell into the sea.
 //!
-//! --look measures a changed copy (`_name.glsl` in shaders\scenes) with the same program. It ends with 1 when a stone went out in the air.
+//! --look measures a changed copy (`_name.glsl` in shaders\scenes) with the same program. It ends with 1 when a stone went out in the air, or up long after
+//! its drop.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,11 +13,11 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use waveform_core::{cache, config, motion};
-use waveform_gpu::flights::{Fault, Flights, JOLT, Many, Moment, Sprays, watch};
+use waveform_gpu::flights::{CLIMBS, Climb, Fall, Fault, Flights, JOLT, LATE, Many, Moment, Sprays, watch};
 
 use crate::stage::find_song;
 
-const USAGE: &str = "dev volcano-check <song> [--look volcano] [--seed 0.37] [--from seconds] [--to seconds] [--stones] [--why seconds|kind]";
+const USAGE: &str = "dev volcano-check <song> [--look volcano] [--seed 0.37] [--from seconds] [--to seconds] [--stones] [--why seconds|kind|late|sea]";
 
 /// The worst moments of some faults: those within a frame together. (time, how many, pixels in all)
 fn moments(faults: &[Fault], fps: f64) -> Vec<(f64, usize, f32)> {
@@ -117,8 +119,57 @@ fn sprays(kinds: &[Sprays], frames: usize, fps: f64) {
     }
 }
 
+/// Those that went up long after their drop, one by one.
+fn late(all: &[Climb], most: usize, fps: f64) {
+    println!(
+        "  went up by themselves long after their drop: which, how large, when its rock went and when it flew alone, how high over the place it left, when it was there, where in the picture"
+    );
+    for c in all.iter().take(most) {
+        println!(
+            "    {:5}{}  {:.3} units, {:5.0} px at the most  went {:.2} s ({:.2} s after the drop), alone {:.2} s  {:.2} up at {:.2} s  at {:.0}, {:.0}",
+            c.who,
+            if c.great { ", one for the sea" } else { "" },
+            c.size,
+            c.area,
+            c.went,
+            c.after,
+            c.alone as f64 / fps,
+            c.up,
+            c.top as f64 / fps,
+            1280.0 + c.p[0],
+            720.0 - c.p[1]
+        );
+    }
+}
+
+/// Those that fell into the sea, one by one.
+fn sea(all: &[Fall], fps: f64) {
+    println!("  fell into the sea: when, which, how large, how fast (across, down, toward us; units a second), how far before us, where in the picture");
+    for s in all {
+        println!(
+            "    {:7.2} s  {:5}{}  {:.3} units  {:5.2} {:5.2} {:5.2}  {:.2} off  at {:.0}, {:.0}{}",
+            s.frame as f64 / fps,
+            s.who,
+            if s.great { " great" } else { "      " },
+            s.size,
+            s.pace[0],
+            -s.pace[1],
+            -s.pace[2],
+            s.far,
+            1280.0 + s.p[0],
+            720.0 - s.p[1],
+            if s.splash { "" } else { "  NO SPLASH" }
+        );
+    }
+}
+
 /// --why: a moment's faults one by one, or a few points of a kind on the frames round the one they went out on.
 fn reasons(w: &mut Flights, s: &waveform_gpu::flights::Stones, kinds: &[Sprays], word: &str, fps: f64) {
+    match word {
+        "late" => return late(&s.late, usize::MAX, fps),
+        "sea" => return sea(&s.sunk, fps),
+        _ => {}
+    }
     if let Ok(t) = word.parse::<f64>() {
         let near = |f: &&Fault| (f.frame as f64 - t * fps).abs() < 2.5;
         for (what, all) in [("goes out", &s.vanished), ("comes out of nothing", &s.appeared), ("changes size", &s.popped), ("jolts", &s.jolted)] {
@@ -207,6 +258,12 @@ pub fn main(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     line("go out in the air", list(&s.vanished));
     line("come out of nothing in the air", list(&s.appeared));
     line("broke off the mountain and never flew", s.never.to_string());
+    line(
+        &format!("went up by {CLIMBS}, over {LATE} s after the drop"),
+        if s.late.is_empty() { "0".into() } else { format!("{}, {} of them for the sea", s.late.len(), s.late.iter().filter(|c| c.great).count()) },
+    );
+    let (great, dry) = (s.sunk.iter().filter(|x| x.great).count(), s.sunk.iter().filter(|x| !x.splash).count());
+    line("fell into the sea", format!("{}, {great} of them great ones; {dry} without a splash", s.sunk.len()));
     line("change size by a twelfth within a frame", list(&s.popped));
     if !s.popped.is_empty() {
         line("  as they go from doing this to that", changes(&s.popped));
@@ -254,6 +311,9 @@ pub fn main(root: &Path, args: &[String]) -> Result<ExitCode, String> {
             );
         }
     }
+    if !s.late.is_empty() && !why.iter().any(|w| w == "late") {
+        late(&s.late, 12, fps);
+    }
     if points {
         sprays(&kinds, s.frames, fps);
     }
@@ -267,5 +327,5 @@ pub fn main(root: &Path, args: &[String]) -> Result<ExitCode, String> {
         w.took[1],
         w.took[2]
     );
-    Ok(if s.vanished.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    Ok(if s.vanished.is_empty() && s.late.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

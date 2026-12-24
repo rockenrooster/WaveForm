@@ -8,7 +8,70 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
-## Volcano: what is thrown flies as a stone does, nothing goes out in the air, and the smoke is soft (2026-12-23, late; not released)
+## Volcano: the open lava keeps the beat, lightning has a cloud to come from, embers set fires in the town (2026-12-24, night; released in 0.3.0.1)
+
+The owner, of the eighth draft: "excellent. only complaints are the big stray rock at 0:56 that comes out of nowhere long after the 1st explosion" ("still going up at 0:57 and back down at 1:03"). "also the exposed magma near
+the middle and end used to go with the beat better, what happened, i liked that it rose and fell with the beat on time. other minor nitpicks: Smoke looks so much better now, but still needs some polish to look ultra realistic,
+water splashes for the big rocks can be bigger/have more weight." While it was in work: "the fountain towards the end looks silly with the big open magma pool, mights have to rework that"; "don't forget the lightning. Needs to go
+more with the beat and come from realistic places, not just spawning from thin air in the middle of a frame, like we shouldn't be able to see the spawn point or the origination of the lightning it should be either off screen or
+obscured by cloud or smoke"; "the raining embers can start small fires near the town lights". They asked for the three subagents again: one had the lava and the fountain, one the smoke, one the splashes and the check; rocks,
+lightning and fires were mine.
+
+**The stray rock** was one of the stones that fly as far as the bay. They were cut "out of the leaves and the near wall", and the wall only comes down a second or two after the blast: so one of them shot up by itself, with nothing under
+it that threw it. They come out of the leaves only now, and leave within three tenths of a second (`some_stones_fly_as_far_as_the_sea` holds it; a small first break may have two instead of three). Then the check was taught to look for all that
+goes up late (`volcano-check ... --why late`: 0.3 units up, more than 0.7 s after the drop), and found more: a wall that leans over its outer edge lifts its inner one, and at the parting that was thrown up to half a unit into the air. The
+wall leans a third as far now and slides more (`lifted()`), and no block of it leaves upward.
+
+| Velvet Eclipse, stones that go up late | eighth draft's rules | now |
+|---|---|---|
+| 52 to 60 s | 11, and the stray one | 0 |
+| 131 to 139 s | 108 | 0 |
+
+**What a beat is.** `u_beats[k].y`, a kick's weight, is 0.73 to 1.0 in this song even for hits that one hardly hears; `.w`, how much of its light there is, tells them apart (of 131 to 163 s: 14 heard, 28 not). All that must land on the
+beat asks `.w` first: lightning, the lake, its rags.
+
+**Lightning.** It struck at four in five of the beats, heard or not, and nearly every second time once more up to a fifth of a second late; and it ran along the near side of the ash from a bright, hard end in the middle of the picture. Where it
+runs is settled in the simulation now, once, on the beat (`storms()`, row 39 from `BOLT_AT` on): each beat that is heard has its bolt, all of it there on the beat's own frame, and one or two weaker strokes along the same way after
+it; a weak beat is light deep in the ash and no more. Most come from over the picture's edge, down through the ash to the slope or the rim, and only when the ash has come up that far ("it comes from clear sky", the owner of an earlier draft); before that they begin in
+the middle of the ash and come out of it little by little over half their way (by the sixth power: they are so bright that a hundredth still shines). Flash 0, over 0, jump 2.8 over the whole song.
+
+**Fires.** Sixteen places near the town (`fires()`, row 39 from `FIRE_AT` on): the last main drop's embers set eight alight, the one before five, the one before that three. Each has its ember, which leaves the crater in the first seconds after the drop
+and falls there by its weight, eight seconds later; sparks where it strikes; then tongues of flame in seven places side by side that creep along the ground, light, smoke that leans with the wind, and a reflection made as the lamps' is. They burn for
+half a minute to a minute, so in a quiet ending the town still burns. Sixty more embers come down on the shore and go out.
+
+**The open lava.** Its own light and level had not changed since the seventh draft. What had is the fire over it: sparks fly by their weight and stay up for two to four seconds now, so those of one kick were still there at the next, the body over the vent was burnt white all the time,
+and nobody could see the lake rise or a burst leave. And one narrow jet stood in the middle of the open pool. There is no jet any more once the pool is open (`lakes()`: from the first break to the second one turns into the other): at each kick that is heard four domes swell side by side out of the
+lake, up to 25 pixels high, their skin tears, they burst after 0.045 s, the lake falls back within a third of a second, and a ring runs to the rim (`stirs()`, `heave()`). The bass, cubed, holds the whole level up while a note sounds and lets it sink in the gaps, and the glow in the cracks follows. The
+ground, the glow, the thick rags and the sparks all read the same place, width and force from the kick's time, number and weight, so they cannot disagree. Three of four of the fountain's clots wait for the next heard kick (0.6 s at the most) and leave with it; the rest are a low ragged curtain along the lake. In the
+quiet ending: a dark skin with glowing cracks. What did not work: domes at the lake's back edge hid the burst; one spray from one dome looked like a hedgehog; faint white sparks read as grey, so they are cooler and stronger.
+
+Measured right over the crater, against the basses (`previews\drafts\tools\volcano_beat.py`, 8 s of Velvet Eclipse each):
+
+| | seventh draft | eighth | now |
+|---|---|---|---|
+| after the last drop: swing of the light within 1.5 s, of 255 | 5.1 | 3.7 | 8.6 |
+| how well it goes with the bass, frames late | 0.62, 0 | 0.70, 0 | 0.65, 0 |
+| burnt white, between the beats and on them | 2.3, 11.0 % | 8.6, 16.4 % | 0.4, 6.7 % |
+| in the middle part: swing; with the bass | 5.0; 0.38 | 4.0; 0.46 | 6.9; 0.41 |
+
+**The splashes** were a small firework of dots, 60 to 90 pixels high. The water is torn to spray now, as it is when something as large as a house comes down in it: eleven to eighteen blunt fingers of large, faint, soft drops, each with a way and a speed of its own, that melt into one white mass; a few sharp drops at their heads and in the rain
+that falls back; up to nine thick puffs that ride up and come down with them; then a stem out of the middle, higher than the fingers, that falls into itself; foam, mist, and a long wave that bends every light on the water. A great stone's is 230 to 270 pixels high at 1440p and takes over two seconds: large things are slow, and that is the weight. Each great stone has a
+cell of its own, the others share 23. Solid water was tried first, walked through and then solved as walls: it looked like ice crystals and cost a third of the frame's time.
+
+**The smoke** was soft all through, which looks out of focus. It has heads of four sizes again, also where billows overlap (there the detail had faded), creases that the light does not reach, and an edge that is as soft as it was asked for: 22, 36, 38 and 49 pixels at 60, 68, 90 and 140 s (the
+eighth draft 26, 52, 75 and 143; the first try of this one 10 to 34, and that was too hard once more). The fire lights the heads from below and no higher than the lower third; over that there is only the moon. Old ash frays into threads. A thin column stays on the crater as long as the volcano breathes. What did not work: light from the fountain itself, which stands before the
+smoke; thinning old billows evenly (pale patches with cut edges); steps fitted to the ash without an offset for each look (lines like fingerprints); noise finer than a pixel (grain).
+
+| look | flash | over | jump | drop/x |
+|---|---|---|---|---|
+| Volcano (Velvet Eclipse, Overcharge, Break The Sky) | 0, 0, 0 | 0 | 2.8, 2.0, 2.7 | 1.36, 1.28, 1.31 |
+
+A frame at 2560x1440 with 4 samples, at 63, 89, 100, 133, 143 and 165 s of Velvet Eclipse: 119, 139, 137, 133, 154, 113 ms; the eighth draft 115, 147, 156, 159, 169, 117 on the same evening. `dev volcano-check` over all three drops and one of One More Day: no stone goes out, changes its size or goes up late, none falls into the
+sea without a splash (but for two small slow ones of the last drop, whose cells were taken), and 0.0 % of a spray's light is cut.
+
+**What went wrong on the way.** `tick()` clears its second field before row 37, and what comes after has to read it again: the bolts lost where they end after one tick and the fires never burnt, and stills on the beat's own frame looked right all the same. Look at a second of it, not at the frame it begins on.
+
+## Volcano: what is thrown flies as a stone does, nothing goes out in the air, and the smoke is soft (2026-12-23, late; released in 0.3.0.1)
 
 The owner, of the seventh draft: "the rocks and rock physics are glitchy and horrible during explosions/drops, with disappearing rocks, reappearing rocks, etc. fountain sprays also get cut off for some reason (but not all
 the time). particles and rocks seem to have too much air resistance or drag once velocity wears off. i'm trying to make this look like a realistic volcano erupting and exploding during drops", and while it was in work: "make
@@ -63,7 +126,7 @@ showed it. The dither's pattern moves with the sub-sample's jitter (`ign()` in `
 (Flash, over, jump and drop/x: Overcharge, Break The Sky.) Time at 2560x1440 with 4 samples, at 63, 100, 133, 135, 143 and 165 s of Velvet Eclipse: 110, 147, 158, 172, 170, 124 ms; the seventh 100, 147, 174, 189, 179, 155. (Time a look only when nothing else has the card: with other work
 on it the last of these read 268.) The notes, 4 to 20 s, 34 to 50, 56 to 68, 158 to 172: 0.61, 0.61, 0.47, 0.40, one or two frames late, as before.
 
-## Volcano bursts from inside, its stones land, its smoke is soft (2026-12-23, night; not released)
+## Volcano bursts from inside, its stones land, its smoke is soft (2026-12-23, night; released in 0.3.0.1)
 
 The owner, of the sixth draft: "smoke still too hard, needs to be softer, it causes the rock explosions to not look realistic. Initial rock explosion frames are too jarring and don't look natural. needs to look like
 a pressure from inside explosion. Object permanence: rocks from explosions should impact ground and splash in water, it adds to the realism and attention to detail. rock/particle physics can be 10% faster." And a second
@@ -101,7 +164,7 @@ that had nothing to do handed back an empty second field), and the snares' spray
 (Flash, over, jump and drop/x: Overcharge, Break The Sky.) Time at 2560x1440 with 4 samples, at 63, 100, 135, 143 and 165 s of Velvet Eclipse: 133, 143, 196, 186, 131 ms; the sixth 146, 177, 254, not measured, 207
 (most of it won by asking the ash for its own billows only, and by turning a puff down before its second look-up). The notes, 4 to 20 s, 34 to 50, 56 to 68, 158 to 172: 0.61, 0.61, 0.48, 0.40, one or two frames late (the sixth 0.61, 0.61, 0.45, 0.45).
 
-## Volcano blows its top at every main drop; its kicks leave the picture's edges alone (2026-12-23, evening; not released)
+## Volcano blows its top at every main drop; its kicks leave the picture's edges alone (2026-12-23, evening; released in 0.3.0.1)
 
 The owner, "also new idea to add": "I want the volcano to physically "blow its top" on each main drop, permanently losing rock material and exposing progressively more molten lava throughout the song", with stages
 (first a piece of the near wall and a small opening with a new river, then a larger, lopsided part with rockslides, at last a wide breach with a turbulent lake), cumulative terrain, "solid, three-dimensional fragments
@@ -136,7 +199,7 @@ percentile: 38 %), now by 3 % (4 %), at the same brightness. All light that reac
 Time at 2560x1440 with 4 samples, at 40, 63, 100, 135 and 165 s of Velvet Eclipse, other work on the PC: 69, 146, 177, 254, 207 ms; the fifth 70, 123, 135, 183, 145 (the ash is most of it in both, and why it costs more
 over the broken crater is not found: not the walls, the map, the solids' pass or how deep it begins). `preview bench` takes a moment of the song now (`--at`).
 
-## Volcano's smoke, kicks, bolts and music, Faultline's lightning; Pressure is approved (2026-12-23, after the fourth drafts; not released)
+## Volcano's smoke, kicks, bolts and music, Faultline's lightning; Pressure is approved (2026-12-23, after the fourth drafts; released in 0.3.0.1)
 
 The owner: "Volcano: Smoke looks unnatural. don't don't see any particles anymore on kicks like the old one had (v2) i liked those, we just need to adapt it to v4's more realistic theme. initial smoke seems to
 billow and then retract very unnatural. later smoke doesn't dissipate naturally, just abruptly disappears. Lightning flashes are more visible than the actual bolts, tune down the big flashes and tune up the
@@ -166,7 +229,7 @@ the simulation). Veils: up with 46 a second instead of 27, down with 10.5 instea
 
 (As below; notes at 56 to 68 s and at 34 to 50 s, in brackets the fourth draft.)
 
-## After the third drafts: Volcano's ash, lightning and physics, Pressure twice as high, veils for Faultline's needles; Revolution is approved (2026-12-23, later that day; not released)
+## After the third drafts: Volcano's ash, lightning and physics, Pressure twice as high, veils for Faultline's needles; Revolution is approved (2026-12-23, later that day; released in 0.3.0.1)
 
 The owner, of the drafts called 3: "Revolutions is 100% ready, good job". "Pressure looks almost perfect so far. just needs about 2x more range/height to express itself during drops and loud portions
 and kicks." "Faultline looks good! but i can tell the harsh spikes are tuned for high responsiveness and don't look as natural when slowed down, may have to rework them." And "volcano doesn't need to
@@ -201,7 +264,7 @@ as broad hills, for the veils to stand as high as.
 
 A trap: a look that took 50 s to compile once took 5 the next time. The backup was at work on the drive that holds the graphics driver's cache. Measure twice before looking for the reason in the look.
 
-## Four looks after their second drafts: Faultline as it was, Pressure lying down, Revolution's needle first, a real volcano (2026-12-23; not released)
+## Four looks after their second drafts: Faultline as it was, Pressure lying down, Revolution's needle first, a real volcano (2026-12-23; released in 0.3.0.1)
 
 The owner, of the High drafts of that morning: "for volcano: badge can be more like the moon in the distant sky, less visible because of atmospheric fog, etc. volcano looks ok, but need to have a
 lot more detail, look more epic and cinematic, slower lava flows, overall good work so far. Revolution: music should only start when needle touches, so it may need to be quicker at the
@@ -247,7 +310,7 @@ coast that capped the height (a table mountain), clots as bright as single spark
 
 (Overcharge, Break The Sky; RX 9070 XT at 1440p with 4 samples; notes on Velvet Eclipse, 34 to 50 s.)
 
-## A lens and real water for the engine, five looks made with them, and the badge on seven looks' own objects (2026-12-22, the night; not released)
+## A lens and real water for the engine, five looks made with them, and the badge on seven looks' own objects (2026-12-22, the night; released in 0.3.0.1)
 
 The owner, after High drafts of the new looks on Velvet Eclipse and the list of what the engine could not do: "can you add these?" (depth of field inside a look, points
 of light that hide behind objects by themselves, smoother motion blur on very fast motion, real water or cloth simulation). "styles/looks that have an object like Saturn
@@ -309,7 +372,7 @@ Measured, whole songs, the two hardest (Overcharge, Break The Sky), and what a f
 
 High drafts of the five on Velvet Eclipse were made on 2026-12-23, at the owner's word "Drafts" (seed 0.37, as the first ones). Flashes in the worst second: Revolution 1.5, the other four 0.
 
-## Saturn made anew, and four new looks: Revolution, Heartwood, Faultline, Pressure (2026-12-22; not released)
+## Saturn made anew, and four new looks: Revolution, Heartwood, Faultline, Pressure (2026-12-22; released in 0.3.0.1)
 
 The owner: "can you pull in the new visualizations that are contained in this forked repo here" (jaserand-1985's, branch `rust-engine`, `cce9dca`), "also
 Faultline and Pressure are new looks that I would like to integrate, but they were made on the old python engine". Of the seven looks in the

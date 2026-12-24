@@ -22,21 +22,15 @@ repository, and other people use it.
 - `speech\`: `waveform-speech.exe`, which listens to a song to time its lyrics.
 - `Make Videos.bat`, `waveform-engine make`: the older runner in a console, the same engine.
 
-## Now (2026-12-23)
+## Now (2026-12-24)
 
+- **0.3.0.1** (2026-12-24, on the owner's word: "once you fix all those and it looks better than v7, make a v8 draft and push and release"): Saturn made anew, with the badge as the planet's face; five new looks under Pick: Revolution, Heartwood and
+  Volcano (begun by jaserand-1985 in their fork), Faultline and Pressure; and an option that lays a song's badge on a look's own object. **Revolution ("100% ready") and Pressure ("is good now") are approved: do not change them.** Heartwood stands as it is. Faultline's fifth draft
+  has had no verdict. Volcano went through nine drafts: of the eighth the owner said "excellent", with notes; those are in the ninth (the open lava on the beat, lightning out of the ash on every beat that is heard, small fires in the town, splashes with weight, smoke clear within and soft at its edge),
+  which is what was released. The first nine sections of `docs/HISTORY.md` have their words and the numbers.
 - **0.3.0.0** (2026-12-22): 23 things the owner chose from a review of the whole project; the list, with what was measured, is in
-  `docs/HISTORY.md` ("What a review of the whole project turned up"). 0.2.0.0, the first with the Rust engine, went out the same morning. Neither has run on an NVIDIA
+  `docs/HISTORY.md` ("What a review of the whole project turned up"). 0.2.0.0, the first with the Rust engine, went out the same morning. None of them has run on an NVIDIA
   or Intel card here.
-- **On `main` since then, not released**: Saturn made anew, with the badge as the planet's face, and five new looks under Pick: Revolution, Heartwood and
-  Volcano (begun by jaserand-1985 in their fork), Faultline and Pressure. The owner has seen drafts of the first four (2026-12-22) and had notes; all five, and an option that
-  lays a song's badge on a look's own object, were made after that, the same night, and are **committed here but not pushed: the owner's OK is wanted first, for the push and for the
-  release** ("commit and build, but wait for my OK for push/release"). The owner's notes on the High drafts of 2026-12-23 are worked in (Faultline is its first version again, moving
-  smoothly, with the badge in the gap; Pressure is a long bar; Revolution's needle touches on the first sound; Volcano was made anew twice more, for scale, lightning and lava). **Revolution ("100% ready") and Pressure ("is good now")
-  are approved: do not change them.** Volcano and Faultline went through a fourth round and a fifth (natural smoke, kicks as crowns of lava, bolts over flashes, the song readable in sea, town and rivers;
-  lightning of two frames with a trail, veils for needles); High drafts called 5 were made. Then Volcano got the owner's new idea, a summit that breaks apart for good at every main drop (rock as solids, a lake of lava, slides),
-  and light that leaves the edges of the picture alone on a kick (draft 6); a seventh: a burst by pressure from inside, stones that land or splash; and of that draft's notes an eighth, **no verdict on it yet**: rocks and sparks that
-  fly by their weight and never go out in the air (measured: `dev volcano-check`), and smoke without a skin. The first eight sections of `docs/HISTORY.md` have their words and the numbers.
-  `CHANGELOG.md` has it all under 0.3.0.1, the number `release.ps1` takes by itself.
 - **The engine can now** (`docs/SCENES.md`, 1e to 1g): begin a video before its song, give a look a lens (points hide behind things by themselves, depth of field, points drawn as their way, fast surfaces
   filled in) and a simulation (water, thick liquids, cloth). Looks that do not ask for it are the same to the bit. No look uses the cloth yet.
 - Work goes on in `main`. The branch `rust-engine` is retired (all of it is in `main`), and so are `rust-kintsugi` and `review-fixes`.
