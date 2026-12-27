@@ -1,5 +1,5 @@
 //! waveform-engine: the renderer as a program. `api` answers the desktop app in JSON lines, `preview` is the look-dev tool,
-//! `make` the simple runner ("Make Videos.bat"), `dev` the developers' tools.
+//! `make` the simple runner ("Make Videos.bat"), `score` writes a song down for another program, `dev` the developers' tools.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -22,6 +22,7 @@ mod pipeline;
 mod preview;
 mod response;
 mod runner;
+mod score;
 mod speech;
 mod stage;
 mod stats;
@@ -59,12 +60,13 @@ fn main() -> ExitCode {
         Some("api") => Ok(ExitCode::from(api::main(&args[1..]) as u8)),
         Some("preview") => root().and_then(|r| preview::main(&r, &args[1..])).map(|code| ExitCode::from(code as u8)),
         Some("make") => root().and_then(|r| make::main(&r, &args[1..])).map(|code| ExitCode::from(code as u8)),
+        Some("score") => root().and_then(|r| score::main(&r, &args[1..])).map(|()| ExitCode::SUCCESS),
         Some("dev") => dev::main(&args[1..]),
         Some("--version") | None => {
             println!("waveform-engine {}", env!("CARGO_PKG_VERSION"));
             Ok(ExitCode::SUCCESS)
         }
-        Some(other) => Err(format!("unknown command {other}: api, preview, make or dev")),
+        Some(other) => Err(format!("unknown command {other}: api, preview, make, score or dev")),
     };
     match result {
         Ok(code) => code,

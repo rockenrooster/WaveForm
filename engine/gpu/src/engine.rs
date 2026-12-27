@@ -11,16 +11,19 @@ use waveform_core::analysis::lead::{self, Lead, NOTES};
 use waveform_core::analysis::project::Features;
 use waveform_core::analysis::{HIST, N_BANDS, RATE, WAVE_N, frame_at};
 use waveform_core::colors::{self, Vivid};
+use waveform_core::first_light::Flight;
 use waveform_core::growth::{self, Growth};
 use waveform_core::motion::{self, BEATS, HITS, Row};
 use waveform_core::record::{self, Record};
 use waveform_core::scenes::{self, Fx, Meta, read_text};
 use waveform_core::solid::{Moment, State};
+use waveform_core::tape::{self, Tape};
 use waveform_core::{badge, billow, rng, solid, voltage};
 use waveform_image::cover::Sprite;
 use waveform_image::pil::{Filter, Img};
 
 use crate::context::Context;
+use crate::field::{self, Field};
 use crate::gl::{Kind, Program, Target, Texture};
 use crate::lens::{DEPTH_UNIT, Lens};
 use crate::lyrics::Track;
@@ -153,6 +156,8 @@ pub struct Scene {
     /// what is done to its light on the way to the picture (meta "lens"), and its simulation (meta "sim")
     lens: Option<Lens>,
     sim: Option<Sim>,
+    /// its field of models (meta "field")
+    field: Option<Field>,
     targets: Vec<Target>,
     cur: usize,
 }
@@ -161,7 +166,8 @@ impl Scene {
     /// The scene's own program, then its solids', then their lamp's, then its particles' if they are drawn on their own.
     fn programs(&self) -> Vec<&Program> {
         let points = self.lens.iter().flat_map(|l| &l.points);
-        std::iter::once(&self.prog).chain(self.solid.iter().flat_map(|s| [&s.prog, &s.dark])).chain(points).collect()
+        let field = self.field.iter().flat_map(|f| std::iter::once(&f.prog).chain(&f.veil));
+        std::iter::once(&self.prog).chain(self.solid.iter().flat_map(|s| [&s.prog, &s.dark])).chain(points).chain(field).collect()
     }
 
     /// The same and its simulation's: all that hear the song.
@@ -172,7 +178,7 @@ impl Scene {
     /// Where its textures are bound.
     fn wire(p: &Program) {
         p.select();
-        let own = UNITS.into_iter().chain(sim::UNITS).chain([("u_depth", DEPTH_UNIT), ("u_billow", BILLOW_UNIT)]);
+        let own = UNITS.into_iter().chain(sim::UNITS).chain([("u_depth", DEPTH_UNIT), ("u_billow", BILLOW_UNIT)]).chain(field::UNITS);
         for (name, unit) in ["u_spec", "u_wave", "u_prev", "u_art", "u_noise", "u_ring", "u_memory", "u_land", "u_sprite"].into_iter().zip(0..).chain(own) {
             p.set(name, &[f64::from(unit)]);
         }
@@ -297,6 +303,9 @@ struct Song {
     /// the whole song as Heartwood's tree remembers it, and as the record Revolution plays
     growth: Option<(Growth, Texture)>,
     record: Option<(Record, Texture)>,
+    /// the whole song as First Light shows it, and its flight for one variation of the look
+    tape: Option<(Tape, Texture)>,
+    rings: Option<(f64, Flight)>,
     /// the spectrum as the looks draw it (lead::rows): how much its notes stand out, whether each side has its own channel
     rows: Option<((f64, bool), Vec<u8>)>,
     /// what each look with solids remembers of it, by its maker
@@ -503,6 +512,13 @@ impl Engine {
             false => None,
         };
         let sim = asks.sim.then(|| Sim::new(&self.ctx, id, meta.get("sim"), &self.lib, &src, asks)).transpose()?;
+        let field = if asks.field {
+            let add = read_text(&self.root.join("shaders").join("post").join("add.glsl"))?;
+            self.noise.bind(4); // the maps are drawn from it
+            Some(Field::new(&self.ctx, id, (meta.on("veil"), meta.get("maps")), &self.lib, &src, &add, asks, (self.w, self.h))?)
+        } else {
+            None
+        };
         let feedback = meta.on("feedback");
         let targets = (0..if feedback { 2 } else { 1 }).map(|_| target(&self.ctx, self.w, self.h)).collect::<Result<_, _>>()?;
         let scene = Scene {
@@ -522,6 +538,7 @@ impl Engine {
             solid,
             lens,
             sim,
+            field,
             targets,
             cur: 0,
             meta,
@@ -597,6 +614,7 @@ impl Engine {
             solid: Some(Solid::with(&self.ctx, maker, seen, dark, (self.w, self.h), self.samples)?),
             lens: None,
             sim: (asks.sim).then(|| Sim::new(&self.ctx, id, meta.get("sim"), &self.lib, &src, asks)).transpose()?,
+            field: None,
             targets: vec![target(&self.ctx, self.w, self.h)?],
             cur: 0,
             meta,
@@ -736,6 +754,8 @@ impl Engine {
                 discharge: None,
                 growth: None,
                 record: None,
+                tape: None,
+                rings: None,
                 rows: None,
                 begins: f.begins(),
                 states: HashMap::new(),
@@ -821,6 +841,15 @@ impl Engine {
                 land.clamp();
                 land.mipmaps();
                 song.record = Some((record, land));
+            }
+            if p.has("u_tape") && song.tape.is_none() {
+                let told = Tape::of(f, &song.table, self.song);
+                let t = Texture::new(&self.ctx, tape::COLS, tape::ROWS, 4, Kind::Byte, Some(&told.told)).expect("the song's tape on the graphics card");
+                t.clamp();
+                song.tape = Some((told, t));
+            }
+            if p.has("u_cam") && song.rings.as_ref().is_none_or(|r| r.0 != seed) {
+                song.rings = Some((seed, Flight::of(f, seed)));
             }
             if let Some((record, _)) = song.record.as_mut().filter(|_| p.has("u_eye")) {
                 record.fly(seed);
@@ -1035,6 +1064,10 @@ impl Engine {
             rings.bind(6);
             p.set("u_grown", &[tree.at(i, f.fps)]);
         }
+        if let Some((told, t)) = song.tape.as_ref().filter(|_| p.has("u_tape")) {
+            t.bind(field::UNITS[4].1);
+            p.set("u_tape_pace", &[told.pace]);
+        }
         if let Some((record, land)) = song.record.as_ref().filter(|_| p.has("u_land")) {
             land.bind(7);
             let at = record.at(i as f64 / f.fps as f64 - self.before);
@@ -1091,7 +1124,15 @@ impl Engine {
         let sc = &*sc;
         let moment = sc.solid.as_ref().map(|s| s.maker.moment(&self.heard.as_ref().unwrap().states[s.maker.name], i, f.fps));
         let times = sc.solid.as_ref().zip(moment.as_ref()).map_or(1, |(s, m)| s.maker.times(m));
-        let n = if sc.feedback { 1 } else { self.samples } * times; // feedback scenes are already temporally smooth
+        let mut n = if sc.feedback { 1 } else { self.samples } * times; // feedback scenes are already temporally smooth
+        let flown = sc.field.as_ref().map(|field| {
+            let flight = &self.heard.as_ref().unwrap().rings.as_ref().unwrap().1;
+            let step = 1.0 / f.fps as f64;
+            let seen = field.see(flight, (i as f64 * step - self.before, step, self.shutter), (self.w, self.h), n);
+            n = seen.samples;
+            field.lay();
+            (field, flight, seen)
+        });
         sc.targets[dst].clear();
         let prev = if sc.feedback { &sc.targets[(dst + held - 1) % held].tex } else { &self.black };
         for (unit, t) in
@@ -1169,6 +1210,27 @@ impl Engine {
                 moment_of(&made.prog, off, jitter, 1.0 / n as f64);
                 remember(&made.prog, &moment, off);
                 made.draw();
+            }
+            if let Some((field, flight, seen)) = &flown {
+                let view = flight.at(here + off * dt, self.w as f64 / self.h as f64);
+                let ready = |p: &Program| {
+                    moment_of(p, off, jitter, 1.0);
+                    Field::fly(p, &view, seen);
+                };
+                ready(&field.prog);
+                field.begin(seen);
+                ready(p);
+                self.pass(p, glow::TRIANGLES, 0, FULL);
+                if sc.particles > 0 {
+                    self.pass(p, glow::POINTS, FULL, sc.particles);
+                }
+                if let Some(veil) = &field.veil {
+                    ready(veil);
+                    field.glass();
+                    self.pass(veil, glow::TRIANGLES, 0, FULL);
+                }
+                field.end(&sc.targets[dst], 1.0 / n as f64);
+                continue;
             }
             moment_of(p, off, jitter, 1.0 / n as f64);
             remember(p, &moment, off);
@@ -1316,7 +1378,7 @@ impl Scene {
 
 /// What a look asks of the engine, by its meta.
 fn asked(id: &str, meta: &Meta, particles: bool, solid: bool) -> Result<Asks, String> {
-    let mut asks = Asks { particles, solid, sim: !meta.get("sim").is_null(), ..Asks::default() };
+    let mut asks = Asks { particles, solid, sim: !meta.get("sim").is_null(), field: !meta.get("field").is_null(), ..Asks::default() };
     for word in meta.get("lens").as_array().into_iter().flatten() {
         *match word.as_str() {
             Some("depth") => &mut asks.depth,

@@ -7,6 +7,8 @@ use std::rc::Rc;
 
 use glow::HasContext;
 
+use waveform_core::models::{Batch, Copy, Shape};
+
 use crate::context::Context;
 
 /// What a texture holds a channel in.
@@ -18,6 +20,8 @@ pub enum Kind {
     Half,
     /// floats ("f4")
     Float,
+    /// 16-bit, 0..1
+    Fine,
 }
 
 fn formats(kind: Kind, channels: usize) -> (i32, u32, u32) {
@@ -26,6 +30,7 @@ fn formats(kind: Kind, channels: usize) -> (i32, u32, u32) {
         Kind::Byte => ([glow::R8, glow::RG8, glow::RGB8, glow::RGBA8], glow::UNSIGNED_BYTE),
         Kind::Half => ([glow::R16F, glow::RG16F, glow::RGB16F, glow::RGBA16F], glow::HALF_FLOAT),
         Kind::Float => ([glow::R32F, glow::RG32F, glow::RGB32F, glow::RGBA32F], glow::FLOAT),
+        Kind::Fine => ([glow::R16, glow::RG16, glow::RGB16, glow::RGBA16], glow::UNSIGNED_SHORT),
     };
     (sized[channels - 1] as i32, base, ty)
 }
@@ -99,6 +104,16 @@ impl Texture {
             for wrap in [glow::TEXTURE_WRAP_S, glow::TEXTURE_WRAP_T] {
                 self.ctx.gl.tex_parameter_i32(self.target, wrap, glow::CLAMP_TO_EDGE as i32);
             }
+        }
+    }
+
+    /// Over and under it its edge, but to either side itself again: a map of a ball.
+    pub fn round(&self) {
+        self.bind_scratch();
+        // SAFETY: parameters of the texture just bound.
+        unsafe {
+            self.ctx.gl.tex_parameter_i32(self.target, glow::TEXTURE_WRAP_S, glow::REPEAT as i32);
+            self.ctx.gl.tex_parameter_i32(self.target, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
         }
     }
 
@@ -183,6 +198,18 @@ impl Target {
             let whole = gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
             let t = Target { tex, fbo };
             if whole { Ok(t) } else { Err(format!("the graphics card cannot draw into a {} x {} picture", t.tex.w, t.tex.h)) }
+        }
+    }
+
+    /// It made half as large, into `to`.
+    pub fn halve(&self, to: &Target) {
+        let gl = &self.tex.ctx.gl;
+        // SAFETY: two whole framebuffers of this context with one colour each.
+        unsafe {
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(to.fbo));
+            let ([w, h], [tw, th]) = ([self.tex.w, self.tex.h].map(|v| v as i32), [to.tex.w, to.tex.h].map(|v| v as i32));
+            gl.blit_framebuffer(0, 0, w, h, 0, 0, tw, th, glow::COLOR_BUFFER_BIT, glow::LINEAR);
         }
     }
 
@@ -312,6 +339,24 @@ impl Layers {
             gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, looks, glow::DEPTH_COMPONENT24, l.size.0, l.size.1);
             gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(id));
         }
+        l.whole()
+    }
+
+    /// One picture of light that has a depth, one look a pixel (field.rs).
+    pub fn deep(ctx: &Rc<Context>, w: usize, h: usize) -> Result<Layers, String> {
+        let t = Texture::new(ctx, w, h, 4, Kind::Half, None)?;
+        t.clamp();
+        let (mut l, gl) = (Layers::new(ctx, w, h, 1)?, &ctx.gl);
+        // SAFETY: a texture and a depth buffer of the current context hung on the framebuffer just bound.
+        unsafe {
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(t.id), 0);
+            let id = gl.create_renderbuffer()?;
+            l.depth = Some(id);
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(id));
+            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, l.size.0, l.size.1);
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(id));
+        }
+        l.tex.push(t);
         l.whole()
     }
 
@@ -475,6 +520,101 @@ impl Mesh {
     /// What program k of new()'s (Program::asked, selected) says of every vertex, `each` numbers a vertex. Waits for the card.
     pub fn ask(&self, k: usize, each: usize) -> Result<Vec<f32>, String> {
         said_of(&self.ctx.gl, self.count as usize * each, || self.draw(k, glow::POINTS, 0, self.count))
+    }
+}
+
+/// Models on the card, and where their copies are (core::models).
+pub struct Models {
+    ctx: Rc<Context>,
+    array: glow::VertexArray,
+    points: glow::Buffer,
+    triangles: glow::Buffer,
+    copies: glow::Buffer,
+    /// of each shape the number of its first point, and where each fineness begins in the list of triangles (bytes) and how long it is
+    shapes: Vec<(i32, Vec<(i32, i32)>)>,
+}
+
+impl Models {
+    pub fn new(ctx: &Rc<Context>, shapes: &[Shape]) -> Result<Models, String> {
+        let gl = &ctx.gl;
+        let (mut points, mut triangles, mut told) = (Vec::<[f32; 6]>::new(), Vec::<u32>::new(), Vec::new());
+        for shape in shapes {
+            let first = points.len() as i32;
+            points.extend(&shape.points);
+            let mut levels = Vec::new();
+            for level in &shape.levels {
+                assert!(level.iter().all(|&k| (k as usize) < shape.points.len()), "a triangle has a point that is not there");
+                levels.push((4 * triangles.len() as i32, level.len() as i32));
+                triangles.extend(level);
+            }
+            told.push((first, levels));
+        }
+        let points: Vec<u8> = points.as_flattened().iter().flat_map(|c| c.to_le_bytes()).collect();
+        let triangles: Vec<u8> = triangles.iter().flat_map(|k| k.to_le_bytes()).collect();
+        // SAFETY: buffers filled with all of the bytes, and a vertex array that reads them within their bounds: each triangle's points are there (above).
+        unsafe {
+            let array = gl.create_vertex_array()?;
+            let m = Models { ctx: ctx.clone(), array, points: gl.create_buffer()?, triangles: gl.create_buffer()?, copies: gl.create_buffer()?, shapes: told };
+            gl.bind_vertex_array(Some(array));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(m.points));
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &points, glow::STATIC_DRAW);
+            for at in 0..2 {
+                gl.enable_vertex_attrib_array(at);
+                gl.vertex_attrib_pointer_f32(at, 3, glow::FLOAT, false, 24, 12 * at as i32);
+            }
+            gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(m.triangles));
+            gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &triangles, glow::STATIC_DRAW);
+            for at in 2..4 {
+                gl.enable_vertex_attrib_array(at);
+                gl.vertex_attrib_divisor(at, 1);
+            }
+            gl.bind_vertex_array(None);
+            Ok(m)
+        }
+    }
+
+    /// Where the copies are.
+    pub fn place(&self, copies: &[Copy]) {
+        let bytes: Vec<u8> = copies.as_flattened().iter().flat_map(|c| c.to_le_bytes()).collect();
+        // SAFETY: a buffer of this context, filled anew.
+        unsafe {
+            self.ctx.gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.copies));
+            self.ctx.gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::STREAM_DRAW);
+        }
+    }
+
+    /// Draws copies that place() was told of with the program selected: their outsides only.
+    pub fn draw(&self, batches: &[Batch]) {
+        let gl = &self.ctx.gl;
+        // SAFETY: the vertex array of new(); every batch lies within the copies placed last. State of this context, put back.
+        unsafe {
+            gl.bind_vertex_array(Some(self.array));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.copies));
+            // What a camera has to its right is y when it looks along x with z up (models::Eye): a mirror image of OpenGL's own way.
+            gl.cull_face(glow::FRONT);
+            gl.enable(glow::CULL_FACE);
+            for b in batches {
+                let (first, levels) = &self.shapes[b.shape];
+                let (from, count) = levels[b.level];
+                // OpenGL 3.3 has no way to say which copy is the first, so the list is read from there on.
+                for at in 0..2 {
+                    gl.vertex_attrib_pointer_f32(2 + at, 4, glow::FLOAT, false, 32, (32 * b.copies.start) as i32 + 16 * at as i32);
+                }
+                gl.draw_elements_instanced_base_vertex(glow::TRIANGLES, count, glow::UNSIGNED_INT, from, b.copies.len() as i32, *first);
+            }
+            gl.disable(glow::CULL_FACE);
+            gl.bind_vertex_array(None);
+        }
+    }
+}
+
+impl Drop for Models {
+    fn drop(&mut self) {
+        // SAFETY: made in new(), deleted once.
+        unsafe {
+            self.ctx.gl.delete_vertex_array(self.array);
+            [self.points, self.triangles, self.copies].into_iter().for_each(|b| self.ctx.gl.delete_buffer(b));
+        }
     }
 }
 

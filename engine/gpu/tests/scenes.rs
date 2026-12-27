@@ -574,6 +574,24 @@ fn a_badge_is_laid_on_the_looks_own_object() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// First Light is dark until its drop, when the sun comes out from behind the planet, and what it is on a frame does not depend on the frame drawn
+/// before it. Another variation is another flight.
+#[test]
+#[ignore = "needs a graphics card"]
+fn first_lights_sun_rises_on_the_drop_and_a_seek_finds_it() {
+    let _card = alone();
+    let (f, pal) = (song(30), palette("static"));
+    let mut eng = engine(480, 270, 2);
+    let mut look = eng.load("first_light").unwrap();
+    let mut shot = |i: usize, seed: f64| frame(&mut eng, &f, i, &mut look, None, &pal, seed);
+    let (night, day) = (shot(19 * 30, 0.37), shot(22 * 30, 0.37));
+    let (dark, light) = (night.mean(|_, _| true), day.mean(|_, _| true));
+    assert!(light > 1.25 * dark, "the drop brings no light: {dark:.1} before it, {light:.1} in it");
+    shot(45 * 30, 0.37);
+    assert!(shot(19 * 30, 0.37).px == night.px, "a seek finds another picture");
+    assert!(shot(19 * 30, 0.8).px != night.px, "two variations are one flight");
+}
+
 /// Heartwood's tree stands in more and more of the picture as the song goes on, and what it is on a frame does not depend on the frame drawn
 /// before it: a still and a video show the same tree.
 #[test]

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0.4
+
+- Look: **First Light**, under Pick. One flight through a giant planet's rings: low among thousands of rocks of ice, under the rings in a long break, and high over all of it in the last drop. Each drop is a sunrise, on its first beat. Your badge is on the face of the planet, the rings are the equalizer, and a small moon shows how far the song is. Each song gets its own route, and Shuffle deals another. By jaserand-1985, with a new camera.
+- For people who make scenes in Unreal Engine, Blender or another program: the engine can write a song down for it, frame by frame, with its drums, drops, parts and loudness (`docs/SCORE.md`).
+
 ## 0.3.0.3
 
 - **Volcano's lava reaches the sea.** It flows half as fast as before, and it no longer stops halfway: about forty seconds after the first main drop the first stream is at the shore, more follow, and they pour into the water until the song ends.

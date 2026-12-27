@@ -111,6 +111,13 @@ slow take. It begins with the needle coming down, and the music starts when it t
 dark, and **Shuffle** gives another flight. By [jaserand-1985](https://github.com/jaserand-1985/WaveForm), with a new camera
 and a new label.
 
+**First Light**, under **Pick**, is one flight through the rings of a giant planet: low among thousands of tumbling rocks of ice,
+under the rings in a long break, high over all of it in the last drop. Each drop is a sunrise. The sun breaks out from behind the
+planet on its first beat, and the light runs over the rings. Your badge is on the face of the planet, bent with it, with its clouds going on
+through it. The rings are the equalizer, each with its own note, and a small moon crosses the picture once per song, leaving the
+song's own waves in the gap behind it. Every song gets another route, and **Shuffle** deals a new one. By
+[jaserand-1985](https://github.com/jaserand-1985/WaveForm), with a new camera and the badge on the planet.
+
 **Heartwood**, under **Pick**, grows a tree of light out of your cover, which floats on a black lake at night, held in the
 tree's roots. Notes run as light in the cracks of the bark, each out along the boughs of its own pitch, and every blossom
 is a note that was played, so each song grows a tree of its own. While a drop builds, the light runs home into the cover;

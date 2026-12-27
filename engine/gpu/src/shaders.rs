@@ -194,7 +194,62 @@ void main(){
     o_b = b;
 }";
 
-/// What a look asks of the engine beside its picture, by its meta: "particles", "solid", "lens", "sim"; laid: the song has its badge round the
+/// What a look with a field knows of its camera, in every one of its stages.
+const CAMERA: &str = "
+uniform vec3 u_cam, u_cam_right, u_cam_up, u_cam_ahead;   // where it is, and its three directions
+uniform float u_cam_focal, u_cam_near;   // the ray through p goes along u_cam_focal * u_cam_ahead + p.x * u_cam_right + p.y * u_cam_up; nothing is nearer than u_cam_near
+";
+
+/// Places a point of a model. What is `far` ahead has the depth 0.5 - 0.5 * u_cam_near / far, which is always less than the 0.5 of what fills the
+/// picture.
+const MODEL_VERTEX: &str = "
+layout(location = 0) in vec3 wfOn;
+layout(location = 1) in vec3 wfOut;
+layout(location = 2) in vec4 wfPlace;         // of the copy: where it is from the eye, and how large
+layout(location = 3) in vec4 wfTurn;
+uniform vec3 u_moved;                         // how far the field has moved since the middle of the frame, seen from the eye
+out vec3 wfAt, wfNormal, wfModel;
+flat out float wfSize;
+vec3 wfTurned(vec3 v){ return v + 2.0 * cross(wfTurn.xyz, cross(wfTurn.xyz, v) + wfTurn.w * v); }
+void main(){
+    wfModel = wfOn;
+    wfSize = wfPlace.w;
+    wfNormal = wfTurned(wfOut);
+    wfAt = wfPlace.xyz + u_moved + wfTurned(wfOn * wfPlace.w);
+    vec3 c = vec3(dot(wfAt, u_cam_right), dot(wfAt, u_cam_up), dot(wfAt, u_cam_ahead));
+    gl_Position = vec4((u_cam_focal * c.xy * u_res.y - 2.0 * u_jitter * c.z) / u_res, -u_cam_near, c.z);
+}";
+
+const MODEL_FOOT: &str = "
+in vec3 wfAt, wfNormal, wfModel;
+flat in float wfSize;
+out vec4 o_color;
+void main(){
+    vec3 c = model(wfAt, normalize(wfNormal), wfModel, wfSize);
+    if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
+    o_color = vec4(clamp(c, 0.0, 64.0), 0.0);
+}";
+
+/// What a look has before and between its models without being solid: its own light, and how much of each colour behind it goes through.
+const VEIL_FOOT: &str = "
+layout(location = 0, index = 0) out vec4 o_light;
+layout(location = 0, index = 1) out vec4 o_through;
+void main(){
+    vec3 light = vec3(0.0), through = vec3(1.0);
+    float far = veil((gl_FragCoord.xy + u_jitter - 0.5 * u_res) / (0.5 * u_res.y), light, through);
+    if(!(far > u_cam_near) || any(isnan(light)) || any(isinf(light)) || any(isnan(through))) discard;
+    gl_FragDepth = 0.5 - 0.5 * u_cam_near / far;
+    o_light = vec4(clamp(light, 0.0, 64.0), 0.0);
+    through = clamp(through, 0.0, 1.0);
+    o_through = vec4(through, dot(through, vec3(1.0 / 3.0)));
+}";
+
+const MAP_FOOT: &str = "
+uniform vec2 u_map_size;
+out vec4 o_color;
+void main(){ o_color = vec4(clamp(map(gl_FragCoord.xy / u_map_size), 0.0, 1.0), 0.0, 1.0); }";
+
+/// What a look asks of the engine beside its picture, by its meta: "particles", "solid", "lens", "sim", "field"; laid: the song has its badge round the
 /// look's own body (meta "wrap"), which is a program of its own, so that the look without it is the same to the bit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Asks {
@@ -206,6 +261,7 @@ pub struct Asks {
     pub streaks: bool,
     pub sweep: bool,
     pub sim: bool,
+    pub field: bool,
 }
 
 impl Asks {
@@ -226,7 +282,8 @@ impl Asks {
             (self.sweep, "SWEEP"),
         ];
         let said: String = names.iter().filter(|n| n.0).map(|n| format!("#define WF_{}\n", n.1)).collect();
-        format!("#version 330 core\n{said}{}\n{}", lib.common, if self.sim { format!("{}\n", lib.sim) } else { String::new() })
+        let more = if self.sim { format!("{}\n", lib.sim) } else { String::new() };
+        format!("#version 330 core\n{said}{}\n{more}{}", lib.common, if self.field { CAMERA } else { "" })
     }
 }
 
@@ -284,6 +341,26 @@ pub fn asked_solids(lib: &Lib, src: &str, asks: Asks, more: &str) -> String {
 pub fn sim_sources(lib: &Lib, src: &str, asks: Asks) -> (String, String) {
     let head = Asks { sim: true, ..asks }.head(lib).replacen("#version 330 core\n", "#version 330 core\n#define WF_SIM\n", 1);
     (vert(), format!("{head}#line 1\n{src}{SIM_FOOT}"))
+}
+
+/// A look's file with something more defined, and another end.
+fn stage(lib: &Lib, src: &str, asks: Asks, defined: &str, foot: &str) -> String {
+    format!("{}#define {defined}\n#line 1\n{src}{foot}", asks.head(lib))
+}
+
+/// (vertex, fragment) of the models of a look with a field (field.rs): its model() lights them.
+pub fn model_sources(lib: &Lib, src: &str, asks: Asks) -> (String, String) {
+    (format!("{}{MODEL_VERTEX}", asks.head(lib)), stage(lib, src, asks, "WF_MODEL", MODEL_FOOT))
+}
+
+/// ... and of what it has before and between them: its veil().
+pub fn veil_sources(lib: &Lib, src: &str, asks: Asks) -> (String, String) {
+    (vert(), stage(lib, src, asks, "WF_VEIL", VEIL_FOOT))
+}
+
+/// ... and of map k of those that it draws once: its map().
+pub fn map_sources(lib: &Lib, src: &str, asks: Asks, k: usize) -> (String, String) {
+    (vert(), stage(lib, src, asks, &format!("WF_MAP {k}"), MAP_FOOT))
 }
 
 /// (vertex, fragment) of a scene's solid things, and of the same seen from the look's lamp, which only their depth is wanted of.

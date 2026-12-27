@@ -8,6 +8,31 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
+## First Light, and a song written down for other programs (2026-12-26; not released)
+
+The owner: "i want you to review this guys raveform fork" (jaserand-1985's, branch `rust-engine`, `5a7231e`), "i've been liking his visuals". Of its four new looks (Phoenix
+Rising, Shieldwall, Inscribed, First Light): "just First Light i think. but what about his UE5.9 and bevy integrations?", then "start it. score sounds good too".
+
+**What the fork has of the two**: nothing of Bevy (a test made with it led to First Light), and of Unreal two ends of a file exchange: `score` writes a song down, the look Footage shows
+the finished video. `score` came over (`core\src\score.rs`, `docs/SCORE.md`), in the fork's own format; Footage did not (1,247 lines, and it leans on the fork's stories).
+
+**First Light** (`first_light.glsl`, `core\src\first_light.rs`, `models.rs`, `tape.rs`, `gpu\src\field.rs`). The planet, the rings, the ice, the sunrise on the drop and the moon are
+jaserand-1985's. Ours:
+
+- *The camera.* In the fork the planet stood in the middle, as large every time, and hardly moved for 11 s of a drop. Now every part of a song is dealt a shot, as Revolution's flight is, and the
+  eye glides from one to the next all the time: at most 9 degrees a second. The last drop goes up until the planet and all of its rings are in the picture.
+- *The badge* is on the planet's face, on the half over the rings (under them on the other one), and its bars play. A song without a badge has its cover there; the fork had neither.
+- *The notes* on the rings and the belts are twice as strong as they were.
+
+Measured: flash 0.5 at most and over 0 on Break The Sky, 0 and 0 on Overcharge; jump 5.0 and 3.5; drop/x 1.75 and 1.74. 14 ms a frame at 1440p with 4 samples in a drop, 27 low in
+the ice, 43 for the moment that the eye goes through the rings (Saturn 11.6, Volcano 104). `dev response` on Skyward: notes 0.24, kicks 1.18 (Revolution 0.07 and 1.11, Volcano 0.29 and 1.12: where the camera flies, its own motion hides the rest).
+
+Rocks close to the eye were rows of copies when the camera climbed. A frame takes up to four times the sub-samples now where one goes by more than 5 pixels a sub-sample, and loose rocks that
+the eye would climb past in a rush are not laid at all (`no_loose_ice_rushes_past`).
+
+Found on the way: `u_shade` is common.glsl's (the solids' shadow), so the look's is `u_dusk`. The fork names ffmpeg's AAC coder (`-aac_coder twoloop`), because 9.1's own choice can loop
+forever on the first sound after a second of silence, which a look with a `lead_in` has. The bundled 8.0.1 takes twoloop by itself. Not tried here with 9.1, and not changed.
+
 ## Volcano: lava half as fast, all the way down into the sea, and steam where they meet; Volcano is approved (2026-12-24, afternoon; released in 0.3.0.3)
 
 The owner, who had called the tenth draft "Done" that noon: "ok i've watch the Volcano visual a few times and I have some notes: Sslow down the lava flows about 50%. Lava never makes it to the shorlines, its should make it there and go into the water and make steam where ever it touches it. Use your subagents to fix it

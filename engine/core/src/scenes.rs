@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use rayon::prelude::*;
 use serde_json::{Map, Value};
 
-use crate::{py, solid};
+use crate::{first_light, py, solid};
 
 /// The disc system (docs/ART_DIRECTION.md section 3). A world's meta may set "disc", "rings" and "ring_fx"; these are the
 /// defaults: a big centred disc that accepts every ring style.
@@ -241,6 +241,18 @@ fn checked(root: &Path, stem: &str, palettes: &[(String, Vec<String>)]) -> (Meta
     {
         let known: Vec<&str> = solid::MAKERS.iter().map(|m| m.name).collect();
         bad.push(format!("{stem}: solid {} must name what makes its solids (engine\\core\\src\\solid.rs): {}", py::repr(made), known.join(", ")));
+    }
+    if let Some(field) = meta.json.get("field") {
+        if !field.as_str().is_some_and(|name| first_light::FIELDS.contains(&name)) {
+            bad.push(format!("{stem}: field {} must be one of {}", py::repr(field), first_light::FIELDS.join(", ")));
+        }
+        if ["solid", "lens", "sim", "feedback"].iter().any(|k| meta.on(k)) {
+            bad.push(format!("{stem}: a look with a field has no solid, lens, sim or feedback"));
+        }
+    }
+    let size = |v: &Value| v.as_array().is_some_and(|v| v.len() == 2 && v.iter().all(|n| n.as_u64().is_some_and(|n| (4..=8192).contains(&n))));
+    if meta.json.get("maps").is_some_and(|v| !v.as_array().is_some_and(|v| v.len() <= 4 && v.iter().all(size))) {
+        bad.push(format!("{stem}: maps must be up to 4 sizes, each [width, height] from 4 to 8192"));
     }
     if let Some(mood) = meta.json.get("mood") {
         let ok = mood.as_array().is_some_and(|m| m.len() == 2 && m.iter().all(|v| v.as_f64().is_some_and(|v| (0.0..=1.0).contains(&v))));

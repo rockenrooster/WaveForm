@@ -834,3 +834,24 @@ fn a_song_to_listen_to() {
     let left = std::fs::read_dir(e.dir.join("clip")).unwrap().count();
     assert_eq!(left, 1, "a half clip stayed");
 }
+
+/// A song written down for another program: every frame of it, its drops where its videos have them, through the app's command and the plain one.
+#[test]
+#[ignore = "needs ffmpeg"]
+fn a_song_is_written_down_for_another_program() {
+    let e = Engine::new("score");
+    let out = e.path("scores/api.json");
+    let said = e.ok("score", json!({"song": "Api Song", "fps": 30, "out": out}));
+    let told: Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+    assert_eq!((said["frames"].clone(), said["title"].clone()), (told["frames"].clone(), told["title"].clone()));
+    let n = told["frames"].as_u64().unwrap() as usize;
+    assert!(told["curves"].as_object().unwrap().values().all(|c| c.as_array().unwrap().len() == n));
+    assert!((told["drops"][0]["start"].as_f64().unwrap() - 20.0).abs() < 0.05, "{}", told["drops"]);
+    // The same by hand, from the song's file.
+    let plain = e.path("plain.json");
+    let ran = Command::new(EXE).args(["score", &e.song(), "--fps", "30", "--out", &plain]).current_dir(&e.root).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&plain).unwrap()).unwrap(), told);
+    let wrong = Command::new(EXE).args(["score", &e.song(), "--fps", "29"]).current_dir(&e.root).output().unwrap();
+    assert!(!wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("24, 25, 30, 50 or 60"));
+}

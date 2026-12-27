@@ -228,7 +228,7 @@ fn the_looks_that_lay_the_badge_on_their_object() {
     laying.sort_unstable();
     assert_eq!(laying, ["blob", "clouds", "eclipse", "eclipse_ii", "ocean", "orbit", "periapsis"]);
     let these = |is: fn(&Meta) -> bool| MAN.0.iter().filter(|m| is(m)).map(|m| m.id.as_str()).collect::<Vec<_>>();
-    assert_eq!(these(Meta::always_laid), ["revolution"], "the record's label is the badge, whatever the song says");
+    assert_eq!(these(Meta::always_laid), ["first_light", "revolution"], "the planet's face and the record's label are the badge, whatever the song says");
     assert_eq!(these(|m| m.str("wrapped") == "own"), ["faultline"], "a badge of the user's own stands in its gap, else the cover");
     let gap = MAN.get("faultline").unwrap();
     let picks = |badge: &str| Tuning { badge: Some(badge.into()), ..Tuning::default() };

@@ -447,6 +447,35 @@ silent for so long has it already; for any other the video begins as much earlie
 beginning, the sound of the file is put off by as much, and the fade from black is 0.35 s at most (`pipeline.rs`; `"lead_in"` in the sidecar). Only a video has it: a still, a clip and the app's own preview begin
 with the song. `preview still <look> --at -0.6` and `strip --at -0.8` show it. Revolution's needle comes down in it and touches at `u_begins`; `_start.glsl` is its test card.
 
+## 1h. Optional: a field of models, a veil, maps, the song on a tape
+
+For thousands of things that hide each other, more than `"solid"` (1d) can move one by one. **First Light** (`first_light.glsl`, `engine\core\src\first_light.rs`)
+flies through the ice of a planet's rings with it: 13,000 rocks. After jaserand-1985's renderer (`engine\gpu\src\field.rs`).
+
+| Key | What it does |
+|---|---|
+| `"field": "ice"` | The look has a camera and copies of models round it. `core\src\models.rs` makes their shapes and says which copies are seen, each only as fine as its size in the picture asks; `first_light.rs` flies the eye and lays the ice. Not together with `solid`, `lens`, `sim` or `feedback`. |
+| `"veil": true` | It has something thin before and between the models as well: the rings. |
+| `"maps": [[4096, 2048], ...]` | Up to four pictures that the look draws once, when it is loaded: what is too much work for every frame. The sizes are for 1080 rows and more, half of that under 1080, a quarter under 400. Each point has two numbers, 0 to 1. |
+
+The scene file is compiled once more for each, with one name defined:
+
+| Defined | What the file gives | |
+|---|---|---|
+| `WF_MODEL` | `vec3 model(vec3 at, vec3 normal, vec3 on, float size)` | The light of a point on a model: where it is from the eye, which way it faces, where on the model it is (within 1 of its middle), how large the copy is |
+| `WF_VEIL` | `float veil(vec2 p, inout vec3 light, inout vec3 through)` | How far ahead the thin thing is (0: not here), its own light, how much of each colour goes through it |
+| `WF_MAP` n | `vec2 map(vec2 uv)` | Map n, which the other stages read as `u_map0` to `u_map3`. It is drawn twice as fine and halved, and goes on past its right edge from its left one |
+
+- `scene()` is not even run where a model is. Particles are drawn at infinity: a model hides them, the veil lies over them.
+- The camera: `u_cam`, `u_cam_right`, `u_cam_up`, `u_cam_ahead`, `u_cam_focal`. The ray through `p` goes along `u_cam_focal * u_cam_ahead + p.x * u_cam_right + p.y * u_cam_up`.
+- `u_tape` with `u_tape_pace` (declare them yourself) is the whole song (`core\src\tape.rs`), so a look can show what was heard at any moment: how hard the
+  drums hit against those within a few seconds, the bass, how loud it is, the number of the last hit. `heard()` in First Light reads it.
+- A copy that is small against its way from one sub-sample to the next would be a trail of dots: it is left out. Where all of them rush by, as when the eye goes
+  through the rings, or one flies by close to the eye, a frame takes up to four times the sub-samples.
+- **The flight is dealt**: `ICE`, `DAY` and `UNDER` are shots (how high, how far off, which side of the picture the planet is on, how long the lens is, how the horizon
+  leans). The seed shuffles them, none comes twice before all of its kind were seen, and the eye glides all the time. The moon, the song's clock, holds the view: `held` lets it turn
+  only so far that the moon stays in the picture. `no_view_comes_twice` and `the_moon_is_always_in_the_picture` try twelve seeds on songs of all kinds.
+
 ## 2. Art direction (the rules that make it look expensive)
 
 1. **Dark stage, bright hero.** Background stays below ~0.05 linear; one clear subject carries

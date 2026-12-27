@@ -839,6 +839,15 @@ fn audio(root: &Path, req: &Value) -> Result<i32, String> {
     Ok(0)
 }
 
+/// {"song": title, "fps": 60, "out": path} -> {"path", "title", "fps", "frames", "seconds", "drums", "drops", "parts"}: the song written down for
+/// another program (docs/SCORE.md).
+fn score(root: &Path, req: &Value) -> Result<i32, String> {
+    let song = song_path(root, need(req, "song")?)?;
+    let fps = req.get("fps").map_or(Ok(60.0), number)?;
+    say(&crate::score::write(root, &song, fps as usize, Path::new(&py::show(need(req, "out")?)))?);
+    Ok(0)
+}
+
 /// {} -> {"ready": bool, "to_fetch": bytes}: is the speech model (that times lyrics) here. {"fetch": true} downloads what is
 /// missing first, with {"event": "progress", "done": bytes, "total": bytes} lines.
 fn speech_model(req: &Value) -> Result<i32, String> {
@@ -855,7 +864,7 @@ fn speech_model(req: &Value) -> Result<i32, String> {
     Ok(0)
 }
 
-const COMMANDS: &str = "info, render, still, stills, live, covers, settings, timeline, drops, audio, lyrics, speech, colors or encoders";
+const COMMANDS: &str = "info, render, still, stills, live, covers, settings, timeline, drops, audio, score, lyrics, speech, colors or encoders";
 
 fn command(root: &Path, args: &[String]) -> Result<i32, String> {
     let cmd = args.first().map_or("", String::as_str);
@@ -863,7 +872,7 @@ fn command(root: &Path, args: &[String]) -> Result<i32, String> {
         "info" => return info(root),
         "stills" => return stills::lane(root), // requests one a line, as they come
         "live" => return live::live(root),     // the same
-        "render" | "still" | "covers" | "settings" | "timeline" | "drops" | "audio" | "lyrics" | "speech" | "colors" | "encoders" => {}
+        "render" | "still" | "covers" | "settings" | "timeline" | "drops" | "audio" | "score" | "lyrics" | "speech" | "colors" | "encoders" => {}
         _ => return Err(format!("say what to do: {COMMANDS} (waveform-engine api)")),
     }
     let mut rest = Lines::default();
@@ -892,6 +901,7 @@ fn command(root: &Path, args: &[String]) -> Result<i32, String> {
         "timeline" => timeline(root, &req),
         "drops" => drops(root, &req),
         "audio" => audio(root, &req),
+        "score" => score(root, &req),
         "lyrics" => crate::api_lyrics::lyrics(root, &req),
         "speech" => speech_model(&req),
         "colors" => song_colors(root, &req),
