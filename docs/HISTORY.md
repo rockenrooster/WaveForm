@@ -8,7 +8,7 @@ Until 2026-12-21 all of this was `HANDOFF.md` itself, which every session read w
 written, so "this section", "newest" and "now" are of their own day. The owner's own folders are left out by name: the
 repository is public.
 
-## First Light, and a song written down for other programs (2026-12-26; not released)
+## First Light, and a song written down for other programs (2026-12-26; released in 0.3.0.4)
 
 The owner: "i want you to review this guys raveform fork" (jaserand-1985's, branch `rust-engine`, `5a7231e`), "i've been liking his visuals". Of its four new looks (Phoenix
 Rising, Shieldwall, Inscribed, First Light): "just First Light i think. but what about his UE5.9 and bevy integrations?", then "start it. score sounds good too".

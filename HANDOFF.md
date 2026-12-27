@@ -44,7 +44,7 @@ repository, and other people use it.
 - **Looks.** Default: Emblem, v2, v3. "Fits each song" picks from all 23 others (since 2026-12-22 the ten newest too): Aurora, Blob,
   Bokeh, Clouds, Cubes, Eclipse, Gridrun, Mandala, Nebula, Ocean, Orbit, Saturn, Skyline, Glasswing (`default_v4`), Cymatics,
   Voltage, Magnetar, Mandala II, Aurora II, Gargantua (`periapsis`), Eclipse II, Astrolux, Kintsugi. Only by hand (Pick): Revolution,
-  Heartwood, Faultline, Pressure, Volcano, First Light (2026-12-26, not released; the owner has not judged it yet). In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
+  Heartwood, Faultline, Pressure, Volcano, First Light (0.3.0.4; the owner has seen it in stills at most). In testing, not in the app: the eight circle looks (role `test`). Legacy: Ridgeline.
 - **The engine is Rust.** It does what the Python one did, measured against it song by song (`docs/RUST_PORT_PLAN.md`,
   which also says which commit still holds both). Older notes name Python files: `docs/HISTORY.md`, "The engine is
   Rust", has a table of what each became.
@@ -54,7 +54,7 @@ repository, and other people use it.
 
 ## Open
 
-- First Light (from jaserand-1985's fork, 2026-12-26) waits for the owner's word: they were promised stills before a release. The fork's Phoenix Rising they
+- First Light (from jaserand-1985's fork) went out in 0.3.0.4 on the owner's "Release it" (2026-12-26). How it moves and how it sits on the sound they have not judged yet. The fork's Phoenix Rising they
   passed over for now ("just First Light i think").
 - The drop finder still misses or adds a few drops on the owner's songs: the list is in `docs/HISTORY.md`, "Audio
   timing". Soft drops it is not sure of are only suggested (about half of them are right).
